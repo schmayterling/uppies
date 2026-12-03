@@ -814,17 +814,17 @@ func (s *Server) handleCreateIncident(w http.ResponseWriter, r *http.Request) {
 		Published:   form.Get("action") == "publish",
 		StartedAtMs: now,
 	}
-	for _, raw := range form["monitor"] {
-		if monitorID, err := strconv.ParseInt(raw, 10, 64); err == nil {
-			in.MonitorIDs = append(in.MonitorIDs, monitorID)
-		}
-	}
 	update := store.IncidentUpdate{
 		Title: strings.TrimSpace(form.Get("update_title")),
 		Body:  strings.TrimSpace(form.Get("message")),
 	}
 
 	problems := make(map[string]string)
+	monitorIDs, err := apiIDs("monitor_ids", form["monitor"])
+	if err != nil {
+		problems["monitor_ids"] = "choose monitors from this status page."
+	}
+	in.MonitorIDs = monitorIDs
 	if in.Title == "" || len(in.Title) > 200 {
 		problems["title"] = "give the incident a title of 1 to 200 characters."
 	}

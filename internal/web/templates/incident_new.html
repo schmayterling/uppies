@@ -42,9 +42,10 @@
     {{if .Monitors}}
     <div class="srow" data-stack>
       <div class="srow-copy" id="affected-label"><span>affected monitors</span><small>named on the status page next to the incident.</small></div>
-      <div class="checks" role="group" aria-labelledby="affected-label">
+      <div class="checks" role="group" aria-labelledby="affected-label"{{if index .Problems "monitor_ids"}} aria-describedby="affected-problem"{{end}}>
         {{range .Monitors}}<label class="check"><input type="checkbox" name="monitor" value="{{.ID}}"{{if contains $.Incident.MonitorIDs .ID}} checked{{end}}> {{.Name}}</label>{{end}}
       </div>
+      {{with index .Problems "monitor_ids"}}<p class="problem srow-problem" id="affected-problem">{{.}}</p>{{end}}
     </div>
     {{end}}
   </div>
