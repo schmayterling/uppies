@@ -36,6 +36,7 @@ type apiMonitor struct {
 	AutoCreateIncident  string `json:"auto_create_incident"`
 	AutoResolveIncident string `json:"auto_resolve_incident"`
 	IgnoreTLSErrors     bool   `json:"ignore_tls_errors"`
+	HTTPMethod          string `json:"http_method"`
 }
 
 func (m apiMonitor) cursor() string { return m.ID }
@@ -58,7 +59,8 @@ func monitorJSON(m store.Monitor) apiMonitor {
 		ID: strconv.FormatInt(m.ID, 10), Name: m.Name, Tags: monitorTags(m.Tags), Kind: m.Kind,
 		IntervalS: m.IntervalS, TimeoutMs: m.TimeoutMs, Retries: m.Retries,
 		RetryIntervalS: m.RetryIntervalS, RecoveryChecks: m.RecoveryChecks, Paused: m.Paused,
-		AutoCreateIncident: m.AutoCreateIncident, AutoResolveIncident: m.AutoResolveIncident, IgnoreTLSErrors: m.IgnoreTLSErrors,
+		AutoCreateIncident: m.AutoCreateIncident, AutoResolveIncident: m.AutoResolveIncident,
+		IgnoreTLSErrors: m.IgnoreTLSErrors, HTTPMethod: m.HTTPMethod,
 		Status: m.Tracker.Status, StatusSince: time.UnixMilli(m.StatusSinceMs).UTC(),
 		LastCheckAt: apiOptionalTime(m.LastCheckAtMs), LastLatencyMs: latency,
 		LastPushAt: apiOptionalTime(m.LastPushAtMs), CertExpiresAt: apiOptionalTime(m.CertExpiresAtMs),
@@ -81,6 +83,7 @@ type monitorPatch struct {
 	AutoCreateIncident  *string `json:"auto_create_incident"`
 	AutoResolveIncident *string `json:"auto_resolve_incident"`
 	IgnoreTLSErrors     *bool   `json:"ignore_tls_errors"`
+	HTTPMethod          *string `json:"http_method"`
 }
 
 func (input monitorPatch) apply(m *store.Monitor) error {
@@ -156,9 +159,22 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		}
 		m.IgnoreTLSErrors = *input.IgnoreTLSErrors
 	}
+	if input.HTTPMethod != nil {
+		if !slices.Contains(check.HTTPMethods, *input.HTTPMethod) {
+			return invalidAPIField("http_method", "Use GET or HEAD.")
+		}
+		if m.Kind != check.KindHTTP && *input.HTTPMethod != http.MethodGet {
+			return invalidAPIField("http_method", "Only HTTP monitors can send HEAD.")
+		}
+		m.HTTPMethod = *input.HTTPMethod
+	}
 	if oldKind != m.Kind && m.Kind != check.KindHTTP {
 		m.Keyword = ""
 		m.IgnoreTLSErrors = false
+		m.HTTPMethod = http.MethodGet
+	}
+	if m.HTTPMethod == http.MethodHead && m.Keyword != "" {
+		return invalidAPIField("keyword", "A HEAD answer has no body to search. Use GET or clear the keyword.")
 	}
 
 	for _, field := range []struct {

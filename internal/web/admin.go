@@ -699,6 +699,9 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	m.Target = strings.TrimSpace(form.Get("target"))
 	m.Keyword = form.Get("keyword")
 	m.IgnoreTLSErrors = form.Get("ignore_tls_errors") == "on"
+	if form.Has("http_method") {
+		m.HTTPMethod = form.Get("http_method")
+	}
 	m.Paused = form.Get("paused") == "on"
 	if form.Has("tags") {
 		m.Tags = strings.Join(monitorTags(form.Get("tags")), ", ")
@@ -718,6 +721,13 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	if m.Kind != check.KindHTTP {
 		m.Keyword = ""
 		m.IgnoreTLSErrors = false
+		m.HTTPMethod = http.MethodGet
+	}
+	if !slices.Contains(check.HTTPMethods, m.HTTPMethod) {
+		problems["http_method"] = "choose GET or HEAD."
+	}
+	if m.HTTPMethod == http.MethodHead && m.Keyword != "" {
+		problems["keyword"] = "a HEAD answer has no body to search. use GET or clear the keyword."
 	}
 	if m.Kind == check.KindPush {
 		// The schema wants a target. A push monitor has none, so it stores its kind.

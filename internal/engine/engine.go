@@ -175,7 +175,7 @@ func (e *Engine) checkOnce(ctx context.Context, m store.Monitor) (store.Monitor,
 		case <-ctx.Done():
 			return m, 0, ctx.Err()
 		}
-		options := check.HTTPOptions{Keyword: m.Keyword, IgnoreTLSErrors: m.IgnoreTLSErrors}
+		options := check.HTTPOptions{Method: m.HTTPMethod, Keyword: m.Keyword, IgnoreTLSErrors: m.IgnoreTLSErrors}
 		result = check.Run(ctx, m.Kind, m.Target, options, time.Duration(m.TimeoutMs)*time.Millisecond)
 		<-e.slots
 	}
