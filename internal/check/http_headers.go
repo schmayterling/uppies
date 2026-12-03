@@ -18,7 +18,7 @@ func ParseHTTPHeaders(value string) (http.Header, error) {
 		return nil, nil
 	}
 	if len(value) > 8192 {
-		return nil, errors.New("keep the request headers to 8 kiB")
+		return nil, errors.New("keep the request headers to 8 KiB")
 	}
 	var fields map[string]*string
 	if err := json.Unmarshal([]byte(value), &fields); err != nil || fields == nil {

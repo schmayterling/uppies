@@ -189,6 +189,8 @@ Custom headers stay on the configured origin, including its scheme and port.
 The HTTP client manages routing, connection and framing headers such as `Host`
 and `Content-Length`. When PATCH changes the target, include `http_headers` to
 set headers for the new target. Otherwise Uppies clears the old headers.
+Headers that change the response body, such as `Range` and
+`Accept-Encoding`, also affect what the keyword check can match.
 
 Reads include `id`, the non-secret settings, `status` (`unknown`, `up` or
 `down`), `status_since` and nullable `last_check_at`, `last_latency_ms`,
