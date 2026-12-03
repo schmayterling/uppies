@@ -37,6 +37,7 @@ type apiMonitor struct {
 	AutoResolveIncident string `json:"auto_resolve_incident"`
 	IgnoreTLSErrors     bool   `json:"ignore_tls_errors"`
 	HTTPMethod          string `json:"http_method"`
+	AcceptedStatusCodes string `json:"accepted_status_codes"`
 }
 
 func (m apiMonitor) cursor() string { return m.ID }
@@ -60,7 +61,7 @@ func monitorJSON(m store.Monitor) apiMonitor {
 		IntervalS: m.IntervalS, TimeoutMs: m.TimeoutMs, Retries: m.Retries,
 		RetryIntervalS: m.RetryIntervalS, RecoveryChecks: m.RecoveryChecks, Paused: m.Paused,
 		AutoCreateIncident: m.AutoCreateIncident, AutoResolveIncident: m.AutoResolveIncident,
-		IgnoreTLSErrors: m.IgnoreTLSErrors, HTTPMethod: m.HTTPMethod,
+		IgnoreTLSErrors: m.IgnoreTLSErrors, HTTPMethod: m.HTTPMethod, AcceptedStatusCodes: m.AcceptedStatusCodes,
 		Status: m.Tracker.Status, StatusSince: time.UnixMilli(m.StatusSinceMs).UTC(),
 		LastCheckAt: apiOptionalTime(m.LastCheckAtMs), LastLatencyMs: latency,
 		LastPushAt: apiOptionalTime(m.LastPushAtMs), CertExpiresAt: apiOptionalTime(m.CertExpiresAtMs),
@@ -84,6 +85,7 @@ type monitorPatch struct {
 	AutoResolveIncident *string `json:"auto_resolve_incident"`
 	IgnoreTLSErrors     *bool   `json:"ignore_tls_errors"`
 	HTTPMethod          *string `json:"http_method"`
+	AcceptedStatusCodes *string `json:"accepted_status_codes"`
 }
 
 func (input monitorPatch) apply(m *store.Monitor) error {
@@ -168,10 +170,21 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		}
 		m.HTTPMethod = *input.HTTPMethod
 	}
+	if input.AcceptedStatusCodes != nil {
+		value := strings.TrimSpace(*input.AcceptedStatusCodes)
+		if m.Kind != check.KindHTTP && value != "" {
+			return invalidAPIField("accepted_status_codes", "Only HTTP monitors accept custom status codes.")
+		}
+		if err := check.ValidateHTTPStatusCodes(value); err != nil {
+			return invalidAPIField("accepted_status_codes", err.Error()+".")
+		}
+		m.AcceptedStatusCodes = value
+	}
 	if oldKind != m.Kind && m.Kind != check.KindHTTP {
 		m.Keyword = ""
 		m.IgnoreTLSErrors = false
 		m.HTTPMethod = http.MethodGet
+		m.AcceptedStatusCodes = ""
 	}
 	if m.HTTPMethod == http.MethodHead && m.Keyword != "" {
 		return invalidAPIField("keyword", "A HEAD answer has no body to search. Use GET or clear the keyword.")

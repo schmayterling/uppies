@@ -69,6 +69,8 @@ type HTTPOptions struct {
 	Keyword string
 	// IgnoreTLSErrors accepts certificates that are self-signed, expired or for another name.
 	IgnoreTLSErrors bool
+	// AcceptedStatusCodes replaces the default 200-299 range when set.
+	AcceptedStatusCodes string
 }
 
 // ValidateTarget reports whether target is well formed for the monitor kind.
@@ -136,6 +138,10 @@ func Run(ctx context.Context, kind, target string, options HTTPOptions, timeout 
 
 // checkHTTP also reports when the server's certificate expires, for HTTPS targets.
 func checkHTTP(ctx context.Context, target string, options HTTPOptions) (certExpiresAt time.Time, err error) {
+	codes, err := parseHTTPStatusCodes(options.AcceptedStatusCodes)
+	if err != nil {
+		return certExpiresAt, err
+	}
 	method := cmp.Or(options.Method, http.MethodGet)
 	req, err := http.NewRequestWithContext(ctx, method, target, nil)
 	if err != nil {
@@ -145,6 +151,20 @@ func checkHTTP(ctx context.Context, target string, options HTTPOptions) (certExp
 	client := httpClient
 	if options.IgnoreTLSErrors {
 		client = insecureHTTPClient
+	}
+	if len(codes) > 0 {
+		configured := *client
+		configured.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			// A redirect explicitly accepted by the monitor is itself the response to check.
+			if codes.accepts(req.Response.StatusCode) {
+				return http.ErrUseLastResponse
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		}
+		client = &configured
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -161,7 +181,7 @@ func checkHTTP(ctx context.Context, target string, options HTTPOptions) (certExp
 		certExpiresAt = resp.TLS.PeerCertificates[0].NotAfter
 	}
 
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+	if !codes.accepts(resp.StatusCode) {
 		return certExpiresAt, fmt.Errorf("status %d", resp.StatusCode)
 	}
 	keyword := options.Keyword

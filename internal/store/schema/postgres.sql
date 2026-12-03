@@ -64,7 +64,8 @@ create table if not exists monitors (
 	auto_create_incident text collate "C" not null default 'draft' check (auto_create_incident in ('off', 'draft', 'publish')),
 	auto_resolve_incident text collate "C" not null default 'drafts' check (auto_resolve_incident in ('off', 'drafts', 'all')),
 	ignore_tls_errors smallint not null default 0 check (ignore_tls_errors in (0, 1)),
-	http_method text collate "C" not null default 'GET' check (http_method in ('GET', 'HEAD'))
+	http_method text collate "C" not null default 'GET' check (http_method in ('GET', 'HEAD')),
+	accepted_status_codes text not null default ''
 );
 
 create unique index if not exists monitors_push_token on monitors(push_token) where push_token <> '';
