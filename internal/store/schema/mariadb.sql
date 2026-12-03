@@ -68,6 +68,7 @@ create table if not exists monitors (
 	ignore_tls_errors smallint not null default 0 check (ignore_tls_errors in (0, 1)),
 	http_method text not null default 'GET' check (http_method in ('GET', 'HEAD')),
 	accepted_status_codes text not null default '',
+	http_headers text not null default '',
 	-- Empty push tokens do not participate in the unique index.
 	unique_push_token longtext as (nullif(push_token, '')) virtual invisible,
 	unique key monitors_push_token (unique_push_token),

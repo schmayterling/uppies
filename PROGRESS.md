@@ -21,6 +21,8 @@ Last run: 2026-11-25, build, vet and race tests passed for schema 27.
 
 Each line names how it was verified.
 
+- Schema 32 adds private HTTP request headers (issue 15). The monitor form accepts a JSON object, and the API accepts the write-only `http_headers` field. Redirects keep custom headers on the configured origin. Verified by checker and form/API tests, Chromium and WebKit against a local endpoint, and fresh databases and populated upgrades from schema 31 on all five backends.
+
 - Schema 31 lets an HTTP monitor set accepted status codes and inclusive ranges (issue 6). A blank setting keeps 200-299. An explicitly accepted redirect is checked at that response. Verified by checker and form/API tests, the fresh backend workflow, and populated upgrades from schema 30 on all five backends.
 
 - Schema 30 lets an HTTP monitor send HEAD instead of GET (issue 11), for status endpoints that only answer HEAD. The monitor form has a "request method" select and the API takes `http_method`. A HEAD monitor refuses a keyword, since the answer has no body, and other kinds stay on GET. Verified by a check case against a HEAD-only handler, a form and API test, each new line seen failing when broken, the backend workflow on all five backends, and a v29 to v30 upgrade of the demo data on all five.

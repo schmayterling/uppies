@@ -556,6 +556,10 @@ alter table monitors add column http_method text not null default 'GET' check (h
 	`
 alter table monitors add column accepted_status_codes text not null default '';
 `,
+	// Step 32 gives HTTP monitors optional request headers.
+	`
+alter table monitors add column http_headers text not null default '';
+`,
 }
 
 // Open opens the database file at path, creating and migrating it as needed.

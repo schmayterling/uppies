@@ -696,6 +696,7 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	problems := make(map[string]string)
 	m.Name = strings.TrimSpace(form.Get("name"))
 	m.Kind = form.Get("kind")
+	oldTarget := m.Target
 	m.Target = strings.TrimSpace(form.Get("target"))
 	m.Keyword = form.Get("keyword")
 	m.IgnoreTLSErrors = form.Get("ignore_tls_errors") == "on"
@@ -704,6 +705,11 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	}
 	if form.Has("accepted_status_codes") {
 		m.AcceptedStatusCodes = strings.TrimSpace(form.Get("accepted_status_codes"))
+	}
+	if form.Has("http_headers") {
+		m.HTTPHeaders = strings.TrimSpace(form.Get("http_headers"))
+	} else if m.Target != oldTarget {
+		m.HTTPHeaders = ""
 	}
 	m.Paused = form.Get("paused") == "on"
 	if form.Has("tags") {
@@ -726,6 +732,13 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 		m.IgnoreTLSErrors = false
 		m.HTTPMethod = http.MethodGet
 		m.AcceptedStatusCodes = ""
+		m.HTTPHeaders = ""
+	}
+	headers, err := check.ParseHTTPHeaders(m.HTTPHeaders)
+	if err != nil {
+		problems["http_headers"] = err.Error() + "."
+	} else if len(headers) == 0 {
+		m.HTTPHeaders = ""
 	}
 	if err := check.ValidateHTTPStatusCodes(m.AcceptedStatusCodes); err != nil {
 		problems["accepted_status_codes"] = err.Error() + "."

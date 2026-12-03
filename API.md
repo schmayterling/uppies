@@ -165,6 +165,7 @@ removes its history and placements.
 | `ignore_tls_errors` | Boolean. HTTP only: accept a certificate that is self-signed, expired or for another name. | `false` |
 | `http_method` | `GET` or `HEAD`. HTTP only. A `HEAD` monitor cannot have a keyword, because the answer has no body. | `GET` |
 | `accepted_status_codes` | HTTP only. Comma-separated status codes and inclusive ranges from 100 to 599, such as `200-299, 401` (up to 1,000 characters). Use `""` to restore the default. | `200-299` |
+| `http_headers` | Write-only. HTTP only. JSON object mapping header names to strings, up to 8 KiB. Use `{}` to clear it. | `{}` |
 | `interval_s` | Integer from 20 to 86,400 seconds | 60 |
 | `timeout_ms` | Integer from 1,000 to 60,000 ms in whole seconds | 10,000 |
 | `retries` | Integer from 0 to 10. At 2, the third consecutive failure marks the monitor down. | 2 |
@@ -177,11 +178,17 @@ removes its history and placements.
 For HTTP targets, use an HTTP(S) URL with a host. For TCP, use `host:port`
 with a numeric port from 1 to 65,535. For DNS and ping, use a hostname or
 address without a scheme or port. Changing to a non-HTTP kind clears the
-keyword, `accepted_status_codes` and `ignore_tls_errors`, and sets
+keyword, `accepted_status_codes`, `http_headers` and `ignore_tls_errors`, and sets
 `http_method` back to `GET`. Uppies follows redirects unless the monitor
 explicitly accepts their status code. The keyword still has to match the
 response that Uppies checks. Interim `1xx` responses are skipped, except
 `101 Switching Protocols`, which can end a check.
+
+For example, use `"http_headers": {"Origin": "https://example.com"}`.
+Custom headers stay on the configured origin, including its scheme and port.
+The HTTP client manages routing, connection and framing headers such as `Host`
+and `Content-Length`. When PATCH changes the target, include `http_headers` to
+set headers for the new target. Otherwise Uppies clears the old headers.
 
 Reads include `id`, the non-secret settings, `status` (`unknown`, `up` or
 `down`), `status_since` and nullable `last_check_at`, `last_latency_ms`,

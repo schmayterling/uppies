@@ -80,6 +80,17 @@
       {{with index .Problems "http_method"}}<p class="problem srow-problem" id="http-method-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
+      <label class="srow-copy" for="http_headers">
+        <span>request headers</span>
+        <small id="http-headers-hint">http only. enter a JSON object with header names and string values.</small>
+      </label>
+      <div class="srow-control"><textarea id="http_headers" name="http_headers" rows="3" maxlength="8192"
+        placeholder='{"Origin":"https://example.com"}' autocapitalize="none" spellcheck="false"
+        aria-describedby="http-headers-hint{{if index .Problems "http_headers"}} http-headers-problem{{end}}"
+        {{if index .Problems "http_headers"}}aria-invalid="true"{{end}}>{{.Monitor.HTTPHeaders}}</textarea></div>
+      {{with index .Problems "http_headers"}}<p class="problem srow-problem" id="http-headers-problem">{{.}}</p>{{end}}
+    </div>
+    <div class="srow">
       <label class="srow-copy" for="accepted_status_codes"><span>accepted status codes</span><small id="accepted-status-codes-hint">http only. enter codes or ranges separated by commas, such as 200-299, 401. leave blank to accept 200-299.</small></label>
       <div class="srow-control"><input id="accepted_status_codes" name="accepted_status_codes" value="{{.Monitor.AcceptedStatusCodes}}" maxlength="1000" spellcheck="false" aria-describedby="accepted-status-codes-hint{{if index .Problems "accepted_status_codes"}} accepted-status-codes-problem{{end}}"{{if index .Problems "accepted_status_codes"}} aria-invalid="true"{{end}}></div>
       {{with index .Problems "accepted_status_codes"}}<p class="problem srow-problem" id="accepted-status-codes-problem">{{.}}</p>{{end}}
