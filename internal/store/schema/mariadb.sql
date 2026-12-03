@@ -242,7 +242,8 @@ create table if not exists alert_channels (
 	id bigint auto_increment primary key,
 	kind text not null check (kind in ('webhook', 'discord', 'slack', 'email')),
 	url text not null check (char_length(url) between 1 and 2048),
-	created_at_ms bigint not null
+	created_at_ms bigint not null,
+	webhook_body text not null default ''
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
 
 create table if not exists monitor_channels (

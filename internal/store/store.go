@@ -560,6 +560,10 @@ alter table monitors add column accepted_status_codes text not null default '';
 	`
 alter table monitors add column http_headers text not null default '';
 `,
+	// Step 33 gives webhook alert channels optional JSON body templates.
+	`
+alter table alert_channels add column webhook_body text not null default '';
+`,
 }
 
 // Open opens the database file at path, creating and migrating it as needed.

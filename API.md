@@ -224,6 +224,25 @@ email address or an HTTP(S) webhook URL, as appropriate. PATCH can change
 either field. Include the destination when changing the kind. Reads return
 `id` and `kind`.
 
+Plain webhook channels also accept the optional, write-only `webhook_body`
+string. It contains a JSON object of up to 8 KiB. An empty string restores
+the default alert payload. When a PATCH changes the destination or kind,
+Uppies clears the saved body unless the request supplies a replacement.
+Use the final destination URL. Custom-body webhooks treat redirects as
+failed deliveries.
+
+Put placeholders in JSON string values, including strings in nested objects
+and arrays. Available fields are `event`, `project`, `monitor`, `target`,
+`error`, `at`, `down_for_seconds` and `text`. Replacements are escaped as
+JSON text, so even fields such as `down_for_seconds` render as strings.
+Double opening braces in a string value start a placeholder. Deliveries
+fail if the rendered body exceeds 64 KiB. For example, set the webhook body
+to the following JSON for a receiver that expects a title and message.
+
+```json
+{"title": "{{monitor}}: {{event}}", "body": "{{text}}"}
+```
+
 To use a new channel, assign it on the monitor. Editing its destination
 redirects alerts from existing assignments. Deleting it clears them.
 

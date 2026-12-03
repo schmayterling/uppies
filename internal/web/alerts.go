@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,14 +16,16 @@ import (
 // testAlertDeadline bounds the wait when the admin sends a test alert.
 const testAlertDeadline = 15 * time.Second
 
+var errAlertDestinationChanged = errors.New("the webhook destination changed")
+
 // alertsPage is the data of alerts.html: the install's alert channels.
 type alertsPage struct {
 	Chrome       chrome
 	Channels     []store.AlertChannel
 	ChannelKinds []string
-	// NewChannel holds the add-channel form's values after a failed submit.
-	NewChannel store.AlertChannel
-	Problems   map[string]string
+	// FormChannel holds the alert channel being added or having its webhook body edited.
+	FormChannel store.AlertChannel
+	Problems    map[string]string
 	// Notice reports the result of the last action, such as a test alert.
 	Notice       string
 	NoticeFailed bool
@@ -31,7 +34,7 @@ type alertsPage struct {
 func (s *Server) alertsPage(r *http.Request) (alertsPage, error) {
 	page := alertsPage{
 		Chrome: s.adminChrome(r, "alerts"), ChannelKinds: store.AlertChannelKinds,
-		NewChannel: store.AlertChannel{Kind: "webhook"},
+		FormChannel: store.AlertChannel{Kind: "webhook"},
 	}
 	var err error
 	page.Channels, err = s.store.AlertChannels(r.Context())
@@ -43,6 +46,15 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if id := r.URL.Query().Get("edit_body"); id != "" {
+		channel, err := findAlertChannel(id, page.Channels)
+		if err != nil || channel.Kind != "webhook" {
+			s.fail(w, r, store.ErrNotFound)
+			return
+		}
+		page.FormChannel = channel
+		w.Header().Set("Cache-Control", "no-store")
 	}
 	s.render(w, r, http.StatusOK, "alerts.html", page)
 }
@@ -57,7 +69,10 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	channel := store.AlertChannel{Kind: r.PostForm.Get("kind"), URL: strings.TrimSpace(r.PostForm.Get("url"))}
+	channel := store.AlertChannel{
+		Kind: r.PostForm.Get("kind"), URL: strings.TrimSpace(r.PostForm.Get("url")),
+		WebhookBody: strings.TrimSpace(r.PostForm.Get("webhook_body")),
+	}
 	problems := make(map[string]string)
 	if !slices.Contains(store.AlertChannelKinds, channel.Kind) {
 		problems["kind"] = "choose a kind."
@@ -71,8 +86,14 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 	} else if err := validate(channel.URL); err != nil {
 		problems["url"] = err.Error() + "."
 	}
+	if channel.Kind != "webhook" && channel.WebhookBody != "" {
+		problems["webhook_body"] = "custom bodies are available for webhook channels."
+	} else if err := alert.ValidateWebhookBody(channel.WebhookBody); err != nil {
+		problems["webhook_body"] = err.Error() + "."
+	}
 	if len(problems) > 0 {
-		page.NewChannel, page.Problems = channel, problems
+		page.FormChannel, page.Problems = channel, problems
+		w.Header().Set("Cache-Control", "no-store")
 		s.render(w, r, http.StatusUnprocessableEntity, "alerts.html", page)
 		return
 	}
@@ -83,9 +104,62 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/alerts", http.StatusSeeOther)
 }
 
-// pathChannel finds the channel named by the path.
-func pathChannel(r *http.Request, channels []store.AlertChannel) (store.AlertChannel, error) {
-	channelID, err := strconv.ParseInt(r.PathValue("channel"), 10, 64)
+func (s *Server) handleUpdateWebhookBody(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	page, err := s.alertsPage(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	channel, err := findAlertChannel(r.PathValue("channel"), page.Channels)
+	if err != nil || channel.Kind != "webhook" {
+		s.fail(w, r, store.ErrNotFound)
+		return
+	}
+	showConflict := func() {
+		page.Notice = "the webhook destination changed. reopen its body editor to review the address."
+		page.NoticeFailed = true
+		s.render(w, r, http.StatusConflict, "alerts.html", page)
+	}
+	expectedURL := r.PostForm.Get("url")
+	if expectedURL != channel.URL {
+		showConflict()
+		return
+	}
+	channel.WebhookBody = strings.TrimSpace(r.PostForm.Get("webhook_body"))
+	if err := alert.ValidateWebhookBody(channel.WebhookBody); err != nil {
+		page.FormChannel = channel
+		page.Problems = map[string]string{"webhook_body": err.Error() + "."}
+		w.Header().Set("Cache-Control", "no-store")
+		s.render(w, r, http.StatusUnprocessableEntity, "alerts.html", page)
+		return
+	}
+	err = s.store.EditAlertChannel(r.Context(), channel.ID, func(current *store.AlertChannel) error {
+		if current.Kind != "webhook" {
+			return store.ErrNotFound
+		}
+		if current.URL != expectedURL {
+			return errAlertDestinationChanged
+		}
+		current.WebhookBody = channel.WebhookBody
+		return nil
+	})
+	if errors.Is(err, errAlertDestinationChanged) {
+		showConflict()
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/alerts", http.StatusSeeOther)
+}
+
+func findAlertChannel(id string, channels []store.AlertChannel) (store.AlertChannel, error) {
+	channelID, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
 		return store.AlertChannel{}, store.ErrNotFound
 	}
@@ -103,7 +177,7 @@ func (s *Server) handleDeleteChannel(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	channel, err := pathChannel(r, page.Channels)
+	channel, err := findAlertChannel(r.PathValue("channel"), page.Channels)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -121,7 +195,7 @@ func (s *Server) handleTestChannel(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	channel, err := pathChannel(r, page.Channels)
+	channel, err := findAlertChannel(r.PathValue("channel"), page.Channels)
 	if err != nil {
 		s.fail(w, r, err)
 		return
