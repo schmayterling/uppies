@@ -2,6 +2,7 @@ package web
 
 import (
 	"crypto/rand"
+	"encoding/json/jsontext"
 	"fmt"
 	"net"
 	"net/http"
@@ -51,7 +52,7 @@ func apiOptionalTime(ms int64) *time.Time {
 }
 
 func monitorJSON(m store.Monitor) apiMonitor {
-	// Targets, keywords, raw errors and push credentials stay out of every API response.
+	// Targets, keywords, request headers, raw errors and push credentials stay out of API responses.
 	var latency *int64
 	if m.LastCheckAtMs != 0 {
 		latency = &m.LastLatencyMs
@@ -81,11 +82,12 @@ type monitorPatch struct {
 	RecoveryChecks *int      `json:"recovery_checks"`
 	Paused         *bool     `json:"paused"`
 
-	AutoCreateIncident  *string `json:"auto_create_incident"`
-	AutoResolveIncident *string `json:"auto_resolve_incident"`
-	IgnoreTLSErrors     *bool   `json:"ignore_tls_errors"`
-	HTTPMethod          *string `json:"http_method"`
-	AcceptedStatusCodes *string `json:"accepted_status_codes"`
+	AutoCreateIncident  *string        `json:"auto_create_incident"`
+	AutoResolveIncident *string        `json:"auto_resolve_incident"`
+	IgnoreTLSErrors     *bool          `json:"ignore_tls_errors"`
+	HTTPMethod          *string        `json:"http_method"`
+	AcceptedStatusCodes *string        `json:"accepted_status_codes"`
+	HTTPHeaders         jsontext.Value `json:"http_headers"`
 }
 
 func (input monitorPatch) apply(m *store.Monitor) error {
@@ -107,7 +109,7 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		m.Tags = tags
 	}
 
-	oldKind := m.Kind
+	oldKind, oldTarget := m.Kind, m.Target
 	if input.Kind != nil {
 		if !slices.Contains(check.Kinds, *input.Kind) {
 			return invalidAPIField("kind", "Use a supported monitor kind.")
@@ -180,11 +182,28 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		}
 		m.AcceptedStatusCodes = value
 	}
+	if input.HTTPHeaders != nil {
+		value := strings.TrimSpace(string(input.HTTPHeaders))
+		headers, err := check.ParseHTTPHeaders(value)
+		if err != nil {
+			return invalidAPIField("http_headers", err.Error()+".")
+		}
+		if len(headers) == 0 {
+			value = ""
+		} else if m.Kind != check.KindHTTP {
+			return invalidAPIField("http_headers", "Only HTTP monitors accept request headers.")
+		}
+		m.HTTPHeaders = value
+	} else if m.Target != oldTarget {
+		// An API caller can replace headers but cannot read or forward existing credentials.
+		m.HTTPHeaders = ""
+	}
 	if oldKind != m.Kind && m.Kind != check.KindHTTP {
 		m.Keyword = ""
 		m.IgnoreTLSErrors = false
 		m.HTTPMethod = http.MethodGet
 		m.AcceptedStatusCodes = ""
+		m.HTTPHeaders = ""
 	}
 	if m.HTTPMethod == http.MethodHead && m.Keyword != "" {
 		return invalidAPIField("keyword", "A HEAD answer has no body to search. Use GET or clear the keyword.")

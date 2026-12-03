@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -71,6 +72,8 @@ type HTTPOptions struct {
 	IgnoreTLSErrors bool
 	// AcceptedStatusCodes replaces the default 200-299 range when set.
 	AcceptedStatusCodes string
+	// Headers is a JSON object of headers to send to the configured origin.
+	Headers string
 }
 
 // ValidateTarget reports whether target is well formed for the monitor kind.
@@ -142,17 +145,22 @@ func checkHTTP(ctx context.Context, target string, options HTTPOptions) (certExp
 	if err != nil {
 		return certExpiresAt, err
 	}
+	headers, err := ParseHTTPHeaders(options.Headers)
+	if err != nil {
+		return certExpiresAt, err
+	}
 	method := cmp.Or(options.Method, http.MethodGet)
 	req, err := http.NewRequestWithContext(ctx, method, target, nil)
 	if err != nil {
 		return certExpiresAt, err
 	}
 	req.Header.Set("User-Agent", "uppies")
+	maps.Copy(req.Header, headers)
 	client := httpClient
 	if options.IgnoreTLSErrors {
 		client = insecureHTTPClient
 	}
-	if len(codes) > 0 {
+	if len(codes) > 0 || len(headers) > 0 {
 		configured := *client
 		configured.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 			// A redirect explicitly accepted by the monitor is itself the response to check.
@@ -161,6 +169,13 @@ func checkHTTP(ctx context.Context, target string, options HTTPOptions) (certExp
 			}
 			if len(via) >= 10 {
 				return errors.New("stopped after 10 redirects")
+			}
+			// Any custom header could carry a credential, regardless of its name.
+			if len(headers) > 0 && !sameHTTPOrigin(req.URL, via[0].URL) {
+				for name := range headers {
+					req.Header.Del(name)
+				}
+				req.Header.Set("User-Agent", "uppies")
 			}
 			return nil
 		}
