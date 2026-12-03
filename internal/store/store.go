@@ -552,6 +552,10 @@ alter table monitors add column ignore_tls_errors integer not null default 0 che
 	`
 alter table monitors add column http_method text not null default 'GET' check (http_method in ('GET', 'HEAD'));
 `,
+	// Step 31 lets an HTTP monitor choose which responses count as up.
+	`
+alter table monitors add column accepted_status_codes text not null default '';
+`,
 }
 
 // Open opens the database file at path, creating and migrating it as needed.

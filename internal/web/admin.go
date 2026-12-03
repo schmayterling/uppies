@@ -702,6 +702,9 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	if form.Has("http_method") {
 		m.HTTPMethod = form.Get("http_method")
 	}
+	if form.Has("accepted_status_codes") {
+		m.AcceptedStatusCodes = strings.TrimSpace(form.Get("accepted_status_codes"))
+	}
 	m.Paused = form.Get("paused") == "on"
 	if form.Has("tags") {
 		m.Tags = strings.Join(monitorTags(form.Get("tags")), ", ")
@@ -722,6 +725,10 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 		m.Keyword = ""
 		m.IgnoreTLSErrors = false
 		m.HTTPMethod = http.MethodGet
+		m.AcceptedStatusCodes = ""
+	}
+	if err := check.ValidateHTTPStatusCodes(m.AcceptedStatusCodes); err != nil {
+		problems["accepted_status_codes"] = err.Error() + "."
 	}
 	if !slices.Contains(check.HTTPMethods, m.HTTPMethod) {
 		problems["http_method"] = "choose GET or HEAD."

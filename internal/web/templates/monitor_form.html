@@ -80,6 +80,11 @@
       {{with index .Problems "http_method"}}<p class="problem srow-problem" id="http-method-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
+      <label class="srow-copy" for="accepted_status_codes"><span>accepted status codes</span><small id="accepted-status-codes-hint">http only. enter codes or ranges separated by commas, such as 200-299, 401. leave blank to accept 200-299.</small></label>
+      <div class="srow-control"><input id="accepted_status_codes" name="accepted_status_codes" value="{{.Monitor.AcceptedStatusCodes}}" maxlength="1000" spellcheck="false" aria-describedby="accepted-status-codes-hint{{if index .Problems "accepted_status_codes"}} accepted-status-codes-problem{{end}}"{{if index .Problems "accepted_status_codes"}} aria-invalid="true"{{end}}></div>
+      {{with index .Problems "accepted_status_codes"}}<p class="problem srow-problem" id="accepted-status-codes-problem">{{.}}</p>{{end}}
+    </div>
+    <div class="srow">
       <label class="srow-copy" for="keyword"><span>keyword</span><small>http only. the check fails when the response does not contain this text.</small></label>
       <div class="srow-control"><input id="keyword" name="keyword" value="{{.Monitor.Keyword}}" maxlength="200"{{if index .Problems "keyword"}} aria-invalid="true" aria-describedby="keyword-problem"{{end}}></div>
       {{with index .Problems "keyword"}}<p class="problem srow-problem" id="keyword-problem">{{.}}</p>{{end}}
