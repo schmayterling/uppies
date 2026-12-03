@@ -544,6 +544,10 @@ alter table instance_images_new rename to instance_images;
 alter table projects add column description text not null default '' check (length(description) <= 2000);
 update projects set description = tagline where description = '';
 `,
+	// Step 29 lets an HTTP monitor ignore TLS errors, for self-signed certificates.
+	`
+alter table monitors add column ignore_tls_errors integer not null default 0 check (ignore_tls_errors in (0, 1));
+`,
 }
 
 // Open opens the database file at path, creating and migrating it as needed.

@@ -47,7 +47,7 @@ func TestRunHTTP(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Run(context.Background(), KindHTTP, server.URL+tt.path, tt.keyword, 200*time.Millisecond)
+			got := Run(context.Background(), KindHTTP, server.URL+tt.path, HTTPOptions{Keyword: tt.keyword}, 200*time.Millisecond)
 			if got.OK != tt.wantOK || got.Error != tt.wantError {
 				t.Fatalf("got ok=%v error=%q, want ok=%v error=%q", got.OK, got.Error, tt.wantOK, tt.wantError)
 			}
@@ -61,14 +61,14 @@ func TestRunTCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := listener.Addr().String()
-	if got := Run(context.Background(), KindTCP, open, "", time.Second); !got.OK {
+	if got := Run(context.Background(), KindTCP, open, HTTPOptions{}, time.Second); !got.OK {
 		t.Fatalf("open port: got error %q, want ok", got.Error)
 	}
 
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
-	got := Run(context.Background(), KindTCP, open, "", time.Second)
+	got := Run(context.Background(), KindTCP, open, HTTPOptions{}, time.Second)
 	if got.OK || !strings.Contains(got.Error, "connection refused") {
 		t.Fatalf("closed port: got ok=%v error=%q, want a connection refused failure", got.OK, got.Error)
 	}
@@ -104,11 +104,11 @@ func TestValidateTarget(t *testing.T) {
 }
 
 func TestRunDNS(t *testing.T) {
-	if got := Run(context.Background(), KindDNS, "localhost", "", 2*time.Second); !got.OK {
+	if got := Run(context.Background(), KindDNS, "localhost", HTTPOptions{}, 2*time.Second); !got.OK {
 		t.Fatalf("localhost: got error %q, want ok", got.Error)
 	}
 	// The .invalid top-level domain is reserved and never resolves (RFC 2606).
-	got := Run(context.Background(), KindDNS, "uppies-test.invalid", "", 2*time.Second)
+	got := Run(context.Background(), KindDNS, "uppies-test.invalid", HTTPOptions{}, 2*time.Second)
 	if got.OK || got.Error != "the name does not resolve" {
 		t.Fatalf("reserved name: got ok=%v error=%q, want the does-not-resolve failure", got.OK, got.Error)
 	}
@@ -122,11 +122,11 @@ func TestRunPing(t *testing.T) {
 	if err := probe.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if got := Run(context.Background(), KindPing, "127.0.0.1", "", 2*time.Second); !got.OK {
+	if got := Run(context.Background(), KindPing, "127.0.0.1", HTTPOptions{}, 2*time.Second); !got.OK {
 		t.Fatalf("loopback: got error %q, want ok", got.Error)
 	}
 	// 192.0.2.0/24 is reserved for documentation and answers nothing (RFC 5737).
-	got := Run(context.Background(), KindPing, "192.0.2.1", "", 300*time.Millisecond)
+	got := Run(context.Background(), KindPing, "192.0.2.1", HTTPOptions{}, 300*time.Millisecond)
 	if got.OK || got.Error != "no answer within 300ms" {
 		t.Fatalf("unreachable address: got ok=%v error=%q, want a timeout", got.OK, got.Error)
 	}
@@ -139,9 +139,26 @@ func TestRunHTTPReportsTheCertificateExpiry(t *testing.T) {
 	httpClient = server.Client()
 	defer func() { httpClient = original }()
 
-	got := Run(context.Background(), KindHTTP, server.URL, "", 2*time.Second)
+	got := Run(context.Background(), KindHTTP, server.URL, HTTPOptions{}, 2*time.Second)
 	want := server.Certificate().NotAfter
 	if !got.OK || !got.CertExpiresAt.Equal(want) {
 		t.Fatalf("got ok=%v error=%q expiry=%v, want ok with expiry %v", got.OK, got.Error, got.CertExpiresAt, want)
+	}
+}
+
+func TestRunHTTPCanIgnoreAnUntrustedCertificate(t *testing.T) {
+	// The test server's certificate is self-signed, so only a monitor that ignores TLS errors accepts it.
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer server.Close()
+
+	strict := Run(context.Background(), KindHTTP, server.URL, HTTPOptions{}, 2*time.Second)
+	if strict.OK || !strings.Contains(strict.Error, "certificate") {
+		t.Fatalf("checking a self-signed certificate: got ok=%v error=%q, want a certificate error", strict.OK, strict.Error)
+	}
+	ignoring := Run(context.Background(), KindHTTP, server.URL, HTTPOptions{IgnoreTLSErrors: true}, 2*time.Second)
+	want := server.Certificate().NotAfter
+	if !ignoring.OK || !ignoring.CertExpiresAt.Equal(want) {
+		t.Fatalf("ignoring TLS errors: got ok=%v error=%q expiry=%v, want ok with expiry %v",
+			ignoring.OK, ignoring.Error, ignoring.CertExpiresAt, want)
 	}
 }

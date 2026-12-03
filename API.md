@@ -162,6 +162,7 @@ removes its history and placements.
 | `kind` | `http`, `tcp`, `dns`, `ping`, `push` | `http` |
 | `target` | Write-only, up to 2,048 characters. Required on create or kind change for checks other than push. | Omit or use `""` for push |
 | `keyword` | Write-only HTTP response text to match, up to 200 characters. Use `""` to clear it. | `""` |
+| `ignore_tls_errors` | Boolean. HTTP only: accept a certificate that is self-signed, expired or for another name. | `false` |
 | `interval_s` | Integer from 20 to 86,400 seconds | 60 |
 | `timeout_ms` | Integer from 1,000 to 60,000 ms in whole seconds | 10,000 |
 | `retries` | Integer from 0 to 10. At 2, the third consecutive failure marks the monitor down. | 2 |
@@ -174,7 +175,7 @@ removes its history and placements.
 For HTTP targets, use an HTTP(S) URL with a host. For TCP, use `host:port`
 with a numeric port from 1 to 65,535. For DNS and ping, use a hostname or
 address without a scheme or port. Changing to a non-HTTP kind clears the
-keyword.
+keyword and `ignore_tls_errors`.
 
 Reads include `id`, the non-secret settings, `status` (`unknown`, `up` or
 `down`), `status_since` and nullable `last_check_at`, `last_latency_ms`,

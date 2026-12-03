@@ -698,6 +698,7 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	m.Kind = form.Get("kind")
 	m.Target = strings.TrimSpace(form.Get("target"))
 	m.Keyword = form.Get("keyword")
+	m.IgnoreTLSErrors = form.Get("ignore_tls_errors") == "on"
 	m.Paused = form.Get("paused") == "on"
 	if form.Has("tags") {
 		m.Tags = strings.Join(monitorTags(form.Get("tags")), ", ")
@@ -716,6 +717,7 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	}
 	if m.Kind != check.KindHTTP {
 		m.Keyword = ""
+		m.IgnoreTLSErrors = false
 	}
 	if m.Kind == check.KindPush {
 		// The schema wants a target. A push monitor has none, so it stores its kind.

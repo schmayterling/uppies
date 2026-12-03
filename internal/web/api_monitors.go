@@ -35,6 +35,7 @@ type apiMonitor struct {
 
 	AutoCreateIncident  string `json:"auto_create_incident"`
 	AutoResolveIncident string `json:"auto_resolve_incident"`
+	IgnoreTLSErrors     bool   `json:"ignore_tls_errors"`
 }
 
 func (m apiMonitor) cursor() string { return m.ID }
@@ -57,7 +58,7 @@ func monitorJSON(m store.Monitor) apiMonitor {
 		ID: strconv.FormatInt(m.ID, 10), Name: m.Name, Tags: monitorTags(m.Tags), Kind: m.Kind,
 		IntervalS: m.IntervalS, TimeoutMs: m.TimeoutMs, Retries: m.Retries,
 		RetryIntervalS: m.RetryIntervalS, RecoveryChecks: m.RecoveryChecks, Paused: m.Paused,
-		AutoCreateIncident: m.AutoCreateIncident, AutoResolveIncident: m.AutoResolveIncident,
+		AutoCreateIncident: m.AutoCreateIncident, AutoResolveIncident: m.AutoResolveIncident, IgnoreTLSErrors: m.IgnoreTLSErrors,
 		Status: m.Tracker.Status, StatusSince: time.UnixMilli(m.StatusSinceMs).UTC(),
 		LastCheckAt: apiOptionalTime(m.LastCheckAtMs), LastLatencyMs: latency,
 		LastPushAt: apiOptionalTime(m.LastPushAtMs), CertExpiresAt: apiOptionalTime(m.CertExpiresAtMs),
@@ -79,6 +80,7 @@ type monitorPatch struct {
 
 	AutoCreateIncident  *string `json:"auto_create_incident"`
 	AutoResolveIncident *string `json:"auto_resolve_incident"`
+	IgnoreTLSErrors     *bool   `json:"ignore_tls_errors"`
 }
 
 func (input monitorPatch) apply(m *store.Monitor) error {
@@ -148,8 +150,15 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		}
 		m.Keyword = *input.Keyword
 	}
+	if input.IgnoreTLSErrors != nil {
+		if m.Kind != check.KindHTTP && *input.IgnoreTLSErrors {
+			return invalidAPIField("ignore_tls_errors", "Only HTTP monitors can ignore TLS errors.")
+		}
+		m.IgnoreTLSErrors = *input.IgnoreTLSErrors
+	}
 	if oldKind != m.Kind && m.Kind != check.KindHTTP {
 		m.Keyword = ""
+		m.IgnoreTLSErrors = false
 	}
 
 	for _, field := range []struct {

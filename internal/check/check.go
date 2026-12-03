@@ -4,6 +4,7 @@ package check
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -44,8 +45,25 @@ type Result struct {
 	CertExpiresAt time.Time
 }
 
-// The per-check deadline comes from the context, so the client itself has none.
+// The per-check deadline comes from the context, so the clients themselves have none.
 var httpClient = &http.Client{}
+
+// insecureHTTPClient accepts any certificate, for monitors that ignore TLS errors.
+var insecureHTTPClient = newInsecureHTTPClient()
+
+func newInsecureHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	return &http.Client{Transport: transport}
+}
+
+// HTTPOptions are the settings only HTTP checks use.
+type HTTPOptions struct {
+	// Keyword is text the response body must contain, empty for none.
+	Keyword string
+	// IgnoreTLSErrors accepts certificates that are self-signed, expired or for another name.
+	IgnoreTLSErrors bool
+}
 
 // ValidateTarget reports whether target is well formed for the monitor kind.
 func ValidateTarget(kind, target string) error {
@@ -80,7 +98,7 @@ func ValidateTarget(kind, target string) error {
 var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$`)
 
 // Run performs one check and gives up after timeout.
-func Run(ctx context.Context, kind, target, keyword string, timeout time.Duration) Result {
+func Run(ctx context.Context, kind, target string, options HTTPOptions, timeout time.Duration) Result {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -89,7 +107,7 @@ func Run(ctx context.Context, kind, target, keyword string, timeout time.Duratio
 	var certExpiresAt time.Time
 	switch kind {
 	case KindHTTP:
-		certExpiresAt, err = checkHTTP(ctx, target, keyword)
+		certExpiresAt, err = checkHTTP(ctx, target, options)
 	case KindTCP:
 		err = checkTCP(ctx, target)
 	case KindDNS:
@@ -111,13 +129,17 @@ func Run(ctx context.Context, kind, target, keyword string, timeout time.Duratio
 }
 
 // checkHTTP also reports when the server's certificate expires, for HTTPS targets.
-func checkHTTP(ctx context.Context, target, keyword string) (certExpiresAt time.Time, err error) {
+func checkHTTP(ctx context.Context, target string, options HTTPOptions) (certExpiresAt time.Time, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return certExpiresAt, err
 	}
 	req.Header.Set("User-Agent", "uppies")
-	resp, err := httpClient.Do(req)
+	client := httpClient
+	if options.IgnoreTLSErrors {
+		client = insecureHTTPClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		if urlErr, ok := errors.AsType[*url.Error](err); ok {
 			// Drop the "Get <url>:" prefix. The timeline already names the monitor.
@@ -135,6 +157,7 @@ func checkHTTP(ctx context.Context, target, keyword string) (certExpiresAt time.
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return certExpiresAt, fmt.Errorf("status %d", resp.StatusCode)
 	}
+	keyword := options.Keyword
 	if keyword == "" {
 		return certExpiresAt, nil
 	}
