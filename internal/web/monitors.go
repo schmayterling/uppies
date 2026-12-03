@@ -19,6 +19,8 @@ type monitorFormPage struct {
 	Chrome  chrome
 	Monitor store.Monitor
 	Kinds   []string
+	// HTTPMethods are the request methods an http monitor can send.
+	HTTPMethods []string
 	// Channels are all alert channels, and ChannelIDs the ones this monitor alerts.
 	Channels   []store.AlertChannel
 	ChannelIDs []int64
@@ -111,7 +113,7 @@ const defaultLookbackDays = 90
 // minute, down after the third failed check in a row, up after two good ones.
 func defaultMonitor() store.Monitor {
 	return store.Monitor{
-		Kind: check.KindHTTP, IntervalS: 60, TimeoutMs: 10_000,
+		Kind: check.KindHTTP, HTTPMethod: http.MethodGet, IntervalS: 60, TimeoutMs: 10_000,
 		Retries: 2, RetryIntervalS: 20, RecoveryChecks: 2,
 		AutoCreateIncident: store.IncidentCreateDraft, AutoResolveIncident: store.IncidentResolveDrafts,
 	}
@@ -119,7 +121,7 @@ func defaultMonitor() store.Monitor {
 
 // monitorForm fills in what the monitor form offers: kinds and alert channels.
 func (s *Server) monitorForm(r *http.Request, title string, m store.Monitor) (monitorFormPage, error) {
-	page := monitorFormPage{Chrome: s.adminChrome(r, title), Monitor: m, Kinds: check.Kinds, StateIcons: stateIcons}
+	page := monitorFormPage{Chrome: s.adminChrome(r, title), Monitor: m, Kinds: check.Kinds, HTTPMethods: check.HTTPMethods, StateIcons: stateIcons}
 	var err error
 	page.Channels, err = s.store.AlertChannels(r.Context())
 	return page, err

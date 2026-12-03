@@ -63,7 +63,8 @@ create table if not exists monitors (
 	tags text not null default '' check (length(tags) <= 1000),
 	auto_create_incident text not null default 'draft' check (auto_create_incident in ('off', 'draft', 'publish')),
 	auto_resolve_incident text not null default 'drafts' check (auto_resolve_incident in ('off', 'drafts', 'all')),
-	ignore_tls_errors integer not null default 0 check (ignore_tls_errors in (0, 1))
+	ignore_tls_errors integer not null default 0 check (ignore_tls_errors in (0, 1)),
+	http_method text not null default 'GET' check (http_method in ('GET', 'HEAD'))
 ) strict;
 
 create unique index if not exists monitors_push_token on monitors(push_token) where push_token <> '';

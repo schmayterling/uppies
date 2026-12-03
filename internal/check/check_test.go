@@ -24,6 +24,11 @@ func TestRunHTTP(t *testing.T) {
 	mux.HandleFunc("/moved", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/ok", http.StatusFound)
 	})
+	mux.HandleFunc("/head-only", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodHead {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	})
 	mux.HandleFunc("/slow", func(w http.ResponseWriter, r *http.Request) {
 		<-release
 	})
@@ -34,20 +39,23 @@ func TestRunHTTP(t *testing.T) {
 	tests := []struct {
 		name      string
 		path      string
+		method    string
 		keyword   string
 		wantOK    bool
 		wantError string
 	}{
-		{"a 200 answer is up", "/ok", "", true, ""},
-		{"a 503 answer is down", "/broken", "", false, "status 503"},
-		{"a redirect to a 200 page is up", "/moved", "", true, ""},
-		{"a present keyword is up", "/ok", "healthy", true, ""},
-		{"a missing keyword is down", "/ok", "degraded", false, `keyword "degraded" not found in the response`},
-		{"no answer before the timeout is down", "/slow", "", false, "no answer within 200ms"},
+		{"a 200 answer is up", "/ok", "", "", true, ""},
+		{"a 503 answer is down", "/broken", "", "", false, "status 503"},
+		{"a redirect to a 200 page is up", "/moved", "", "", true, ""},
+		{"a present keyword is up", "/ok", "", "healthy", true, ""},
+		{"a missing keyword is down", "/ok", "", "degraded", false, `keyword "degraded" not found in the response`},
+		{"no answer before the timeout is down", "/slow", "", "", false, "no answer within 200ms"},
+		{"a GET to a HEAD-only endpoint is down", "/head-only", "GET", "", false, "status 405"},
+		{"a HEAD to a HEAD-only endpoint is up", "/head-only", "HEAD", "", true, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Run(context.Background(), KindHTTP, server.URL+tt.path, HTTPOptions{Keyword: tt.keyword}, 200*time.Millisecond)
+			got := Run(context.Background(), KindHTTP, server.URL+tt.path, HTTPOptions{Method: tt.method, Keyword: tt.keyword}, 200*time.Millisecond)
 			if got.OK != tt.wantOK || got.Error != tt.wantError {
 				t.Fatalf("got ok=%v error=%q, want ok=%v error=%q", got.OK, got.Error, tt.wantOK, tt.wantError)
 			}

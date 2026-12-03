@@ -548,6 +548,10 @@ update projects set description = tagline where description = '';
 	`
 alter table monitors add column ignore_tls_errors integer not null default 0 check (ignore_tls_errors in (0, 1));
 `,
+	// Step 30 lets an HTTP monitor send HEAD instead of GET.
+	`
+alter table monitors add column http_method text not null default 'GET' check (http_method in ('GET', 'HEAD'));
+`,
 }
 
 // Open opens the database file at path, creating and migrating it as needed.

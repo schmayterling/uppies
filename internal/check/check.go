@@ -3,6 +3,7 @@ package check
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -57,8 +58,13 @@ func newInsecureHTTPClient() *http.Client {
 	return &http.Client{Transport: transport}
 }
 
+// HTTPMethods lists the request methods an HTTP monitor can send, in the order forms show them.
+var HTTPMethods = []string{http.MethodGet, http.MethodHead}
+
 // HTTPOptions are the settings only HTTP checks use.
 type HTTPOptions struct {
+	// Method is the request method, GET when empty. A HEAD answer has no body, so it cannot match a keyword.
+	Method string
 	// Keyword is text the response body must contain, empty for none.
 	Keyword string
 	// IgnoreTLSErrors accepts certificates that are self-signed, expired or for another name.
@@ -130,7 +136,8 @@ func Run(ctx context.Context, kind, target string, options HTTPOptions, timeout 
 
 // checkHTTP also reports when the server's certificate expires, for HTTPS targets.
 func checkHTTP(ctx context.Context, target string, options HTTPOptions) (certExpiresAt time.Time, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	method := cmp.Or(options.Method, http.MethodGet)
+	req, err := http.NewRequestWithContext(ctx, method, target, nil)
 	if err != nil {
 		return certExpiresAt, err
 	}
