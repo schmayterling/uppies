@@ -62,7 +62,8 @@ create table if not exists monitors (
 	position bigint not null default 0,
 	tags text collate "C" not null default '' check (length(tags) <= 1000),
 	auto_create_incident text collate "C" not null default 'draft' check (auto_create_incident in ('off', 'draft', 'publish')),
-	auto_resolve_incident text collate "C" not null default 'drafts' check (auto_resolve_incident in ('off', 'drafts', 'all'))
+	auto_resolve_incident text collate "C" not null default 'drafts' check (auto_resolve_incident in ('off', 'drafts', 'all')),
+	ignore_tls_errors smallint not null default 0 check (ignore_tls_errors in (0, 1))
 );
 
 create unique index if not exists monitors_push_token on monitors(push_token) where push_token <> '';
