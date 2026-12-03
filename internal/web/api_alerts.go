@@ -24,11 +24,12 @@ func channelJSON(c store.AlertChannel) apiChannel {
 type channelPatch struct {
 	Kind        *string `json:"kind"`
 	Destination *string `json:"destination"`
+	WebhookBody *string `json:"webhook_body"`
 }
 
 func (input channelPatch) apply(c *store.AlertChannel) error {
 	creating := c.ID == 0
-	oldKind := c.Kind
+	oldKind, oldDestination := c.Kind, c.URL
 	if input.Kind != nil {
 		c.Kind = *input.Kind
 	}
@@ -42,18 +43,29 @@ func (input channelPatch) apply(c *store.AlertChannel) error {
 	} else if creating || oldKind != c.Kind {
 		return invalidAPIField("destination", "Supply a destination for the alert channel.")
 	}
-	if input.Destination == nil {
-		return nil
-	}
-	if err := apiText("destination", c.URL, 1, 2048); err != nil {
-		return err
-	}
-	if c.Kind == "email" {
-		if alert.ValidateEmail(c.URL) != nil {
-			return invalidAPIField("destination", "Use a valid email address.")
+	if input.Destination != nil {
+		if err := apiText("destination", c.URL, 1, 2048); err != nil {
+			return err
 		}
-	} else if alert.ValidateURL(c.URL) != nil {
-		return invalidAPIField("destination", "Use an HTTP or HTTPS URL with a host.")
+		if c.Kind == "email" {
+			if alert.ValidateEmail(c.URL) != nil {
+				return invalidAPIField("destination", "Use a valid email address.")
+			}
+		} else if alert.ValidateURL(c.URL) != nil {
+			return invalidAPIField("destination", "Use an HTTP or HTTPS URL with a host.")
+		}
+	}
+	if input.WebhookBody != nil {
+		body := strings.TrimSpace(*input.WebhookBody)
+		if c.Kind != "webhook" && body != "" {
+			return invalidAPIField("webhook_body", "Only webhook channels accept a custom body.")
+		}
+		if err := alert.ValidateWebhookBody(body); err != nil {
+			return invalidAPIField("webhook_body", err.Error()+".")
+		}
+		c.WebhookBody = body
+	} else if c.Kind != oldKind || c.URL != oldDestination {
+		c.WebhookBody = ""
 	}
 	return nil
 }

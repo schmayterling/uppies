@@ -234,7 +234,8 @@ create table if not exists alert_channels (
 	id integer primary key,
 	kind text not null check (kind in ('webhook', 'discord', 'slack', 'email')),
 	url text not null check (length(url) between 1 and 2048),
-	created_at_ms integer not null
+	created_at_ms integer not null,
+	webhook_body text not null default ''
 ) strict;
 
 create table if not exists monitor_channels (

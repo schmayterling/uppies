@@ -193,6 +193,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	admin("POST /admin/projects/{id}/images", s.handleUpdateImages)
 	admin("GET /admin/alerts", s.handleAlerts)
 	admin("POST /admin/alerts", s.handleCreateChannel)
+	admin("POST /admin/alerts/{channel}/body", s.handleUpdateWebhookBody)
 	admin("POST /admin/alerts/{channel}/delete", s.handleDeleteChannel)
 	admin("POST /admin/alerts/{channel}/test", s.handleTestChannel)
 	admin("GET /admin/projects/{id}/monitors/new", s.handleNewMonitorOnPage)

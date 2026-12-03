@@ -15,11 +15,13 @@ timeline view and public status pages for several projects from one install.
 go build ./... && go vet ./... && go test -race ./...
 ```
 
-Last run: 2026-11-25, build, vet and race tests passed for schema 27.
+Last run: 2026-12-04, build, vet and race tests passed for schema 33.
 
 ## Done and verified
 
 Each line names how it was verified.
+
+- Schema 33 gives plain webhook alert channels optional JSON body templates (issue 3). Admins can add or edit the template and use Send test. The API accepts a write-only `webhook_body` field. Verified by alert and route tests, Chromium and WebKit deliveries to a local receiver, and fresh and populated schema 32 and 30 upgrades on all five backends.
 
 - Schema 32 adds private HTTP request headers (issue 15). The monitor form accepts a JSON object, and the API accepts the write-only `http_headers` field. Redirects keep custom headers on the configured origin. Verified by checker and form/API tests, Chromium and WebKit against a local endpoint, and fresh databases and populated upgrades from schema 31 on all five backends.
 

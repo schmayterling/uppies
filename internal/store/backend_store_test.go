@@ -133,6 +133,17 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 				t.Fatalf("outage lifecycle: %+v", incidents)
 			}
 
+			const webhookBody = `{"body":"{{text}}"}`
+			_, err = s.CreateAlertChannel(ctx, AlertChannel{
+				Kind: "webhook", URL: "https://alerts.example.test", WebhookBody: webhookBody,
+			}, now)
+			check(err)
+			channels, err := s.MonitorChannels(ctx, monitor)
+			check(err)
+			if len(channels) != 1 || channels[0].WebhookBody != webhookBody {
+				t.Fatal("the monitor did not load its custom webhook body")
+			}
+
 			check(s.DeleteProject(ctx, project))
 			_, _, err = s.ProjectImage(ctx, project, ImageFavicon)
 			if !errors.Is(err, ErrNotFound) {
