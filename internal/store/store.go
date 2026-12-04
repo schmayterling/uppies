@@ -568,6 +568,13 @@ alter table alert_channels add column webhook_body text not null default '';
 	`
 alter table monitors add column socks_proxy text not null default '';
 `,
+	// Step 35 adds the QUIC monitor kind without rebuilding the monitor table.
+	`
+alter table monitors rename column kind to previous_kind;
+alter table monitors add column kind text not null default 'http' check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic'));
+update monitors set kind = previous_kind;
+alter table monitors drop column previous_kind;
+`,
 }
 
 // Open opens the database file at path, creating and migrating it as needed.

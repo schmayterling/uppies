@@ -144,6 +144,22 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 				t.Fatal("the monitor did not load its custom webhook body")
 			}
 
+			quic := Monitor{
+				Name: "quic", Kind: "quic", Target: "127.0.0.1:443",
+				IntervalS: 60, TimeoutMs: 1000, RetryIntervalS: 10, RecoveryChecks: 1,
+			}
+			quic.ID, err = s.CreateMonitor(ctx, quic, now)
+			check(err)
+			savedQUIC, err := s.Monitor(ctx, quic.ID)
+			check(err)
+			if savedQUIC.Kind != "quic" {
+				t.Fatalf("saved monitor has kind %q, want quic", savedQUIC.Kind)
+			}
+			quic.Kind = "invalid"
+			if err := s.UpdateMonitor(ctx, quic); err == nil {
+				t.Fatal("updated a monitor to an unsupported kind")
+			}
+
 			check(s.DeleteProject(ctx, project))
 			_, _, err = s.ProjectImage(ctx, project, ImageFavicon)
 			if !errors.Is(err, ErrNotFound) {

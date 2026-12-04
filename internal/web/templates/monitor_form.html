@@ -68,7 +68,7 @@
       </select></div>
     </div>
     <div class="srow">
-      <label class="srow-copy" for="target"><span>target</span><small>a url such as https://example.com/health, host:port for a tcp port, or a hostname for dns and ping. leave it empty for a push monitor.</small></label>
+      <label class="srow-copy" for="target"><span>target</span><small>use an http(s) url, host:port for tcp or quic, or a hostname for dns and ping. for a custom quic alpn, use quic://host:443?alpn=protocol. leave blank for push.</small></label>
       <div class="srow-control"><input id="target" name="target" value="{{if ne .Monitor.Kind "push"}}{{.Monitor.Target}}{{end}}" maxlength="2048" autocapitalize="none" spellcheck="false"{{if index .Problems "target"}} aria-invalid="true"{{end}}></div>
       {{with index .Problems "target"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
@@ -112,7 +112,7 @@
       {{with index .Problems "keyword"}}<p class="problem srow-problem" id="keyword-problem">{{.}}</p>{{end}}
     </div>
     <label class="srow">
-      <span class="srow-copy"><span>ignore tls errors</span><small>http only. accept a certificate that is self-signed, expired or for another name.</small></span>
+      <span class="srow-copy"><span>ignore tls errors</span><small>http and quic. accept a certificate that is self-signed, expired or for another name.</small></span>
       <span class="srow-control"><input class="switch" type="checkbox" name="ignore_tls_errors"{{if .Monitor.IgnoreTLSErrors}} checked{{end}}></span>
     </label>
   </div>
