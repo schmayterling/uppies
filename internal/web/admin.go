@@ -696,7 +696,7 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	problems := make(map[string]string)
 	m.Name = strings.TrimSpace(form.Get("name"))
 	m.Kind = form.Get("kind")
-	oldTarget := m.Target
+	oldTarget, oldProxy := m.Target, m.SOCKSProxy
 	m.Target = strings.TrimSpace(form.Get("target"))
 	m.Keyword = form.Get("keyword")
 	m.IgnoreTLSErrors = form.Get("ignore_tls_errors") == "on"
@@ -706,9 +706,14 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	if form.Has("accepted_status_codes") {
 		m.AcceptedStatusCodes = strings.TrimSpace(form.Get("accepted_status_codes"))
 	}
+	if form.Has("socks_proxy") {
+		m.SOCKSProxy = strings.TrimSpace(form.Get("socks_proxy"))
+	} else if m.Target != oldTarget {
+		m.SOCKSProxy = ""
+	}
 	if form.Has("http_headers") {
 		m.HTTPHeaders = strings.TrimSpace(form.Get("http_headers"))
-	} else if m.Target != oldTarget {
+	} else if m.Target != oldTarget || m.SOCKSProxy != oldProxy {
 		m.HTTPHeaders = ""
 	}
 	m.Paused = form.Get("paused") == "on"
@@ -733,6 +738,10 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 		m.HTTPMethod = http.MethodGet
 		m.AcceptedStatusCodes = ""
 		m.HTTPHeaders = ""
+		m.SOCKSProxy = ""
+	}
+	if _, err := check.ParseSOCKSProxy(m.SOCKSProxy); err != nil {
+		problems["socks_proxy"] = err.Error() + "."
 	}
 	headers, err := check.ParseHTTPHeaders(m.HTTPHeaders)
 	if err != nil {

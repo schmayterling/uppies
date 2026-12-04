@@ -80,6 +80,17 @@
       {{with index .Problems "http_method"}}<p class="problem srow-problem" id="http-method-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
+      <label class="srow-copy" for="socks_proxy">
+        <span>socks proxy</span>
+        <small id="socks-proxy-hint">http only. use a socks5 or socks5h url to resolve and reach the target through a proxy.</small>
+      </label>
+      <div class="srow-control"><input id="socks_proxy" name="socks_proxy" value="{{.Monitor.SOCKSProxy}}" maxlength="2048"
+        placeholder="socks5h://127.0.0.1:9050" autocapitalize="none" autocomplete="off" spellcheck="false"
+        aria-describedby="socks-proxy-hint{{if index .Problems "socks_proxy"}} socks-proxy-problem{{end}}"
+        {{if index .Problems "socks_proxy"}}aria-invalid="true"{{end}}></div>
+      {{with index .Problems "socks_proxy"}}<p class="problem srow-problem" id="socks-proxy-problem">{{.}}</p>{{end}}
+    </div>
+    <div class="srow">
       <label class="srow-copy" for="http_headers">
         <span>request headers</span>
         <small id="http-headers-hint">http only. enter a JSON object with header names and string values.</small>

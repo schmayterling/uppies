@@ -52,7 +52,7 @@ func apiOptionalTime(ms int64) *time.Time {
 }
 
 func monitorJSON(m store.Monitor) apiMonitor {
-	// Targets, keywords, request headers, raw errors and push credentials stay out of API responses.
+	// Targets, keywords, request headers, proxy URLs, raw errors and push credentials stay out of API responses.
 	var latency *int64
 	if m.LastCheckAtMs != 0 {
 		latency = &m.LastLatencyMs
@@ -88,6 +88,7 @@ type monitorPatch struct {
 	HTTPMethod          *string        `json:"http_method"`
 	AcceptedStatusCodes *string        `json:"accepted_status_codes"`
 	HTTPHeaders         jsontext.Value `json:"http_headers"`
+	SOCKSProxy          *string        `json:"socks_proxy"`
 }
 
 func (input monitorPatch) apply(m *store.Monitor) error {
@@ -182,6 +183,21 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		}
 		m.AcceptedStatusCodes = value
 	}
+	if input.SOCKSProxy != nil {
+		value := strings.TrimSpace(*input.SOCKSProxy)
+		if m.Kind != check.KindHTTP && value != "" {
+			return invalidAPIField("socks_proxy", "Only HTTP monitors accept a SOCKS proxy.")
+		}
+		if _, err := check.ParseSOCKSProxy(value); err != nil {
+			return invalidAPIField("socks_proxy", err.Error()+".")
+		}
+		if !creating && input.Target == nil {
+			return invalidAPIField("target", "Supply the target when setting the SOCKS proxy.")
+		}
+		m.SOCKSProxy = value
+	} else if m.Target != oldTarget {
+		m.SOCKSProxy = ""
+	}
 	if input.HTTPHeaders != nil {
 		value := strings.TrimSpace(string(input.HTTPHeaders))
 		headers, err := check.ParseHTTPHeaders(value)
@@ -194,8 +210,8 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 			return invalidAPIField("http_headers", "Only HTTP monitors accept request headers.")
 		}
 		m.HTTPHeaders = value
-	} else if m.Target != oldTarget {
-		// An API caller can replace headers but cannot read or forward existing credentials.
+	} else if m.Target != oldTarget || input.SOCKSProxy != nil {
+		// A change of routing must not forward headers saved for the old route.
 		m.HTTPHeaders = ""
 	}
 	if oldKind != m.Kind && m.Kind != check.KindHTTP {
@@ -204,6 +220,7 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		m.HTTPMethod = http.MethodGet
 		m.AcceptedStatusCodes = ""
 		m.HTTPHeaders = ""
+		m.SOCKSProxy = ""
 	}
 	if m.HTTPMethod == http.MethodHead && m.Keyword != "" {
 		return invalidAPIField("keyword", "A HEAD answer has no body to search. Use GET or clear the keyword.")
