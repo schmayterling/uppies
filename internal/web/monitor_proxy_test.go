@@ -48,6 +48,8 @@ func TestSOCKSProxyAPIRoutingChangesClearPrivateSettings(t *testing.T) {
 	if m.SOCKSProxy != proxy {
 		t.Fatal("an unrelated patch cleared the saved proxy")
 	}
+	sameProxy := `{"socks_proxy":"` + proxy + `"}`
+	s.api(t, http.MethodPatch, path, token, sameProxy, http.StatusUnprocessableEntity)
 	changeProxy := `"socks_proxy":"socks5://other.example.test"`
 	s.api(t, http.MethodPatch, path, token, `{`+changeProxy+`}`, http.StatusUnprocessableEntity)
 	s.api(t, http.MethodPatch, path, token, `{`+target+`,`+changeProxy+`}`, http.StatusNoContent)

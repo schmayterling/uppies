@@ -110,7 +110,7 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		m.Tags = tags
 	}
 
-	oldKind, oldTarget, oldProxy := m.Kind, m.Target, m.SOCKSProxy
+	oldKind, oldTarget := m.Kind, m.Target
 	if input.Kind != nil {
 		if !slices.Contains(check.Kinds, *input.Kind) {
 			return invalidAPIField("kind", "Use a supported monitor kind.")
@@ -191,8 +191,8 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		if _, err := check.ParseSOCKSProxy(value); err != nil {
 			return invalidAPIField("socks_proxy", err.Error()+".")
 		}
-		if !creating && value != oldProxy && input.Target == nil {
-			return invalidAPIField("target", "Supply the target when changing the SOCKS proxy.")
+		if !creating && input.Target == nil {
+			return invalidAPIField("target", "Supply the target when setting the SOCKS proxy.")
 		}
 		m.SOCKSProxy = value
 	} else if m.Target != oldTarget {
@@ -210,7 +210,7 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 			return invalidAPIField("http_headers", "Only HTTP monitors accept request headers.")
 		}
 		m.HTTPHeaders = value
-	} else if m.Target != oldTarget || m.SOCKSProxy != oldProxy {
+	} else if m.Target != oldTarget || input.SOCKSProxy != nil {
 		// A change of routing must not forward headers saved for the old route.
 		m.HTTPHeaders = ""
 	}

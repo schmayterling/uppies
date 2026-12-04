@@ -197,8 +197,8 @@ Headers that change the response body, such as `Range` and
 For example, set `"socks_proxy": "socks5h://127.0.0.1:9050"`. Either scheme
 lets the proxy resolve the target hostname, and the default proxy port is
 1080. Each HTTP check and its redirects use the chosen proxy. Supply
-`target` when changing the proxy in a PATCH. If a PATCH changes the
-target or proxy, also supply any private headers to send on the new route.
+`target` when a PATCH sets or clears `socks_proxy`. If a PATCH changes the
+target or supplies a proxy setting, include any headers to send on that route.
 A PATCH that changes the target without a proxy clears the saved proxy.
 
 Reads include `id`, the non-secret settings, `status` (`unknown`, `up` or

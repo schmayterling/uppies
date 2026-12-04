@@ -13,7 +13,7 @@ func ParseSOCKSProxy(value string) (*url.URL, error) {
 		return nil, nil
 	}
 	if len(value) > 2048 {
-		return nil, errors.New("keep the proxy URL to 2048 characters")
+		return nil, errors.New("keep the proxy URL to 2048 bytes")
 	}
 	proxy, err := url.Parse(value)
 	if err != nil || (proxy.Scheme != "socks5" && proxy.Scheme != "socks5h") || proxy.Hostname() == "" {
