@@ -186,8 +186,9 @@ ping, use a hostname or address without a scheme or port.
 - SMTP checks the server greeting and `EHLO` or `HELO` reply. Use
   `smtps://host:465` for TLS from the start of the connection. The TLS
   check records the peer certificate's expiry.
-- PostgreSQL checks for a valid SSL negotiation reply. The check ends
-  before authentication and runs no SQL.
+- A PostgreSQL monitor reports up when the listener gives a valid one-byte
+  SSL negotiation reply. The check ends before authentication and runs no
+  SQL.
 
 Changing to a non-HTTP kind clears the keyword, `accepted_status_codes`,
 `http_headers` and `socks_proxy`, and sets `http_method` back to `GET`.

@@ -106,15 +106,49 @@ func TestRunSMTPChecksTheGreetingAndHello(t *testing.T) {
 	}
 }
 
+func TestRunSMTPRejectsUnsuccessfulReplies(t *testing.T) {
+	for _, tc := range []struct {
+		name, greeting, hello, want string
+	}{
+		{"rejected greeting", "554-private detail\r\n554 unavailable\r\n", "", "smtp greeting: unexpected SMTP reply 554"},
+		{"rejected hello", "220 ready\r\n", "550 private detail\r\n", "smtp hello: unexpected SMTP reply 550"},
+		{"malformed greeting", "private detail\r\n", "", "smtp greeting: malformed SMTP reply"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			addr := listenServiceFixture(t, func(conn net.Conn) {
+				if _, err := io.WriteString(conn, tc.greeting); err != nil {
+					t.Error(err)
+					return
+				}
+				if tc.hello == "" {
+					return
+				}
+				if _, err := bufio.NewReader(conn).ReadString('\n'); err != nil {
+					t.Error(err)
+					return
+				}
+				if _, err := io.WriteString(conn, tc.hello); err != nil {
+					t.Error(err)
+				}
+			})
+			got := Run(t.Context(), KindSMTP, addr, HTTPOptions{}, 3*time.Second)
+			if got.OK || got.Error != tc.want {
+				t.Fatalf("SMTP result: ok %v, error %q, want %q", got.OK, got.Error, tc.want)
+			}
+		})
+	}
+}
+
 func TestRunPostgresChecksTheStartupResponse(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		reply byte
+		reply string
 		want  bool
 	}{
-		{"TLS supported", 'S', true},
-		{"TLS unavailable", 'N', true},
-		{"unrelated server", 'H', false},
+		{"TLS supported", "S", true},
+		{"TLS unavailable", "N", true},
+		{"unrelated server", "H", false},
+		{"SSH banner", "SSH-2.0-test\r\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			addr := listenServiceFixture(t, func(conn net.Conn) {
@@ -124,7 +158,7 @@ func TestRunPostgresChecksTheStartupResponse(t *testing.T) {
 					t.Errorf("PostgreSQL SSLRequest = %v, %v", request, err)
 					return
 				}
-				if _, err := conn.Write([]byte{tc.reply}); err != nil {
+				if _, err := io.WriteString(conn, tc.reply); err != nil {
 					t.Error(err)
 				}
 			})

@@ -27,15 +27,17 @@ func numericHostPort(target string) (host, port string, err error) {
 
 func probeService(ctx context.Context, addr string, probe func(net.Conn) error) error {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return err
+	if err == nil {
+		defer conn.Close()
+		stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+		defer stop()
+		err = probe(conn)
 	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
-	err = probe(conn)
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if opErr, ok := errors.AsType[*net.OpError](err); ok {
+		return opErr.Err
 	}
 	return err
 }
@@ -43,6 +45,9 @@ func probeService(ctx context.Context, addr string, probe func(net.Conn) error) 
 func parseSMTPTarget(target string) (host, port string, implicitTLS bool, err error) {
 	target, implicitTLS = strings.CutPrefix(target, "smtps://")
 	host, port, err = numericHostPort(target)
+	if err != nil {
+		err = errors.New("use host:port or smtps://host:port with a numeric port from 1 to 65535")
+	}
 	return host, port, implicitTLS, err
 }
 
@@ -72,29 +77,40 @@ func checkSMTP(ctx context.Context, target string, ignoreTLSErrors bool) (time.T
 		if ip.To4() == nil {
 			literal = "[IPv6:" + ip.String() + "]"
 		}
-		// SMTP replies can be multiline, but this check only needs the greeting and hello.
+		// Bound how much data a peer can send in the greeting and hello replies.
 		reader := textproto.NewReader(bufio.NewReader(io.LimitReader(conn, 16<<10)))
-		if _, _, err := reader.ReadResponse(220); err != nil {
+		if _, err := readSMTPCode(reader, 220); err != nil {
 			return fmt.Errorf("smtp greeting: %w", err)
 		}
 		hello := func(command string) (int, error) {
 			if _, err := io.WriteString(conn, command+" "+literal+"\r\n"); err != nil {
 				return 0, err
 			}
-			code, _, err := reader.ReadResponse(250)
-			return code, err
+			return readSMTPCode(reader, 250)
 		}
 		code, err := hello("EHLO")
 		if code == 500 || code == 502 {
 			_, err = hello("HELO")
 		}
-		if err == nil {
-			// The hello reply determines health. End the SMTP session with QUIT.
-			_, _ = io.WriteString(conn, "QUIT\r\n")
+		if err != nil {
+			return fmt.Errorf("smtp hello: %w", err)
 		}
-		return err
+		// The hello reply determines health. End the SMTP session with QUIT.
+		_, _ = io.WriteString(conn, "QUIT\r\n")
+		return nil
 	})
 	return certExpiresAt, err
+}
+
+func readSMTPCode(reader *textproto.Reader, expected int) (int, error) {
+	code, _, err := reader.ReadResponse(0)
+	if _, ok := errors.AsType[textproto.ProtocolError](err); ok {
+		return code, errors.New("malformed SMTP reply")
+	}
+	if err == nil && code != expected {
+		err = fmt.Errorf("unexpected SMTP reply %d", code)
+	}
+	return code, err
 }
 
 func checkPostgres(ctx context.Context, target string) error {
@@ -110,12 +126,14 @@ func checkPostgres(ctx context.Context, target string) error {
 		if _, err := conn.Write(packet); err != nil {
 			return err
 		}
-		// PostgreSQL answers its SSLRequest with S (TLS available) or N.
-		var answer [1]byte
-		if _, err := io.ReadFull(conn, answer[:]); err != nil {
+		// A PostgreSQL listener sends a single S or N and waits for the client.
+		// Read room for a second byte to distinguish replies from service banners.
+		var answer [2]byte
+		n, err := conn.Read(answer[:])
+		if err != nil {
 			return err
 		}
-		if answer[0] != 'S' && answer[0] != 'N' {
+		if n != 1 || (answer[0] != 'S' && answer[0] != 'N') {
 			return errors.New("the server did not answer the PostgreSQL startup probe")
 		}
 		return nil
