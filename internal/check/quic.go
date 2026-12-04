@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"net"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -51,7 +52,7 @@ func checkQUIC(ctx context.Context, target string, ignoreTLSErrors bool) (time.T
 		return time.Time{}, err
 	}
 	// Endpoint.Dial resolves names without a context, so give it numeric addresses.
-	addresses, err := net.DefaultResolver.LookupHost(ctx, host)
+	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -73,21 +74,98 @@ func checkQUIC(ctx context.Context, target string, ignoreTLSErrors bool) (time.T
 			MinVersion: tls.VersionTLS13, InsecureSkipVerify: ignoreTLSErrors,
 		},
 	}
+	conn, err := dialQUIC(ctx, endpoint, addresses, port, config)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if certificates := conn.ConnectionState().PeerCertificates; len(certificates) > 0 {
+		return certificates[0].NotAfter, nil
+	}
+	return time.Time{}, nil
+}
+
+func dialQUIC(ctx context.Context, endpoint *quic.Endpoint, addresses []netip.Addr, port string, config *quic.Config) (*quic.Conn, error) {
+	if len(addresses) == 0 {
+		return nil, errors.New("the name resolves to no address")
+	}
+	var primary, fallback []netip.Addr
+	firstIPv4 := addresses[0].Unmap().Is4()
+	for _, address := range addresses {
+		if address.Unmap().Is4() == firstIPv4 {
+			primary = append(primary, address)
+		} else {
+			fallback = append(fallback, address)
+		}
+	}
+	if len(fallback) == 0 {
+		return dialQUICFamily(ctx, endpoint, primary, port, config)
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type result struct {
+		conn *quic.Conn
+		err  error
+	}
+	results := make(chan result, 2)
+	primaryFailed := make(chan struct{})
+	go func() {
+		conn, err := dialQUICFamily(ctx, endpoint, primary, port, config)
+		if err != nil {
+			close(primaryFailed)
+		}
+		results <- result{conn, err}
+	}()
+	go func() {
+		// Give the preferred family a head start. A fast failure skips the delay.
+		timer := time.NewTimer(250 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-primaryFailed:
+		case <-ctx.Done():
+		}
+		conn, err := dialQUICFamily(ctx, endpoint, fallback, port, config)
+		results <- result{conn, err}
+	}()
+
+	first := <-results
+	if first.err == nil {
+		cancel()
+	}
+	second := <-results
+	if first.err == nil {
+		return first.conn, nil
+	}
+	if second.err == nil {
+		return second.conn, nil
+	}
+	return nil, preferQUICError(first.err, second.err)
+}
+
+func dialQUICFamily(ctx context.Context, endpoint *quic.Endpoint, addresses []netip.Addr, port string, config *quic.Config) (*quic.Conn, error) {
 	deadline, _ := ctx.Deadline()
-	dialErr := errors.New("the name resolves to no address")
+	var dialErr error
 	for i, address := range addresses {
-		// Leave part of the remaining deadline for other addresses.
-		budget := time.Until(deadline) / time.Duration(len(addresses)-i)
+		if err := ctx.Err(); err != nil {
+			return nil, preferQUICError(dialErr, err)
+		}
+		// Give each address at least two seconds when the shared deadline allows it.
+		budget := max(2*time.Second, time.Until(deadline)/time.Duration(len(addresses)-i))
 		attempt, cancel := context.WithTimeout(ctx, budget)
-		conn, err := endpoint.Dial(attempt, "udp", net.JoinHostPort(address, port), config)
+		conn, err := endpoint.Dial(attempt, "udp", net.JoinHostPort(address.String(), port), config)
 		cancel()
 		if err == nil {
-			if certificates := conn.ConnectionState().PeerCertificates; len(certificates) > 0 {
-				return certificates[0].NotAfter, nil
-			}
-			return time.Time{}, nil
+			return conn, nil
 		}
-		dialErr = err
+		dialErr = preferQUICError(dialErr, err)
 	}
-	return time.Time{}, dialErr
+	return nil, dialErr
+}
+
+func preferQUICError(first, second error) error {
+	if first == nil || errors.Is(first, context.DeadlineExceeded) || errors.Is(first, context.Canceled) {
+		return second
+	}
+	return first
 }
