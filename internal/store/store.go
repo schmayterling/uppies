@@ -564,6 +564,10 @@ alter table monitors add column http_headers text not null default '';
 	`
 alter table alert_channels add column webhook_body text not null default '';
 `,
+	// Step 34 lets HTTP monitors use a per-monitor SOCKS proxy.
+	`
+alter table monitors add column socks_proxy text not null default '';
+`,
 }
 
 // Open opens the database file at path, creating and migrating it as needed.

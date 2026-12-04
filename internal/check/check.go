@@ -74,6 +74,8 @@ type HTTPOptions struct {
 	AcceptedStatusCodes string
 	// Headers is a JSON object of headers to send to the configured origin.
 	Headers string
+	// SOCKSProxy overrides the process proxy for this monitor alone.
+	SOCKSProxy string
 }
 
 // ValidateTarget reports whether target is well formed for the monitor kind.
@@ -149,6 +151,10 @@ func checkHTTP(ctx context.Context, target string, options HTTPOptions) (certExp
 	if err != nil {
 		return certExpiresAt, err
 	}
+	proxy, err := ParseSOCKSProxy(options.SOCKSProxy)
+	if err != nil {
+		return certExpiresAt, err
+	}
 	method := cmp.Or(options.Method, http.MethodGet)
 	req, err := http.NewRequestWithContext(ctx, method, target, nil)
 	if err != nil {
@@ -159,6 +165,14 @@ func checkHTTP(ctx context.Context, target string, options HTTPOptions) (certExp
 	client := httpClient
 	if options.IgnoreTLSErrors {
 		client = insecureHTTPClient
+	}
+	if proxy != nil {
+		transport := cmp.Or(client.Transport, http.DefaultTransport).(*http.Transport).Clone()
+		transport.Proxy = http.ProxyURL(proxy)
+		defer transport.CloseIdleConnections()
+		proxied := *client
+		proxied.Transport = transport
+		client = &proxied
 	}
 	if len(codes) > 0 || len(headers) > 0 {
 		configured := *client

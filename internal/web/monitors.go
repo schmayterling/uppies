@@ -184,7 +184,7 @@ func (s *Server) handleNewMonitorForm(w http.ResponseWriter, r *http.Request) {
 	}
 	// A missing or malformed page means the monitor starts on no status page.
 	page.PlaceOn, _ = strconv.ParseInt(r.URL.Query().Get("page"), 10, 64)
-	s.render(w, r, http.StatusOK, "monitor_form.html", page)
+	s.renderMonitorForm(w, r, http.StatusOK, page)
 }
 
 // handleNewMonitorOnPage keeps the old address of the form working.
@@ -208,7 +208,7 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		page.Problems, page.ChannelIDs, page.PlaceOn = problems, channelIDs, placeOn
-		s.render(w, r, http.StatusUnprocessableEntity, "monitor_form.html", page)
+		s.renderMonitorForm(w, r, http.StatusUnprocessableEntity, page)
 		return
 	}
 	monitorID, err := s.store.CreateMonitor(ctx, m, s.now().UnixMilli())
@@ -240,6 +240,11 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Redirect(w, r, "/admin/monitors", http.StatusSeeOther)
 	}
+}
+
+func (s *Server) renderMonitorForm(w http.ResponseWriter, r *http.Request, status int, page monitorFormPage) {
+	w.Header().Set("Cache-Control", "no-store")
+	s.render(w, r, status, "monitor_form.html", page)
 }
 
 // pathMonitor loads the monitor named by the path.
@@ -275,7 +280,7 @@ func (s *Server) handleEditMonitorForm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "monitor_form.html", page)
+	s.renderMonitorForm(w, r, http.StatusOK, page)
 }
 
 func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
@@ -301,7 +306,7 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		s.render(w, r, http.StatusUnprocessableEntity, "monitor_form.html", page)
+		s.renderMonitorForm(w, r, http.StatusUnprocessableEntity, page)
 		return
 	}
 	if err := s.store.UpdateMonitor(r.Context(), m); err != nil {

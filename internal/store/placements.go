@@ -47,7 +47,8 @@ func (s *Store) placed(ctx context.Context, query string, args ...any) ([]Placed
 			&m.Retries, &m.RetryIntervalS, &m.RecoveryChecks, &m.Paused, &m.Tracker.Status, &m.StatusSinceMs,
 			&m.Tracker.FailStreak, &m.Tracker.OKStreak, &m.Tracker.FailingSinceMs, &m.LastCheckAtMs,
 			&m.LastLatencyMs, &m.LastError, &m.PushToken, &m.LastPushAtMs, &m.CertExpiresAtMs, &m.CertWarnedDays, &m.Tags,
-			&m.AutoCreateIncident, &m.AutoResolveIncident, &m.IgnoreTLSErrors, &m.HTTPMethod, &m.AcceptedStatusCodes, &m.HTTPHeaders)
+			&m.AutoCreateIncident, &m.AutoResolveIncident, &m.IgnoreTLSErrors, &m.HTTPMethod, &m.AcceptedStatusCodes, &m.HTTPHeaders,
+			&m.SOCKSProxy)
 		if err != nil {
 			return nil, err
 		}
@@ -61,7 +62,7 @@ const monitorColumnsOf = `m.id, m.name, m.kind, m.target, m.keyword, m.interval_
 	m.retry_interval_s, m.recovery_checks, m.paused, m.status, m.status_since_ms, m.fail_streak, m.ok_streak,
 	m.failing_since_ms, m.last_check_at_ms, m.last_latency_ms, m.last_error, m.push_token, m.last_push_at_ms,
 	m.cert_expires_at_ms, m.cert_warned_days, m.tags, m.auto_create_incident, m.auto_resolve_incident, m.ignore_tls_errors,
-	m.http_method, m.accepted_status_codes, m.http_headers`
+	m.http_method, m.accepted_status_codes, m.http_headers, m.socks_proxy`
 
 // MonitorsByProject lists the monitors a status page shows, in the page's order.
 func (s *Store) MonitorsByProject(ctx context.Context, projectID int64) ([]PlacedMonitor, error) {
