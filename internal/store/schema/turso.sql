@@ -37,7 +37,7 @@ create unique index if not exists projects_domain on projects(domain) where doma
 create table if not exists monitors (
 	id integer primary key,
 	name text not null check (length(name) between 1 and 120),
-	kind text not null check (kind in ('http', 'tcp', 'dns', 'ping', 'push')),
+	kind text not null check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic')),
 	target text not null check (length(target) between 1 and 2048),
 	keyword text not null default '',
 	interval_s integer not null check (interval_s between 20 and 86400),

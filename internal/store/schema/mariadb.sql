@@ -39,7 +39,7 @@ create table if not exists projects (
 create table if not exists monitors (
 	id bigint auto_increment primary key,
 	name text not null check (char_length(name) between 1 and 120),
-	kind text not null check (kind in ('http', 'tcp', 'dns', 'ping', 'push')),
+	kind text not null check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic')),
 	target text not null check (char_length(target) between 1 and 2048),
 	keyword longtext not null default '',
 	interval_s bigint not null check (interval_s between 20 and 86400),

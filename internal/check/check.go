@@ -24,6 +24,7 @@ import (
 // Monitor kinds.
 const (
 	KindHTTP = "http"
+	KindQUIC = "quic"
 	KindTCP  = "tcp"
 	KindDNS  = "dns"
 	KindPing = "ping"
@@ -32,7 +33,12 @@ const (
 )
 
 // Kinds lists the monitor kinds in the order forms show them.
-var Kinds = []string{KindHTTP, KindTCP, KindDNS, KindPing, KindPush}
+var Kinds = []string{KindHTTP, KindQUIC, KindTCP, KindDNS, KindPing, KindPush}
+
+// CanIgnoreTLSErrors reports which checks use the monitor's TLS setting.
+func CanIgnoreTLSErrors(kind string) bool {
+	return kind == KindHTTP || kind == KindQUIC
+}
 
 // maxKeywordBody caps how much of a response is read when looking for a keyword.
 const maxKeywordBody = 1 << 20
@@ -43,7 +49,7 @@ type Result struct {
 	Latency time.Duration
 	// Error says why the check failed, in words fit for the timeline. Empty when OK.
 	Error string
-	// CertExpiresAt is when the server's certificate expires. Zero unless an HTTPS check connected.
+	// CertExpiresAt is when the server's certificate expires. Zero unless a TLS check connected.
 	CertExpiresAt time.Time
 }
 
@@ -62,7 +68,7 @@ func newInsecureHTTPClient() *http.Client {
 // HTTPMethods lists the request methods an HTTP monitor can send, in the order forms show them.
 var HTTPMethods = []string{http.MethodGet, http.MethodHead}
 
-// HTTPOptions are the settings only HTTP checks use.
+// HTTPOptions are the HTTP settings. QUIC also uses IgnoreTLSErrors.
 type HTTPOptions struct {
 	// Method is the request method, GET when empty. A HEAD answer has no body, so it cannot match a keyword.
 	Method string
@@ -90,6 +96,9 @@ func ValidateTarget(kind, target string) error {
 			return errors.New("the url must start with http:// or https:// and name a host")
 		}
 		return nil
+	case KindQUIC:
+		_, _, _, err := parseQUICTarget(target)
+		return err
 	case KindTCP:
 		host, port, err := net.SplitHostPort(target)
 		if err != nil || host == "" || port == "" {
@@ -121,6 +130,8 @@ func Run(ctx context.Context, kind, target string, options HTTPOptions, timeout 
 	switch kind {
 	case KindHTTP:
 		certExpiresAt, err = checkHTTP(ctx, target, options)
+	case KindQUIC:
+		certExpiresAt, err = checkQUIC(ctx, target, options.IgnoreTLSErrors)
 	case KindTCP:
 		err = checkTCP(ctx, target)
 	case KindDNS:

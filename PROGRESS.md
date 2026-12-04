@@ -21,6 +21,8 @@ Last run: 2026-12-04, build, vet and race tests passed for schema 33.
 
 Each line names how it was verified.
 
+- Schema 35 adds QUIC monitors (issue 9). They negotiate ALPN and verify TLS by default, then record the certificate expiry. Verified on a local QUIC server, in Chromium and WebKit, and by fresh databases and populated 34 to 35 upgrades on all five backends. Upgraded TursoPG uses store validation for monitor kinds.
+
 - Schema 34 adds a per-monitor SOCKS proxy for HTTP checks (issue 5). The proxy resolves the target hostname. The API setting is write-only. Verified against an authenticated loopback SOCKS server, by admin and API tests, and with fresh databases and populated schema 33 to 34 upgrades on all five backends.
 
 - Schema 33 gives plain webhook alert channels optional JSON body templates (issue 3). Admins can add or edit the template and use Send test. The API accepts a write-only `webhook_body` field. Verified by alert and route tests, Chromium and WebKit deliveries to a local receiver, and fresh and populated schema 32 and 30 upgrades on all five backends.

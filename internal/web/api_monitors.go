@@ -159,8 +159,8 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		m.Keyword = *input.Keyword
 	}
 	if input.IgnoreTLSErrors != nil {
-		if m.Kind != check.KindHTTP && *input.IgnoreTLSErrors {
-			return invalidAPIField("ignore_tls_errors", "Only HTTP monitors can ignore TLS errors.")
+		if !check.CanIgnoreTLSErrors(m.Kind) && *input.IgnoreTLSErrors {
+			return invalidAPIField("ignore_tls_errors", "Only HTTP and QUIC monitors can ignore TLS errors.")
 		}
 		m.IgnoreTLSErrors = *input.IgnoreTLSErrors
 	}
@@ -214,9 +214,11 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		// A change of routing must not forward headers saved for the old route.
 		m.HTTPHeaders = ""
 	}
+	if oldKind != m.Kind && !check.CanIgnoreTLSErrors(m.Kind) {
+		m.IgnoreTLSErrors = false
+	}
 	if oldKind != m.Kind && m.Kind != check.KindHTTP {
 		m.Keyword = ""
-		m.IgnoreTLSErrors = false
 		m.HTTPMethod = http.MethodGet
 		m.AcceptedStatusCodes = ""
 		m.HTTPHeaders = ""

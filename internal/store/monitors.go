@@ -5,7 +5,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 
+	"uppies/internal/check"
 	"uppies/internal/health"
 )
 
@@ -90,8 +92,8 @@ var (
 type Monitor struct {
 	ID             int64
 	Name           string
-	Kind           string // "http", "tcp", "dns", "ping" or "push"
-	Target         string // a URL for http, host:port for tcp, a hostname for dns and ping
+	Kind           string // one of check.Kinds
+	Target         string // an address in the format the check kind expects
 	Keyword        string // http only: text the response body must contain, empty for none
 	Tags           string // comma-separated labels for the admin
 	IntervalS      int
@@ -101,7 +103,7 @@ type Monitor struct {
 	RecoveryChecks int
 	Paused         bool
 
-	// IgnoreTLSErrors is http only: accept a certificate that is self-signed, expired or for another name.
+	// IgnoreTLSErrors allows HTTP and QUIC checks to accept untrusted certificates.
 	IgnoreTLSErrors bool
 	// HTTPMethod is the request method an http monitor sends: GET or HEAD.
 	HTTPMethod string
@@ -124,7 +126,7 @@ type Monitor struct {
 	// PushToken is the secret in a push monitor's URL, empty for other kinds.
 	PushToken    string
 	LastPushAtMs int64
-	// CertExpiresAtMs is when the certificate seen by the last HTTPS check expires, 0 if none.
+	// CertExpiresAtMs is when the certificate seen by the last TLS check expires, 0 if none.
 	CertExpiresAtMs int64
 	// CertWarnedDays is the last warning threshold already alerted on, 0 for none.
 	CertWarnedDays int
@@ -285,8 +287,18 @@ func (s *Store) DeleteProject(ctx context.Context, id int64) error {
 	return requireOneRow(res)
 }
 
+func validateMonitorKind(kind string) error {
+	if !slices.Contains(check.Kinds, kind) {
+		return errors.New("unsupported monitor kind")
+	}
+	return nil
+}
+
 // CreateMonitor adds a monitor in the unknown state and returns its id.
 func (s *Store) CreateMonitor(ctx context.Context, m Monitor, nowMs int64) (int64, error) {
+	if err := validateMonitorKind(m.Kind); err != nil {
+		return 0, err
+	}
 	var id int64
 	err := s.db.QueryRowContext(ctx, `
 		insert into monitors (name, kind, target, keyword, interval_s, timeout_ms, retries,
@@ -336,6 +348,9 @@ func (s *Store) EditMonitor(ctx context.Context, id int64, edit func(*Monitor) e
 }
 
 func updateMonitor(ctx context.Context, exec execSQL, m Monitor) error {
+	if err := validateMonitorKind(m.Kind); err != nil {
+		return err
+	}
 	res, err := exec(ctx, `
 		update monitors set name = ?, kind = ?, target = ?, keyword = ?, interval_s = ?, timeout_ms = ?,
 			retries = ?, retry_interval_s = ?, recovery_checks = ?, paused = ?, push_token = ?, tags = ?, ignore_tls_errors = ?,

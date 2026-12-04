@@ -633,6 +633,7 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 // kindLabels names each monitor kind in the form.
 var kindLabels = map[string]string{
 	check.KindHTTP: "http or https request",
+	check.KindQUIC: "quic",
 	check.KindTCP:  "tcp port",
 	check.KindDNS:  "dns name",
 	check.KindPing: "ping",
@@ -650,7 +651,7 @@ var displayLabels = map[string]string{
 // kindIcons and channelIcons name the icon in static/icons.svg for each kind.
 var kindIcons = map[string]string{
 	check.KindHTTP: "globe", check.KindTCP: "plug", check.KindDNS: "network",
-	check.KindPing: "activity", check.KindPush: "timer",
+	check.KindPing: "activity", check.KindPush: "timer", check.KindQUIC: "network",
 }
 
 var channelIcons = map[string]string{"webhook": "webhook", "discord": "discord", "slack": "hash", "email": "mail"}
@@ -732,9 +733,11 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	} else if err := check.ValidateTarget(m.Kind, m.Target); err != nil {
 		problems["target"] = err.Error() + "."
 	}
+	if !check.CanIgnoreTLSErrors(m.Kind) {
+		m.IgnoreTLSErrors = false
+	}
 	if m.Kind != check.KindHTTP {
 		m.Keyword = ""
-		m.IgnoreTLSErrors = false
 		m.HTTPMethod = http.MethodGet
 		m.AcceptedStatusCodes = ""
 		m.HTTPHeaders = ""
