@@ -23,21 +23,23 @@ import (
 
 // Monitor kinds.
 const (
-	KindHTTP = "http"
-	KindQUIC = "quic"
-	KindTCP  = "tcp"
-	KindDNS  = "dns"
-	KindPing = "ping"
+	KindHTTP     = "http"
+	KindQUIC     = "quic"
+	KindTCP      = "tcp"
+	KindSMTP     = "smtp"
+	KindPostgres = "postgres"
+	KindDNS      = "dns"
+	KindPing     = "ping"
 	// KindPush monitors are not checked from here: the monitored job reports in.
 	KindPush = "push"
 )
 
 // Kinds lists the monitor kinds in the order forms show them.
-var Kinds = []string{KindHTTP, KindQUIC, KindTCP, KindDNS, KindPing, KindPush}
+var Kinds = []string{KindHTTP, KindQUIC, KindTCP, KindSMTP, KindPostgres, KindDNS, KindPing, KindPush}
 
 // CanIgnoreTLSErrors reports which checks use the monitor's TLS setting.
 func CanIgnoreTLSErrors(kind string) bool {
-	return kind == KindHTTP || kind == KindQUIC
+	return kind == KindHTTP || kind == KindQUIC || kind == KindSMTP
 }
 
 // maxKeywordBody caps how much of a response is read when looking for a keyword.
@@ -68,7 +70,7 @@ func newInsecureHTTPClient() *http.Client {
 // HTTPMethods lists the request methods an HTTP monitor can send, in the order forms show them.
 var HTTPMethods = []string{http.MethodGet, http.MethodHead}
 
-// HTTPOptions are the HTTP settings. QUIC also uses IgnoreTLSErrors.
+// HTTPOptions are the HTTP settings. QUIC and SMTP over TLS also use IgnoreTLSErrors.
 type HTTPOptions struct {
 	// Method is the request method, GET when empty. A HEAD answer has no body, so it cannot match a keyword.
 	Method string
@@ -98,6 +100,12 @@ func ValidateTarget(kind, target string) error {
 		return nil
 	case KindQUIC:
 		_, _, _, err := parseQUICTarget(target)
+		return err
+	case KindSMTP:
+		_, _, _, err := parseSMTPTarget(target)
+		return err
+	case KindPostgres:
+		_, _, err := numericHostPort(target)
 		return err
 	case KindTCP:
 		host, port, err := net.SplitHostPort(target)
@@ -132,6 +140,10 @@ func Run(ctx context.Context, kind, target string, options HTTPOptions, timeout 
 		certExpiresAt, err = checkHTTP(ctx, target, options)
 	case KindQUIC:
 		certExpiresAt, err = checkQUIC(ctx, target, options.IgnoreTLSErrors)
+	case KindSMTP:
+		certExpiresAt, err = checkSMTP(ctx, target, options.IgnoreTLSErrors)
+	case KindPostgres:
+		err = checkPostgres(ctx, target)
 	case KindTCP:
 		err = checkTCP(ctx, target)
 	case KindDNS:

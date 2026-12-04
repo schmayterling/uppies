@@ -7,21 +7,11 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
 	"golang.org/x/net/quic"
 )
-
-func numericHostPort(target string) (host, port string, err error) {
-	host, port, err = net.SplitHostPort(target)
-	number, parseErr := strconv.ParseUint(port, 10, 16)
-	if err != nil || parseErr != nil || number == 0 || host == "" || strings.ContainsAny(host, "/\\@?# \t\r\n\x00") {
-		return "", "", errors.New("use a host and a numeric port from 1 to 65535")
-	}
-	return host, port, nil
-}
 
 func parseQUICTarget(target string) (host, port, alpn string, err error) {
 	alpn = "h3"

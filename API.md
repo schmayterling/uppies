@@ -159,10 +159,10 @@ removes its history and placements.
 | --- | --- | --- |
 | `name` | 1 to 120 characters | Required on create |
 | `tags` | Array of strings split at commas, with whitespace collapsed and case-insensitive duplicates removed. Up to 1,000 characters joined with comma-space. | `[]` |
-| `kind` | `http`, `quic`, `tcp`, `dns`, `ping`, `push` | `http` |
+| `kind` | `http`, `quic`, `tcp`, `smtp`, `postgres`, `dns`, `ping`, `push` | `http` |
 | `target` | Write-only, up to 2,048 characters. Required on create or kind change for checks other than push. | Omit or use `""` for push |
 | `keyword` | Write-only HTTP response text to match, up to 200 characters. Use `""` to clear it. | `""` |
-| `ignore_tls_errors` | Boolean. HTTP and QUIC: accept a certificate that is self-signed, expired or for another name. | `false` |
+| `ignore_tls_errors` | Boolean. Lets HTTP, QUIC and SMTP over TLS accept a certificate that is self-signed, expired or for another name. | `false` |
 | `http_method` | `GET` or `HEAD`. HTTP only. A `HEAD` monitor cannot have a keyword, because the answer has no body. | `GET` |
 | `accepted_status_codes` | HTTP only. Comma-separated status codes and inclusive ranges from 100 to 599, such as `200-299, 401` (up to 1,000 characters). Use `""` to restore the default. | `200-299` |
 | `http_headers` | Write-only. HTTP only. JSON object mapping header names to strings, up to 8 KiB. Use `{}` to clear it. | `{}` |
@@ -176,14 +176,22 @@ removes its history and placements.
 | `auto_resolve_incident` | `off`, `drafts`, `all` | `drafts` |
 | `paused` | Boolean | `false` |
 
-For HTTP targets, use an HTTP(S) URL with a host. For TCP, use `host:port`
-with a numeric port from 1 to 65,535. For DNS and ping, use a hostname or
-address without a scheme or port. QUIC uses `host:port` with the `h3` ALPN
-by default. Use `quic://host:port?alpn=protocol` for a different ALPN. The
-check completes a QUIC handshake and records the peer certificate's
-expiry. Changing to a non-HTTP kind clears the keyword,
-`accepted_status_codes`, `http_headers` and `socks_proxy`, and sets
-`http_method` back to `GET`. Only HTTP and QUIC retain `ignore_tls_errors`.
+For HTTP targets, use an HTTP(S) URL with a host. For TCP, SMTP, PostgreSQL
+and QUIC, use `host:port` with a numeric port from 1 to 65,535. For DNS and
+ping, use a hostname or address without a scheme or port.
+
+- QUIC completes a handshake and records the peer certificate's expiry.
+  The default ALPN is `h3`. Use `quic://host:port?alpn=protocol` for another
+  ALPN.
+- SMTP checks the server greeting and `EHLO` or `HELO` reply. Use
+  `smtps://host:465` for TLS from the start of the connection. The TLS
+  check records the peer certificate's expiry.
+- PostgreSQL checks for a valid SSL negotiation reply. The check ends
+  before authentication and runs no SQL.
+
+Changing to a non-HTTP kind clears the keyword, `accepted_status_codes`,
+`http_headers` and `socks_proxy`, and sets `http_method` back to `GET`.
+The TLS error setting is retained for HTTP, QUIC and SMTP.
 Uppies follows HTTP redirects unless the monitor
 explicitly accepts their status code. The keyword still has to match the
 response that Uppies checks. Interim `1xx` responses are skipped, except
