@@ -160,7 +160,7 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 	}
 	if input.IgnoreTLSErrors != nil {
 		if !check.CanIgnoreTLSErrors(m.Kind) && *input.IgnoreTLSErrors {
-			return invalidAPIField("ignore_tls_errors", "Only HTTP and QUIC monitors can ignore TLS errors.")
+			return invalidAPIField("ignore_tls_errors", "Only HTTP, QUIC and SMTP monitors can ignore TLS errors.")
 		}
 		m.IgnoreTLSErrors = *input.IgnoreTLSErrors
 	}

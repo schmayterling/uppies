@@ -15,11 +15,13 @@ timeline view and public status pages for several projects from one install.
 go build ./... && go vet ./... && go test -race ./...
 ```
 
-Last run: 2026-12-04, build, vet and race tests passed for schema 33.
+Last run: 2026-12-04, build, vet and race tests passed for schema 36.
 
 ## Done and verified
 
 Each line names how it was verified.
+
+- Schema 36 adds SMTP and PostgreSQL monitors (issue 10). SMTP checks the greeting and hello, with optional implicit TLS. PostgreSQL checks the SSL negotiation reply before authentication. Verified with local protocol fixtures, Chromium and WebKit, a PostgreSQL 18 listener, and fresh databases and populated upgrades from schemas 33 and 35 on all five backends.
 
 - Schema 35 adds QUIC monitors (issue 9). They negotiate ALPN and verify TLS by default, then record the certificate expiry. Verified on a local QUIC server, in Chromium and WebKit, and by fresh databases and populated 34 to 35 upgrades on all five backends. Upgraded TursoPG uses store validation for monitor kinds.
 

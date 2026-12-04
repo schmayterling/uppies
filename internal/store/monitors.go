@@ -103,7 +103,7 @@ type Monitor struct {
 	RecoveryChecks int
 	Paused         bool
 
-	// IgnoreTLSErrors allows HTTP and QUIC checks to accept untrusted certificates.
+	// IgnoreTLSErrors lets HTTP, QUIC and SMTP over TLS accept untrusted certificates.
 	IgnoreTLSErrors bool
 	// HTTPMethod is the request method an http monitor sends: GET or HEAD.
 	HTTPMethod string

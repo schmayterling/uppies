@@ -2,10 +2,10 @@
 
 ## Shipped
 
-- Uppies checks HTTP(S), TCP, DNS and ping targets and watches scheduled jobs.
-  It warns before HTTPS certificates expire and sends alerts by email, webhook,
-  Discord or Slack. An outbound heartbeat lets another service check that
-  Uppies is running.
+- Uppies checks HTTP(S), QUIC, TCP, SMTP, PostgreSQL, DNS and ping targets
+  and watches scheduled jobs. It warns before certificates expire and sends
+  alerts by email, webhook, Discord or Slack. An outbound heartbeat lets
+  another service check that Uppies is running.
 - The same monitor can appear on several status pages, each with its own
   monitor order, branding and domain settings. A page can show daily uptime
   over 7 to 365 days. The homepage shows uptime and recent incidents across
