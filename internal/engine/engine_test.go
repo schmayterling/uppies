@@ -294,3 +294,141 @@ func TestCheckOnceRestsDuringMaintenance(t *testing.T) {
 		t.Fatalf("after maintenance: %d request(s) and status %s, want one check that finds it down", requests.Load(), m.Tracker.Status)
 	}
 }
+
+func TestGroupResult(t *testing.T) {
+	member := func(name string, status health.Status, latencyMs int64, paused bool) store.Monitor {
+		return store.Monitor{Name: name, Tracker: health.Tracker{Status: status}, LastLatencyMs: latencyMs, Paused: paused}
+	}
+	for _, tc := range []struct {
+		name        string
+		rule        string
+		members     []store.Monitor
+		wantCounted bool
+		wantOK      bool
+		wantError   string
+		wantLatency time.Duration
+	}{
+		{
+			name:        "any rule: one down member brings the group down",
+			rule:        store.GroupAnyDown,
+			members:     []store.Monitor{member("api", health.Up, 120, false), member("db", health.Down, 900, false)},
+			wantCounted: true, wantError: "db is down", wantLatency: 120 * time.Millisecond,
+		},
+		{
+			name:        "all rule: one up member keeps the group up with the slowest up latency",
+			rule:        store.GroupAllDown,
+			members:     []store.Monitor{member("api", health.Up, 80, false), member("web", health.Up, 200, false), member("db", health.Down, 900, false)},
+			wantCounted: true, wantOK: true, wantLatency: 200 * time.Millisecond,
+		},
+		{
+			name:        "all rule: a paused up member is not counted",
+			rule:        store.GroupAllDown,
+			members:     []store.Monitor{member("api", health.Down, 0, false), member("db", health.Down, 0, false), member("cache", health.Up, 5, true)},
+			wantCounted: true, wantError: "api and db are down",
+		},
+		{
+			name:        "all rule: an unknown member is not counted",
+			rule:        store.GroupAllDown,
+			members:     []store.Monitor{member("api", health.Down, 0, false), member("new", health.Unknown, 0, false)},
+			wantCounted: true, wantError: "api is down",
+		},
+		{
+			name:        "any rule: a paused down member is not counted",
+			rule:        store.GroupAnyDown,
+			members:     []store.Monitor{member("api", health.Up, 30, false), member("db", health.Down, 0, true)},
+			wantCounted: true, wantOK: true, wantLatency: 30 * time.Millisecond,
+		},
+		{
+			name:    "no counted members",
+			rule:    store.GroupAnyDown,
+			members: []store.Monitor{member("new", health.Unknown, 0, false), member("db", health.Down, 0, true)},
+		},
+		{
+			name: "the error names three down members and counts the rest",
+			rule: store.GroupAnyDown,
+			members: []store.Monitor{
+				member("a", health.Down, 0, false), member("b", health.Down, 0, false), member("c", health.Down, 0, false),
+				member("d", health.Down, 0, false), member("e", health.Down, 0, false),
+			},
+			wantCounted: true, wantError: "a, b, c and 2 more are down",
+		},
+		{
+			name:        "the error names up to three down members",
+			rule:        store.GroupAnyDown,
+			members:     []store.Monitor{member("a", health.Down, 0, false), member("b", health.Down, 0, false), member("c", health.Down, 0, false)},
+			wantCounted: true, wantError: "a, b and c are down",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, counted := groupResult(tc.rule, tc.members)
+			if counted != tc.wantCounted || got.OK != tc.wantOK || got.Error != tc.wantError || got.Latency != tc.wantLatency {
+				t.Fatalf("groupResult = %+v, counted %v; want ok %v, error %q, latency %s, counted %v",
+					got, counted, tc.wantOK, tc.wantError, tc.wantLatency, tc.wantCounted)
+			}
+		})
+	}
+}
+
+func TestCheckOnceJudgesAGroupFromItsMembers(t *testing.T) {
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "uppies.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	memberID, err := st.CreateMonitor(ctx, store.Monitor{
+		Name: "db", Kind: "tcp", Target: "127.0.0.1:1",
+		IntervalS: 60, TimeoutMs: 1000, RetryIntervalS: 20, RecoveryChecks: 1,
+	}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groupID, err := st.CreateMonitor(ctx, store.Monitor{
+		Name: "backend", Kind: "group", Target: "group", MemberIDs: []int64{memberID},
+		IntervalS: 60, TimeoutMs: 1000, RetryIntervalS: 20, RecoveryChecks: 1,
+	}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := st.Monitor(ctx, groupID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+
+	// The member has no confirmed state yet, so the group records nothing.
+	group, wait, err := e.checkOnce(ctx, group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks, err := st.RecentChecks(ctx, groupID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(checks) != 0 || wait != time.Minute || group.Tracker.Status != health.Unknown {
+		t.Fatalf("a group without counted members recorded %d checks, waits %s, status %s", len(checks), wait, group.Tracker.Status)
+	}
+
+	err = st.RecordCheck(ctx, store.CheckResult{
+		MonitorID: memberID, AtMs: 2, Error: "refused",
+		Step: health.Step{Tracker: health.Tracker{Status: health.Down, FailStreak: 1}, Change: health.WentDown},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, _, err = e.checkOnce(ctx, group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks, err = st.RecentChecks(ctx, groupID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(checks) != 1 || checks[0].OK || checks[0].Error != "db is down" || group.Tracker.Status != health.Down {
+		t.Fatalf("group checks %+v, status %s; want one failed check naming db and the group down", checks, group.Tracker.Status)
+	}
+}

@@ -159,8 +159,8 @@ removes its history and placements.
 | --- | --- | --- |
 | `name` | 1 to 120 characters | Required on create |
 | `tags` | Array of strings split at commas, with whitespace collapsed and case-insensitive duplicates removed. Up to 1,000 characters joined with comma-space. | `[]` |
-| `kind` | `http`, `quic`, `tcp`, `smtp`, `postgres`, `dns`, `ping`, `push` | `http` |
-| `target` | Write-only, up to 2,048 characters. Required on create or kind change for checks other than push. | Omit or use `""` for push |
+| `kind` | `http`, `quic`, `tcp`, `smtp`, `postgres`, `dns`, `ping`, `push`, `group` | `http` |
+| `target` | Write-only, up to 2,048 characters. Required on create or kind change for checks other than push and group. | Omit or use `""` for push and group |
 | `keyword` | Write-only HTTP response text to match, up to 200 characters. Use `""` to clear it. | `""` |
 | `ignore_tls_errors` | Boolean. Lets HTTP, QUIC and SMTP over TLS accept a certificate that is self-signed, expired or for another name. | `false` |
 | `http_method` | `GET` or `HEAD`. HTTP only. A `HEAD` monitor cannot have a keyword, because the answer has no body. | `GET` |
@@ -168,6 +168,8 @@ removes its history and placements.
 | `http_headers` | Write-only. HTTP only. JSON object mapping header names to strings, up to 8 KiB. Use `{}` to clear it. | `{}` |
 | `socks_proxy` | Write-only. HTTP only. A `socks5://` or `socks5h://` URL up to 2,048 bytes, with optional credentials. Use `""` to clear it. | Process proxy settings |
 | `dane` | Boolean. HTTP with an `https://` target only. Accepts the certificate only when it matches the target's DNSSEC-validated TLSA records. Cannot be on with `ignore_tls_errors`. | `false` |
+| `member_ids` | Group only. Array of distinct decimal IDs of monitors that are not groups. A monitor can belong to several groups. | `[]` |
+| `group_rule` | Group only. `any`: the group is down when any counted member is down. `all`: down only when every counted member is down. | `any` |
 | `interval_s` | Integer from 20 to 86,400 seconds | 60 |
 | `timeout_ms` | Integer from 1,000 to 60,000 ms in whole seconds | 10,000 |
 | `retries` | Integer from 0 to 10. At 2, the third consecutive failure marks the monitor down. | 2 |
@@ -190,6 +192,19 @@ ping, use a hostname or address without a scheme or port.
 - A PostgreSQL monitor reports up when the listener gives a valid one-byte
   SSL negotiation reply. The check ends before authentication and runs no
   SQL.
+
+A group monitor makes no connection. On each check it reads the confirmed
+state of its members. Paused members and members still in the `unknown`
+state are not counted. With no counted member, the group records no check
+and stays `unknown`. Otherwise the check fails by `group_rule`, its latency
+is the highest last latency among the counted members that are up, and its
+error names the members that are down. Retries, recovery checks, incidents
+and alerts then work as for other kinds. A group cannot contain itself or
+another group, and a member of a group cannot become a group: these requests
+get `422 invalid_field` on `member_ids` or `kind`. `member_ids` or a
+`group_rule` other than `any` on another kind also gets `422`. Changing a
+group to another kind clears its members. Deleting a monitor removes it from
+its groups.
 
 Changing to a non-HTTP kind clears the keyword, `accepted_status_codes`,
 `http_headers`, `socks_proxy` and `dane`, and sets `http_method` back to `GET`.

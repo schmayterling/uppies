@@ -39,7 +39,7 @@ create table if not exists projects (
 create table if not exists monitors (
 	id bigint auto_increment primary key,
 	name text not null check (char_length(name) between 1 and 120),
-	kind text not null check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic', 'smtp', 'postgres')),
+	kind text not null check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic', 'smtp', 'postgres', 'group')),
 	target text not null check (char_length(target) between 1 and 2048),
 	keyword longtext not null default '',
 	interval_s bigint not null check (interval_s between 20 and 86400),
@@ -71,6 +71,7 @@ create table if not exists monitors (
 	http_headers text not null default '',
 	socks_proxy text not null default '',
 	dane smallint not null default 0 check (dane in (0, 1)),
+	group_rule text not null default 'any' check (group_rule in ('any', 'all')),
 	-- Empty push tokens do not participate in the unique index.
 	unique_push_token longtext as (nullif(push_token, '')) virtual invisible,
 	unique key monitors_push_token (unique_push_token),
@@ -246,6 +247,15 @@ create table if not exists alert_channels (
 	url text not null check (char_length(url) between 1 and 2048),
 	created_at_ms bigint not null,
 	webhook_body text not null default ''
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
+
+create table if not exists monitor_group_members (
+	group_id bigint not null,
+	member_id bigint not null,
+	primary key (group_id, member_id),
+	key monitor_group_members_member (member_id),
+	foreign key (group_id) references monitors(id) on delete cascade,
+	foreign key (member_id) references monitors(id) on delete cascade
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
 
 create table if not exists monitor_channels (
