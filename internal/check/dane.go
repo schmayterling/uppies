@@ -314,6 +314,11 @@ func exchangeDNS(ctx context.Context, network, server string, query []byte, id u
 		}
 	}
 	answer, err = exchangeOn(conn, network, query, id, question)
+	// The socket deadline is the context's, and it can pass before the context's own
+	// timer fires, so a socket timeout also means the check ran out of time.
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		return nil, context.DeadlineExceeded
+	}
 	if err != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
