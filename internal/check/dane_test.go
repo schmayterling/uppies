@@ -390,3 +390,30 @@ func TestFirstNameserver(t *testing.T) {
 		}
 	})
 }
+
+// deadlineOnlyContext has a deadline but never reports it as passed, like a context whose
+// timer has not fired yet on a loaded machine when the socket deadline already has.
+type deadlineOnlyContext struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c deadlineOnlyContext) Deadline() (time.Time, bool) { return c.deadline, true }
+
+func TestADNSTimeoutIsReportedAsNoAnswerBeforeTheContextNotices(t *testing.T) {
+	silent, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := silent.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	ctx := deadlineOnlyContext{Context: context.Background(), deadline: time.Now().Add(50 * time.Millisecond)}
+	question := dnsmessage.Question{Name: dnsmessage.MustNewName("_443._tcp.example.test."), Type: 52, Class: dnsmessage.ClassINET}
+	_, err = exchangeDNS(ctx, "udp", silent.LocalAddr().String(), []byte{0, 1}, 1, question)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v, want context.DeadlineExceeded so the timeline says no answer within the timeout", err)
+	}
+}
