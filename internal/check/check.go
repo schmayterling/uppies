@@ -32,10 +32,12 @@ const (
 	KindPing     = "ping"
 	// KindPush monitors are not checked from here: the monitored job reports in.
 	KindPush = "push"
+	// KindGroup monitors are not checked from here: the engine combines their members' states.
+	KindGroup = "group"
 )
 
 // Kinds lists the monitor kinds in the order forms show them.
-var Kinds = []string{KindHTTP, KindQUIC, KindTCP, KindSMTP, KindPostgres, KindDNS, KindPing, KindPush}
+var Kinds = []string{KindHTTP, KindQUIC, KindTCP, KindSMTP, KindPostgres, KindDNS, KindPing, KindPush, KindGroup}
 
 // CanIgnoreTLSErrors reports which checks use the monitor's TLS setting.
 func CanIgnoreTLSErrors(kind string) bool {
@@ -120,7 +122,7 @@ func ValidateTarget(kind, target string) error {
 			return errors.New("the target must be a hostname or address without a scheme or port, for example example.com")
 		}
 		return nil
-	case KindPush:
+	case KindPush, KindGroup:
 		return nil
 	default:
 		return fmt.Errorf("unknown monitor kind %q", kind)

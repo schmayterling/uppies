@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -24,6 +25,8 @@ type monitorFormPage struct {
 	// Channels are all alert channels, and ChannelIDs the ones this monitor alerts.
 	Channels   []store.AlertChannel
 	ChannelIDs []int64
+	// Members are the monitors a group can combine: every other monitor that is not a group.
+	Members []store.Monitor
 	// Pages are the status pages that show the monitor.
 	Pages []store.Project
 	// PlaceOn is the status page a new monitor is put on right away, 0 for none.
@@ -119,12 +122,34 @@ func defaultMonitor() store.Monitor {
 	}
 }
 
-// monitorForm fills in what the monitor form offers: kinds and alert channels.
+// monitorForm fills in what the monitor form offers: kinds, group members and alert channels.
 func (s *Server) monitorForm(r *http.Request, title string, m store.Monitor) (monitorFormPage, error) {
 	page := monitorFormPage{Chrome: s.adminChrome(r, title), Monitor: m, Kinds: check.Kinds, HTTPMethods: check.HTTPMethods, StateIcons: stateIcons}
-	var err error
+	monitors, err := s.store.Monitors(r.Context())
+	if err != nil {
+		return page, err
+	}
+	for _, other := range monitors {
+		if other.Kind != check.KindGroup && other.ID != m.ID {
+			page.Members = append(page.Members, other)
+		}
+	}
 	page.Channels, err = s.store.AlertChannels(r.Context())
 	return page, err
+}
+
+// groupProblem turns a refused group membership into a problem of the form.
+// Any other error is returned as is.
+func groupProblem(err error, problems map[string]string) error {
+	switch {
+	case errors.Is(err, store.ErrInvalidGroupMember):
+		problems["member"] = "choose existing monitors that are not groups."
+	case errors.Is(err, store.ErrNestedGroup):
+		problems["kind"] = "this monitor is a member of a group, and a group cannot contain a group. remove it from its groups first."
+	default:
+		return err
+	}
+	return nil
 }
 
 // monitorOverview fills in the overview of an existing monitor. It is drawn
@@ -201,6 +226,12 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 	m, problems := parseMonitorForm(r.PostForm, defaultMonitor())
 	channelIDs := formIDs(r.PostForm["channel"])
 	placeOn, _ := strconv.ParseInt(r.PostForm.Get("page"), 10, 64)
+	var monitorID int64
+	var err error
+	if len(problems) == 0 {
+		monitorID, err = s.store.CreateMonitor(ctx, m, s.now().UnixMilli())
+		err = groupProblem(err, problems)
+	}
 	if len(problems) > 0 {
 		page, err := s.monitorForm(r, "new monitor", m)
 		if err != nil {
@@ -211,7 +242,6 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 		s.renderMonitorForm(w, r, http.StatusUnprocessableEntity, page)
 		return
 	}
-	monitorID, err := s.store.CreateMonitor(ctx, m, s.now().UnixMilli())
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -295,6 +325,9 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	m, problems := parseMonitorForm(r.PostForm, current)
 	channelIDs := formIDs(r.PostForm["channel"])
+	if len(problems) == 0 {
+		err = groupProblem(s.store.UpdateMonitor(r.Context(), m), problems)
+	}
 	if len(problems) > 0 {
 		page, err := s.monitorForm(r, current.Name, m)
 		if err != nil {
@@ -309,7 +342,7 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 		s.renderMonitorForm(w, r, http.StatusUnprocessableEntity, page)
 		return
 	}
-	if err := s.store.UpdateMonitor(r.Context(), m); err != nil {
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}

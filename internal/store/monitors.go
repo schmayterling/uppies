@@ -115,6 +115,10 @@ type Monitor struct {
 	SOCKSProxy string
 	// DANE makes an https monitor accept only a certificate that matches its DNSSEC-signed TLSA records.
 	DANE bool
+	// GroupRule says when a group monitor is down: GroupAnyDown or GroupAllDown.
+	GroupRule string
+	// MemberIDs are the monitors a group monitor combines, in ID order. Other kinds have none.
+	MemberIDs []int64
 
 	AutoCreateIncident  string
 	AutoResolveIncident string
@@ -138,7 +142,7 @@ const monitorColumns = `id, name, kind, target, keyword, interval_s, timeout_ms,
 	retry_interval_s, recovery_checks, paused, status, status_since_ms, fail_streak, ok_streak,
 	failing_since_ms, last_check_at_ms, last_latency_ms, last_error, push_token, last_push_at_ms,
 	cert_expires_at_ms, cert_warned_days, tags, auto_create_incident, auto_resolve_incident, ignore_tls_errors,
-	http_method, accepted_status_codes, http_headers, socks_proxy, dane`
+	http_method, accepted_status_codes, http_headers, socks_proxy, dane, group_rule`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -151,7 +155,7 @@ func scanMonitor(row rowScanner) (Monitor, error) {
 		&m.Tracker.FailStreak, &m.Tracker.OKStreak, &m.Tracker.FailingSinceMs, &m.LastCheckAtMs,
 		&m.LastLatencyMs, &m.LastError, &m.PushToken, &m.LastPushAtMs, &m.CertExpiresAtMs, &m.CertWarnedDays, &m.Tags,
 		&m.AutoCreateIncident, &m.AutoResolveIncident, &m.IgnoreTLSErrors, &m.HTTPMethod, &m.AcceptedStatusCodes, &m.HTTPHeaders,
-		&m.SOCKSProxy, &m.DANE)
+		&m.SOCKSProxy, &m.DANE, &m.GroupRule)
 	return m, err
 }
 
@@ -289,31 +293,135 @@ func (s *Store) DeleteProject(ctx context.Context, id int64) error {
 	return requireOneRow(res)
 }
 
-func validateMonitorKind(kind string) error {
-	if !slices.Contains(check.Kinds, kind) {
+// Group rules say when a group monitor is down.
+const (
+	// GroupAnyDown is down when any counted member is down.
+	GroupAnyDown = "any"
+	// GroupAllDown is down only when every counted member is down.
+	GroupAllDown = "all"
+)
+
+// GroupRules lists the group rules in the order forms show them.
+var GroupRules = []string{GroupAnyDown, GroupAllDown}
+
+var (
+	// ErrInvalidGroupMember means a member is missing or is a group, which includes the group itself,
+	// or the monitor with members is not a group.
+	ErrInvalidGroupMember = errors.New("a group's members must be other monitors that are not groups")
+	// ErrNestedGroup means a monitor that belongs to a group was made a group.
+	ErrNestedGroup = errors.New("a member of a group cannot become a group")
+)
+
+// validateMonitor backs the schema checks that TursoPG cannot add to existing columns.
+func validateMonitor(m Monitor) error {
+	if !slices.Contains(check.Kinds, m.Kind) {
 		return errors.New("unsupported monitor kind")
+	}
+	if !slices.Contains(GroupRules, m.GroupRule) {
+		return errors.New("unsupported group rule")
 	}
 	return nil
 }
 
+// setGroupMembers replaces the members of the group m. For other kinds it
+// clears them, so a group changed to another kind leaves no members behind.
+func setGroupMembers(ctx context.Context, tx *transaction, m Monitor) error {
+	if _, err := tx.ExecContext(ctx, "delete from monitor_group_members where group_id = ?", m.ID); err != nil {
+		return err
+	}
+	if m.Kind != check.KindGroup {
+		if len(m.MemberIDs) > 0 {
+			return ErrInvalidGroupMember
+		}
+		return nil
+	}
+	var member bool
+	err := tx.QueryRowContext(ctx, "select exists (select 1 from monitor_group_members where member_id = ?)", m.ID).Scan(&member)
+	if err != nil {
+		return err
+	}
+	if member {
+		return ErrNestedGroup
+	}
+	for _, memberID := range m.MemberIDs {
+		res, err := tx.ExecContext(ctx, `
+			insert into monitor_group_members (group_id, member_id)
+			select ?, id from monitors where id = ? and kind <> ?`, m.ID, memberID, check.KindGroup)
+		if err != nil {
+			return err
+		}
+		if err := requireOneRow(res); err != nil {
+			return ErrInvalidGroupMember
+		}
+	}
+	return nil
+}
+
+// loadGroupMembers fills in the member IDs of the groups among monitors.
+func loadGroupMembers(ctx context.Context, q queries, monitors []Monitor) error {
+	isGroup := func(m Monitor) bool { return m.Kind == check.KindGroup }
+	if !slices.ContainsFunc(monitors, isGroup) {
+		return nil
+	}
+	query := "select group_id, member_id from monitor_group_members order by member_id"
+	var args []any
+	if len(monitors) == 1 {
+		// One monitor, as Monitor and EditMonitor load, needs only its own members.
+		query = "select group_id, member_id from monitor_group_members where group_id = ? order by member_id"
+		args = append(args, monitors[0].ID)
+	}
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	members := make(map[int64][]int64)
+	for rows.Next() {
+		var groupID, memberID int64
+		if err := rows.Scan(&groupID, &memberID); err != nil {
+			return err
+		}
+		members[groupID] = append(members[groupID], memberID)
+	}
+	for i := range monitors {
+		monitors[i].MemberIDs = members[monitors[i].ID]
+	}
+	return rows.Err()
+}
+
+// GroupMembers lists the members of a group monitor in the admin's order.
+func (s *Store) GroupMembers(ctx context.Context, groupID int64) ([]Monitor, error) {
+	return s.monitors(ctx, `
+		select `+monitorColumnsOf+` from monitors m
+		join monitor_group_members g on g.member_id = m.id
+		where g.group_id = ? order by m.position, m.id`, groupID)
+}
+
 // CreateMonitor adds a monitor in the unknown state and returns its id.
 func (s *Store) CreateMonitor(ctx context.Context, m Monitor, nowMs int64) (int64, error) {
-	if err := validateMonitorKind(m.Kind); err != nil {
+	m.GroupRule = cmp.Or(m.GroupRule, GroupAnyDown)
+	if err := validateMonitor(m); err != nil {
 		return 0, err
 	}
-	var id int64
-	err := s.db.QueryRowContext(ctx, `
-		insert into monitors (name, kind, target, keyword, interval_s, timeout_ms, retries,
-			retry_interval_s, recovery_checks, paused, push_token, status_since_ms, created_at_ms, tags,
-			auto_create_incident, auto_resolve_incident, ignore_tls_errors, http_method, accepted_status_codes,
-			http_headers, socks_proxy, dane, position)
-		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (select coalesce(max(position), 0) + 1 from monitors))
-		returning id`,
-		m.Name, m.Kind, m.Target, m.Keyword, m.IntervalS, m.TimeoutMs, m.Retries,
-		m.RetryIntervalS, m.RecoveryChecks, m.Paused, m.PushToken, nowMs, nowMs, m.Tags,
-		cmp.Or(m.AutoCreateIncident, IncidentCreateDraft), cmp.Or(m.AutoResolveIncident, IncidentResolveDrafts),
-		m.IgnoreTLSErrors, cmp.Or(m.HTTPMethod, "GET"), m.AcceptedStatusCodes, m.HTTPHeaders, m.SOCKSProxy, m.DANE).Scan(&id)
-	return id, err
+	err := s.write(ctx, func(tx *transaction) error {
+		err := tx.QueryRowContext(ctx, `
+			insert into monitors (name, kind, target, keyword, interval_s, timeout_ms, retries,
+				retry_interval_s, recovery_checks, paused, push_token, status_since_ms, created_at_ms, tags,
+				auto_create_incident, auto_resolve_incident, ignore_tls_errors, http_method, accepted_status_codes,
+				http_headers, socks_proxy, dane, group_rule, position)
+			values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (select coalesce(max(position), 0) + 1 from monitors))
+			returning id`,
+			m.Name, m.Kind, m.Target, m.Keyword, m.IntervalS, m.TimeoutMs, m.Retries,
+			m.RetryIntervalS, m.RecoveryChecks, m.Paused, m.PushToken, nowMs, nowMs, m.Tags,
+			cmp.Or(m.AutoCreateIncident, IncidentCreateDraft), cmp.Or(m.AutoResolveIncident, IncidentResolveDrafts),
+			m.IgnoreTLSErrors, cmp.Or(m.HTTPMethod, "GET"), m.AcceptedStatusCodes, m.HTTPHeaders, m.SOCKSProxy, m.DANE,
+			m.GroupRule).Scan(&m.ID)
+		if err != nil {
+			return err
+		}
+		return setGroupMembers(ctx, tx, m)
+	})
+	return m.ID, err
 }
 
 // MonitorDisplays are the ways a status page can draw a monitor.
@@ -327,9 +435,11 @@ func displayOrDefault(display string) string {
 	return display
 }
 
-// UpdateMonitor changes a monitor's settings. Its state and history are kept.
+// UpdateMonitor changes a monitor's settings and group members. Its state and history are kept.
 func (s *Store) UpdateMonitor(ctx context.Context, m Monitor) error {
-	return updateMonitor(ctx, s.db.ExecContext, m)
+	return s.write(ctx, func(tx *transaction) error {
+		return updateMonitor(ctx, tx, m)
+	})
 }
 
 // EditMonitor preserves unspecified settings and updates only configuration.
@@ -342,32 +452,41 @@ func (s *Store) EditMonitor(ctx context.Context, id int64, edit func(*Monitor) e
 		if err != nil {
 			return err
 		}
+		monitors := []Monitor{m}
+		if err := loadGroupMembers(ctx, tx.queries, monitors); err != nil {
+			return err
+		}
+		m = monitors[0]
 		if err := edit(&m); err != nil {
 			return err
 		}
-		return updateMonitor(ctx, tx.ExecContext, m)
+		return updateMonitor(ctx, tx, m)
 	})
 }
 
-func updateMonitor(ctx context.Context, exec execSQL, m Monitor) error {
-	if err := validateMonitorKind(m.Kind); err != nil {
+func updateMonitor(ctx context.Context, tx *transaction, m Monitor) error {
+	m.GroupRule = cmp.Or(m.GroupRule, GroupAnyDown)
+	if err := validateMonitor(m); err != nil {
 		return err
 	}
-	res, err := exec(ctx, `
+	res, err := tx.ExecContext(ctx, `
 		update monitors set name = ?, kind = ?, target = ?, keyword = ?, interval_s = ?, timeout_ms = ?,
 			retries = ?, retry_interval_s = ?, recovery_checks = ?, paused = ?, push_token = ?, tags = ?, ignore_tls_errors = ?,
 			auto_create_incident = coalesce(nullif(?, ''), auto_create_incident),
 			auto_resolve_incident = coalesce(nullif(?, ''), auto_resolve_incident),
 			http_method = coalesce(nullif(?, ''), http_method),
-			accepted_status_codes = ?, http_headers = ?, socks_proxy = ?, dane = ?
+			accepted_status_codes = ?, http_headers = ?, socks_proxy = ?, dane = ?, group_rule = ?
 		where id = ?`,
 		m.Name, m.Kind, m.Target, m.Keyword, m.IntervalS, m.TimeoutMs, m.Retries, m.RetryIntervalS,
 		m.RecoveryChecks, m.Paused, m.PushToken, m.Tags, m.IgnoreTLSErrors, m.AutoCreateIncident, m.AutoResolveIncident,
-		m.HTTPMethod, m.AcceptedStatusCodes, m.HTTPHeaders, m.SOCKSProxy, m.DANE, m.ID)
+		m.HTTPMethod, m.AcceptedStatusCodes, m.HTTPHeaders, m.SOCKSProxy, m.DANE, m.GroupRule, m.ID)
 	if err != nil {
 		return err
 	}
-	return requireOneRow(res)
+	if err := requireOneRow(res); err != nil {
+		return err
+	}
+	return setGroupMembers(ctx, tx, m)
 }
 
 // DeleteMonitor removes a monitor and its history. It leaves every status page with it.
@@ -392,12 +511,14 @@ func requireOneRow(res sql.Result) error {
 
 // Monitor returns the monitor with that id, or ErrNotFound.
 func (s *Store) Monitor(ctx context.Context, id int64) (Monitor, error) {
-	row := s.db.QueryRowContext(ctx, "select "+monitorColumns+" from monitors where id = ?", id)
-	m, err := scanMonitor(row)
-	if errors.Is(err, sql.ErrNoRows) {
+	monitors, err := s.monitors(ctx, "select "+monitorColumns+" from monitors where id = ?", id)
+	if err != nil {
+		return Monitor{}, err
+	}
+	if len(monitors) == 0 {
 		return Monitor{}, ErrNotFound
 	}
-	return m, err
+	return monitors[0], nil
 }
 
 // Monitors lists every monitor in the order the admin gave them.
@@ -440,7 +561,10 @@ func (s *Store) monitors(ctx context.Context, query string, args ...any) ([]Moni
 		}
 		monitors = append(monitors, m)
 	}
-	return monitors, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return monitors, loadGroupMembers(ctx, s.db, monitors)
 }
 
 // RecordPush notes that the job behind a push monitor reported in. It returns

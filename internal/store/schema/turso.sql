@@ -37,7 +37,7 @@ create unique index if not exists projects_domain on projects(domain) where doma
 create table if not exists monitors (
 	id integer primary key,
 	name text not null check (length(name) between 1 and 120),
-	kind text not null check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic', 'smtp', 'postgres')),
+	kind text not null check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic', 'smtp', 'postgres', 'group')),
 	target text not null check (length(target) between 1 and 2048),
 	keyword text not null default '',
 	interval_s integer not null check (interval_s between 20 and 86400),
@@ -68,7 +68,8 @@ create table if not exists monitors (
 	accepted_status_codes text not null default '',
 	http_headers text not null default '',
 	socks_proxy text not null default '',
-	dane integer not null default 0 check (dane in (0, 1))
+	dane integer not null default 0 check (dane in (0, 1)),
+	group_rule text not null default 'any' check (group_rule in ('any', 'all'))
 ) strict;
 
 create unique index if not exists monitors_push_token on monitors(push_token) where push_token <> '';
@@ -239,6 +240,14 @@ create table if not exists alert_channels (
 	created_at_ms integer not null,
 	webhook_body text not null default ''
 ) strict;
+
+create table if not exists monitor_group_members (
+	group_id integer not null references monitors(id) on delete cascade,
+	member_id integer not null references monitors(id) on delete cascade,
+	primary key (group_id, member_id)
+) strict;
+
+create index if not exists monitor_group_members_member on monitor_group_members(member_id);
 
 create table if not exists monitor_channels (
 	monitor_id integer not null references monitors(id) on delete cascade,

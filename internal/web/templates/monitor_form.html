@@ -62,15 +62,32 @@
       {{with index .Problems "tags"}}<p class="problem srow-problem" id="tags-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
-      <label class="srow-copy" for="kind"><span>kind</span><small>a push monitor waits for a scheduled job to report in.</small></label>
-      <div class="srow-control"><select id="kind" name="kind">
+      <label class="srow-copy" for="kind"><span>kind</span><small id="kind-hint">a push monitor waits for a scheduled job to report in. a group combines the states of its members.</small></label>
+      <div class="srow-control"><select id="kind" name="kind" aria-describedby="kind-hint{{if index .Problems "kind"}} kind-problem{{end}}"{{if index .Problems "kind"}} aria-invalid="true"{{end}}>
         {{range .Kinds}}<option value="{{.}}"{{if eq . $.Monitor.Kind}} selected{{end}}>{{kindLabel .}}</option>{{end}}
       </select></div>
+      {{with index .Problems "kind"}}<p class="problem srow-problem" id="kind-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
-      <label class="srow-copy" for="target"><span>target</span><small>use an http(s) url, host:port for tcp, smtp, postgresql or quic, or a hostname for dns and ping. use smtps://host:465 for smtp over tls or quic://host:443?alpn=protocol for a custom quic alpn. leave blank for push.</small></label>
-      <div class="srow-control"><input id="target" name="target" value="{{if ne .Monitor.Kind "push"}}{{.Monitor.Target}}{{end}}" maxlength="2048" autocapitalize="none" spellcheck="false"{{if index .Problems "target"}} aria-invalid="true"{{end}}></div>
+      <label class="srow-copy" for="target"><span>target</span><small>use an http(s) url, host:port for tcp, smtp, postgresql or quic, or a hostname for dns and ping. use smtps://host:465 for smtp over tls or quic://host:443?alpn=protocol for a custom quic alpn. leave blank for push and group.</small></label>
+      <div class="srow-control"><input id="target" name="target" value="{{if and (ne .Monitor.Kind "push") (ne .Monitor.Kind "group")}}{{.Monitor.Target}}{{end}}" maxlength="2048" autocapitalize="none" spellcheck="false"{{if index .Problems "target"}} aria-invalid="true"{{end}}></div>
       {{with index .Problems "target"}}<p class="problem srow-problem">{{.}}</p>{{end}}
+    </div>
+    <div class="srow" data-stack>
+      <div class="srow-copy" id="members-label"><span>members</span><small id="members-hint">group only. the monitors this group combines. paused members and members without a confirmed state are not counted.</small></div>
+      <div class="checks" role="group" aria-labelledby="members-label" aria-describedby="members-hint{{if index .Problems "member"}} member-problem{{end}}">
+        {{range .Members}}<label class="check"><input type="checkbox" name="member" value="{{.ID}}"{{if contains $.Monitor.MemberIDs .ID}} checked{{end}}> <span class="with-icon">{{template "icon" (kindIcon .Kind)}}{{.Name}}</span></label>
+        {{else}}<p class="meta">there are no other monitors yet.</p>{{end}}
+      </div>
+      {{with index .Problems "member"}}<p class="problem srow-problem" id="member-problem">{{.}}</p>{{end}}
+    </div>
+    <div class="srow">
+      <label class="srow-copy" for="group_rule"><span>group is down when</span><small id="group-rule-hint">group only.</small></label>
+      <div class="srow-control"><select id="group_rule" name="group_rule" aria-describedby="group-rule-hint{{if index .Problems "group_rule"}} group-rule-problem{{end}}"{{if index .Problems "group_rule"}} aria-invalid="true"{{end}}>
+        <option value="any"{{if ne .Monitor.GroupRule "all"}} selected{{end}}>any member is down</option>
+        <option value="all"{{if eq .Monitor.GroupRule "all"}} selected{{end}}>every member is down</option>
+      </select></div>
+      {{with index .Problems "group_rule"}}<p class="problem srow-problem" id="group-rule-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
       <label class="srow-copy" for="http_method"><span>request method</span><small id="http-method-hint">http only. HEAD asks for the headers without the body, for endpoints that only answer HEAD.</small></label>

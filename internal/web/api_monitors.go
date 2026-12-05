@@ -40,6 +40,9 @@ type apiMonitor struct {
 	HTTPMethod          string `json:"http_method"`
 	AcceptedStatusCodes string `json:"accepted_status_codes"`
 	DANE                bool   `json:"dane"`
+
+	GroupRule string   `json:"group_rule"`
+	MemberIDs []string `json:"member_ids"`
 }
 
 func (m apiMonitor) cursor() string { return m.ID }
@@ -58,12 +61,17 @@ func monitorJSON(m store.Monitor) apiMonitor {
 	if m.LastCheckAtMs != 0 {
 		latency = &m.LastLatencyMs
 	}
+	memberIDs := make([]string, len(m.MemberIDs))
+	for i, id := range m.MemberIDs {
+		memberIDs[i] = strconv.FormatInt(id, 10)
+	}
 	return apiMonitor{
 		ID: strconv.FormatInt(m.ID, 10), Name: m.Name, Tags: monitorTags(m.Tags), Kind: m.Kind,
 		IntervalS: m.IntervalS, TimeoutMs: m.TimeoutMs, Retries: m.Retries,
 		RetryIntervalS: m.RetryIntervalS, RecoveryChecks: m.RecoveryChecks, Paused: m.Paused,
 		AutoCreateIncident: m.AutoCreateIncident, AutoResolveIncident: m.AutoResolveIncident,
 		IgnoreTLSErrors: m.IgnoreTLSErrors, HTTPMethod: m.HTTPMethod, AcceptedStatusCodes: m.AcceptedStatusCodes, DANE: m.DANE,
+		GroupRule: m.GroupRule, MemberIDs: memberIDs,
 		Status: m.Tracker.Status, StatusSince: time.UnixMilli(m.StatusSinceMs).UTC(),
 		LastCheckAt: apiOptionalTime(m.LastCheckAtMs), LastLatencyMs: latency,
 		LastPushAt: apiOptionalTime(m.LastPushAtMs), CertExpiresAt: apiOptionalTime(m.CertExpiresAtMs),
@@ -91,6 +99,8 @@ type monitorPatch struct {
 	HTTPHeaders         jsontext.Value `json:"http_headers"`
 	SOCKSProxy          *string        `json:"socks_proxy"`
 	DANE                *bool          `json:"dane"`
+	GroupRule           *string        `json:"group_rule"`
+	MemberIDs           *[]string      `json:"member_ids"`
 }
 
 func (input monitorPatch) apply(m *store.Monitor) error {
@@ -122,16 +132,13 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 	if input.Target != nil {
 		m.Target = strings.TrimSpace(*input.Target)
 	}
-	if m.Kind == check.KindPush {
+	if m.Kind == check.KindPush || m.Kind == check.KindGroup {
 		if input.Target != nil && m.Target != "" {
-			return invalidAPIField("target", "Push monitors have no target.")
+			return invalidAPIField("target", "Push and group monitors have no target.")
 		}
-		m.Target = check.KindPush
-		if m.PushToken == "" {
-			m.PushToken = rand.Text()
-		}
+		// The schema wants a target, so these kinds store their kind.
+		m.Target = m.Kind
 	} else {
-		m.PushToken = ""
 		if oldKind != m.Kind && input.Target == nil {
 			return invalidAPIField("target", "Supply a target when changing to this monitor kind.")
 		}
@@ -150,6 +157,34 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 				}
 			}
 		}
+	}
+	if m.Kind != check.KindPush {
+		m.PushToken = ""
+	} else if m.PushToken == "" {
+		m.PushToken = rand.Text()
+	}
+	if input.GroupRule != nil {
+		if !slices.Contains(store.GroupRules, *input.GroupRule) {
+			return invalidAPIField("group_rule", "Use any or all.")
+		}
+		if m.Kind != check.KindGroup && *input.GroupRule != store.GroupAnyDown {
+			return invalidAPIField("group_rule", "Only group monitors have a group rule.")
+		}
+		m.GroupRule = *input.GroupRule
+	}
+	if input.MemberIDs != nil {
+		ids, err := apiIDs("member_ids", *input.MemberIDs)
+		if err != nil {
+			return err
+		}
+		if m.Kind != check.KindGroup && len(ids) > 0 {
+			return invalidAPIField("member_ids", "Only group monitors have members.")
+		}
+		m.MemberIDs = ids
+	}
+	if m.Kind != check.KindGroup {
+		// Changing a group to another kind clears its members and rule.
+		m.GroupRule, m.MemberIDs = store.GroupAnyDown, nil
 	}
 	if input.Keyword != nil {
 		if m.Kind != check.KindHTTP && *input.Keyword != "" {

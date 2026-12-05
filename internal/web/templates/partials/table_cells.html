@@ -13,6 +13,8 @@
   {{- $label := .First.Target -}}
   {{- if eq .First.Kind "push" -}}
     {{- $label = "waits for the job to report in" -}}
+  {{- else if eq .First.Kind "group" -}}
+    {{- $label = "combines its members" -}}
   {{- end -}}
   {{- with .Second -}}
     {{- $label = printf "%s · %s" . $label -}}

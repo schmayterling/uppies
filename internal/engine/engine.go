@@ -159,7 +159,8 @@ func (e *Engine) checkOnce(ctx context.Context, m store.Monitor) (store.Monitor,
 		return m, interval, nil
 	}
 	var result check.Result
-	if m.Kind == check.KindPush {
+	switch m.Kind {
+	case check.KindPush:
 		lastPushAtMs, err := e.store.LastPushAtMs(ctx, m.ID)
 		if err != nil {
 			return m, 0, err
@@ -169,7 +170,19 @@ func (e *Engine) checkOnce(ctx context.Context, m store.Monitor) (store.Monitor,
 			return m, interval, nil
 		}
 		result = pushResult(lastPushAtMs, time.Now(), interval)
-	} else {
+	case check.KindGroup:
+		// A group reads its members' states from the store, so it opens no connection and takes no slot.
+		members, err := e.store.GroupMembers(ctx, m.ID)
+		if err != nil {
+			return m, 0, err
+		}
+		var counted bool
+		result, counted = groupResult(m.GroupRule, members)
+		if !counted {
+			// No member has a confirmed state, so there is nothing to judge yet.
+			return m, interval, nil
+		}
+	default:
 		select {
 		case e.slots <- struct{}{}:
 		case <-ctx.Done():
@@ -247,6 +260,51 @@ func pushResult(lastPushAtMs int64, now time.Time, interval time.Duration) check
 		return check.Result{OK: true}
 	}
 	return check.Result{Error: fmt.Sprintf("no report for %s", silence.Round(time.Second))}
+}
+
+// groupResult judges a group monitor from its members' confirmed states.
+// Paused members and members in the unknown state are not counted. counted is
+// false when no member is left to judge.
+func groupResult(rule string, members []store.Monitor) (result check.Result, counted bool) {
+	var down []string
+	up := 0
+	var latencyMs int64
+	for _, member := range members {
+		if member.Paused {
+			continue
+		}
+		switch member.Tracker.Status {
+		case health.Up:
+			up++
+			latencyMs = max(latencyMs, member.LastLatencyMs)
+		case health.Down:
+			down = append(down, member.Name)
+		}
+	}
+	if up == 0 && len(down) == 0 {
+		return check.Result{}, false
+	}
+	result.Latency = time.Duration(latencyMs) * time.Millisecond
+	result.OK = len(down) == 0 || (rule == store.GroupAllDown && up > 0)
+	if !result.OK {
+		result.Error = membersDownText(down)
+	}
+	return result, true
+}
+
+// maxNamedMembers is how many down members a group's error names before it counts the rest.
+const maxNamedMembers = 3
+
+// membersDownText names the down members of a group, such as "api and db are down".
+func membersDownText(names []string) string {
+	if len(names) == 1 {
+		return names[0] + " is down"
+	}
+	named, last := names[:len(names)-1], names[len(names)-1]
+	if len(names) > maxNamedMembers {
+		named, last = names[:maxNamedMembers], fmt.Sprintf("%d more", len(names)-maxNamedMembers)
+	}
+	return strings.Join(named, ", ") + " and " + last + " are down"
 }
 
 // certWarningDays are the days before expiry at which a warning goes out, soonest last.

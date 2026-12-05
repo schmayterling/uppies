@@ -640,6 +640,7 @@ var kindLabels = map[string]string{
 	check.KindDNS:      "dns name",
 	check.KindPing:     "ping",
 	check.KindPush:     "push, for scheduled jobs that report in",
+	check.KindGroup:    "group",
 }
 
 // displayLabels says what each status page display shows.
@@ -654,7 +655,7 @@ var displayLabels = map[string]string{
 var kindIcons = map[string]string{
 	check.KindHTTP: "globe", check.KindTCP: "plug", check.KindDNS: "network",
 	check.KindPing: "activity", check.KindPush: "timer", check.KindQUIC: "network",
-	check.KindSMTP: "mail", check.KindPostgres: "plug",
+	check.KindSMTP: "mail", check.KindPostgres: "plug", check.KindGroup: "folder",
 }
 
 var channelIcons = map[string]string{"webhook": "webhook", "discord": "discord", "slack": "hash", "email": "mail"}
@@ -771,10 +772,22 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	if m.HTTPMethod == http.MethodHead && m.Keyword != "" {
 		problems["keyword"] = "a HEAD answer has no body to search. use GET or clear the keyword."
 	}
-	if m.Kind == check.KindPush {
-		// The schema wants a target. A push monitor has none, so it stores its kind.
-		m.Target = check.KindPush
+	m.GroupRule, m.MemberIDs = store.GroupAnyDown, nil
+	if m.Kind == check.KindGroup {
+		m.GroupRule = form.Get("group_rule")
+		if !slices.Contains(store.GroupRules, m.GroupRule) {
+			problems["group_rule"] = "choose when the group is down."
+		}
+		m.MemberIDs = formIDs(form["member"])
+		slices.Sort(m.MemberIDs)
+		m.MemberIDs = slices.Compact(m.MemberIDs)
+	}
+	if m.Kind == check.KindPush || m.Kind == check.KindGroup {
+		// The schema wants a target. Push and group monitors have none, so they store their kind.
+		m.Target = m.Kind
 		delete(problems, "target")
+	}
+	if m.Kind == check.KindPush {
 		if m.PushToken == "" {
 			m.PushToken = rand.Text()
 		}
