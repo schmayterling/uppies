@@ -704,6 +704,7 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	m.Target = strings.TrimSpace(form.Get("target"))
 	m.Keyword = form.Get("keyword")
 	m.IgnoreTLSErrors = form.Get("ignore_tls_errors") == "on"
+	m.DANE = form.Get("dane") == "on"
 	if form.Has("http_method") {
 		m.HTTPMethod = form.Get("http_method")
 	}
@@ -745,6 +746,12 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 		m.AcceptedStatusCodes = ""
 		m.HTTPHeaders = ""
 		m.SOCKSProxy = ""
+		m.DANE = false
+	}
+	if m.DANE {
+		if err := check.ValidateDANE(m.Target, m.IgnoreTLSErrors); err != nil {
+			problems["dane"] = err.Error() + "."
+		}
 	}
 	if _, err := check.ParseSOCKSProxy(m.SOCKSProxy); err != nil {
 		problems["socks_proxy"] = err.Error() + "."

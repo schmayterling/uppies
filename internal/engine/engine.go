@@ -178,6 +178,7 @@ func (e *Engine) checkOnce(ctx context.Context, m store.Monitor) (store.Monitor,
 		options := check.HTTPOptions{
 			Method: m.HTTPMethod, Keyword: m.Keyword, IgnoreTLSErrors: m.IgnoreTLSErrors,
 			AcceptedStatusCodes: m.AcceptedStatusCodes, Headers: m.HTTPHeaders, SOCKSProxy: m.SOCKSProxy,
+			DANE: m.DANE,
 		}
 		result = check.Run(ctx, m.Kind, m.Target, options, time.Duration(m.TimeoutMs)*time.Millisecond)
 		<-e.slots

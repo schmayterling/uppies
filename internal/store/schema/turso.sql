@@ -67,7 +67,8 @@ create table if not exists monitors (
 	http_method text not null default 'GET' check (http_method in ('GET', 'HEAD')),
 	accepted_status_codes text not null default '',
 	http_headers text not null default '',
-	socks_proxy text not null default ''
+	socks_proxy text not null default '',
+	dane integer not null default 0 check (dane in (0, 1))
 ) strict;
 
 create unique index if not exists monitors_push_token on monitors(push_token) where push_token <> '';

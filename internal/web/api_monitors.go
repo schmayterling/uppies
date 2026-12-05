@@ -39,6 +39,7 @@ type apiMonitor struct {
 	IgnoreTLSErrors     bool   `json:"ignore_tls_errors"`
 	HTTPMethod          string `json:"http_method"`
 	AcceptedStatusCodes string `json:"accepted_status_codes"`
+	DANE                bool   `json:"dane"`
 }
 
 func (m apiMonitor) cursor() string { return m.ID }
@@ -62,7 +63,7 @@ func monitorJSON(m store.Monitor) apiMonitor {
 		IntervalS: m.IntervalS, TimeoutMs: m.TimeoutMs, Retries: m.Retries,
 		RetryIntervalS: m.RetryIntervalS, RecoveryChecks: m.RecoveryChecks, Paused: m.Paused,
 		AutoCreateIncident: m.AutoCreateIncident, AutoResolveIncident: m.AutoResolveIncident,
-		IgnoreTLSErrors: m.IgnoreTLSErrors, HTTPMethod: m.HTTPMethod, AcceptedStatusCodes: m.AcceptedStatusCodes,
+		IgnoreTLSErrors: m.IgnoreTLSErrors, HTTPMethod: m.HTTPMethod, AcceptedStatusCodes: m.AcceptedStatusCodes, DANE: m.DANE,
 		Status: m.Tracker.Status, StatusSince: time.UnixMilli(m.StatusSinceMs).UTC(),
 		LastCheckAt: apiOptionalTime(m.LastCheckAtMs), LastLatencyMs: latency,
 		LastPushAt: apiOptionalTime(m.LastPushAtMs), CertExpiresAt: apiOptionalTime(m.CertExpiresAtMs),
@@ -89,6 +90,7 @@ type monitorPatch struct {
 	AcceptedStatusCodes *string        `json:"accepted_status_codes"`
 	HTTPHeaders         jsontext.Value `json:"http_headers"`
 	SOCKSProxy          *string        `json:"socks_proxy"`
+	DANE                *bool          `json:"dane"`
 }
 
 func (input monitorPatch) apply(m *store.Monitor) error {
@@ -164,6 +166,12 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		}
 		m.IgnoreTLSErrors = *input.IgnoreTLSErrors
 	}
+	if input.DANE != nil {
+		if m.Kind != check.KindHTTP && *input.DANE {
+			return invalidAPIField("dane", "Only HTTP monitors can validate with DANE.")
+		}
+		m.DANE = *input.DANE
+	}
 	if input.HTTPMethod != nil {
 		if !slices.Contains(check.HTTPMethods, *input.HTTPMethod) {
 			return invalidAPIField("http_method", "Use GET or HEAD.")
@@ -223,6 +231,12 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		m.AcceptedStatusCodes = ""
 		m.HTTPHeaders = ""
 		m.SOCKSProxy = ""
+		m.DANE = false
+	}
+	if m.DANE {
+		if err := check.ValidateDANE(m.Target, m.IgnoreTLSErrors); err != nil {
+			return invalidAPIField("dane", err.Error()+".")
+		}
 	}
 	if m.HTTPMethod == http.MethodHead && m.Keyword != "" {
 		return invalidAPIField("keyword", "A HEAD answer has no body to search. Use GET or clear the keyword.")
