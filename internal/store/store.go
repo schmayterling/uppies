@@ -582,6 +582,10 @@ alter table monitors add column kind text not null default 'http' check (kind in
 update monitors set kind = previous_kind;
 alter table monitors drop column previous_kind;
 `,
+	// Step 37 lets an https monitor validate its certificate with DANE.
+	`
+alter table monitors add column dane integer not null default 0 check (dane in (0, 1));
+`,
 }
 
 // Open opens the database file at path, creating and migrating it as needed.

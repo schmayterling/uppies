@@ -115,6 +115,11 @@
       <span class="srow-copy"><span>ignore tls errors</span><small>http, quic and smtp over tls. accept a certificate that is self-signed, expired or for another name.</small></span>
       <span class="srow-control"><input class="switch" type="checkbox" name="ignore_tls_errors"{{if .Monitor.IgnoreTLSErrors}} checked{{end}}></span>
     </label>
+    <div class="srow">
+      <label class="srow-copy" for="dane"><span>validate with dane</span><small id="dane-hint">https only. accept the certificate only when it matches the target's dnssec-signed tlsa records. needs a validating resolver in /etc/resolv.conf.</small></label>
+      <div class="srow-control"><input class="switch" type="checkbox" id="dane" name="dane"{{if .Monitor.DANE}} checked{{end}} aria-describedby="dane-hint{{if index .Problems "dane"}} dane-problem{{end}}"{{if index .Problems "dane"}} aria-invalid="true"{{end}}></div>
+      {{with index .Problems "dane"}}<p class="problem srow-problem" id="dane-problem">{{.}}</p>{{end}}
+    </div>
   </div>
 
   <h2 class="group-title">timing</h2>

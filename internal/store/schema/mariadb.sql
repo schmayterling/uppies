@@ -70,6 +70,7 @@ create table if not exists monitors (
 	accepted_status_codes text not null default '',
 	http_headers text not null default '',
 	socks_proxy text not null default '',
+	dane smallint not null default 0 check (dane in (0, 1)),
 	-- Empty push tokens do not participate in the unique index.
 	unique_push_token longtext as (nullif(push_token, '')) virtual invisible,
 	unique key monitors_push_token (unique_push_token),

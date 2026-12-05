@@ -167,6 +167,7 @@ removes its history and placements.
 | `accepted_status_codes` | HTTP only. Comma-separated status codes and inclusive ranges from 100 to 599, such as `200-299, 401` (up to 1,000 characters). Use `""` to restore the default. | `200-299` |
 | `http_headers` | Write-only. HTTP only. JSON object mapping header names to strings, up to 8 KiB. Use `{}` to clear it. | `{}` |
 | `socks_proxy` | Write-only. HTTP only. A `socks5://` or `socks5h://` URL up to 2,048 bytes, with optional credentials. Use `""` to clear it. | Process proxy settings |
+| `dane` | Boolean. HTTP with an `https://` target only. Accepts the certificate only when it matches the target's DNSSEC-validated TLSA records. Cannot be on with `ignore_tls_errors`. | `false` |
 | `interval_s` | Integer from 20 to 86,400 seconds | 60 |
 | `timeout_ms` | Integer from 1,000 to 60,000 ms in whole seconds | 10,000 |
 | `retries` | Integer from 0 to 10. At 2, the third consecutive failure marks the monitor down. | 2 |
@@ -191,7 +192,7 @@ ping, use a hostname or address without a scheme or port.
   SQL.
 
 Changing to a non-HTTP kind clears the keyword, `accepted_status_codes`,
-`http_headers` and `socks_proxy`, and sets `http_method` back to `GET`.
+`http_headers`, `socks_proxy` and `dane`, and sets `http_method` back to `GET`.
 The TLS error setting is retained for HTTP, QUIC and SMTP.
 Uppies follows HTTP redirects unless the monitor
 explicitly accepts their status code. The keyword still has to match the
@@ -212,6 +213,24 @@ lets the proxy resolve the target hostname, and the default proxy port is
 `target` when a PATCH sets or clears `socks_proxy`. If a PATCH changes the
 target or supplies a proxy setting, include any headers to send on that route.
 A PATCH that changes the target without a proxy clears the saved proxy.
+
+With `"dane": true`, each check asks the first nameserver in
+`/etc/resolv.conf` for the `_<port>._tcp.<host>` TLSA records (RFC 6698,
+RFC 7671), so DANE needs a validating resolver there. Uppies trusts the
+records only when the answer has the AD flag. Otherwise the check fails with
+`no dnssec-validated tlsa records for _443._tcp.example.com`. The certificate
+must then match a record, whether or not a public CA signed it, or the check
+fails with `certificate does not match the tlsa records`. DANE-EE (3) records
+match the server certificate without name or expiry checks. DANE-TA (2)
+records match a certificate the server presents, and the server certificate
+must chain to it and name the target host. PKIX-TA (0) and PKIX-EE (1)
+records also need normal CA validation. A DANE check stops at a redirect to
+another origin, because the records cover only the target.
+
+The TLSA lookup goes straight to the system resolver, even when the monitor
+sets `socks_proxy`. DANE checks do not work through an `https://` proxy set in
+`HTTPS_PROXY`, because Uppies would check the proxy's own certificate against
+the target's records.
 
 Reads include `id`, the non-secret settings, `status` (`unknown`, `up` or
 `down`), `status_since` and nullable `last_check_at`, `last_latency_ms`,

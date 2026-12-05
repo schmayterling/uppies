@@ -84,6 +84,8 @@ type HTTPOptions struct {
 	Headers string
 	// SOCKSProxy overrides the process proxy for this monitor alone.
 	SOCKSProxy string
+	// DANE accepts an https server only when its certificates match its DNSSEC-validated TLSA records.
+	DANE bool
 }
 
 // ValidateTarget reports whether target is well formed for the monitor kind.
@@ -189,15 +191,23 @@ func checkHTTP(ctx context.Context, target string, options HTTPOptions) (certExp
 	if options.IgnoreTLSErrors {
 		client = insecureHTTPClient
 	}
-	if proxy != nil {
+	if proxy != nil || options.DANE {
 		transport := cmp.Or(client.Transport, http.DefaultTransport).(*http.Transport).Clone()
-		transport.Proxy = http.ProxyURL(proxy)
+		if proxy != nil {
+			transport.Proxy = http.ProxyURL(proxy)
+		}
+		if options.DANE {
+			transport.TLSClientConfig, err = daneTLSConfig(ctx, req.URL)
+			if err != nil {
+				return certExpiresAt, err
+			}
+		}
 		defer transport.CloseIdleConnections()
-		proxied := *client
-		proxied.Transport = transport
-		client = &proxied
+		configured := *client
+		configured.Transport = transport
+		client = &configured
 	}
-	if len(codes) > 0 || len(headers) > 0 {
+	if len(codes) > 0 || len(headers) > 0 || options.DANE {
 		configured := *client
 		configured.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 			// A redirect explicitly accepted by the monitor is itself the response to check.
@@ -206,6 +216,10 @@ func checkHTTP(ctx context.Context, target string, options HTTPOptions) (certExp
 			}
 			if len(via) >= 10 {
 				return errors.New("stopped after 10 redirects")
+			}
+			// The TLSA records were looked up for the first origin and do not cover another one.
+			if options.DANE && !sameHTTPOrigin(req.URL, via[0].URL) {
+				return errors.New("stopped at a redirect to another origin, which the tlsa records do not cover")
 			}
 			// Any custom header could carry a credential, regardless of its name.
 			if len(headers) > 0 && !sameHTTPOrigin(req.URL, via[0].URL) {
