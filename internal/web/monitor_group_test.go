@@ -66,7 +66,7 @@ func TestGroupMonitorsInTheForm(t *testing.T) {
 		nested.Set("name", "outer")
 		nested["member"] = []string{"1", "3"}
 		status, body := postMonitorForm(t, s, "/admin/monitors", nested)
-		if status != http.StatusUnprocessableEntity || !strings.Contains(body, "choose monitors that are not groups.") {
+		if status != http.StatusUnprocessableEntity || !strings.Contains(body, "choose existing monitors that are not groups.") {
 			t.Fatalf("got %d, want 422 with the member problem", status)
 		}
 	})

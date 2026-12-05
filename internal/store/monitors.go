@@ -363,7 +363,14 @@ func loadGroupMembers(ctx context.Context, q queries, monitors []Monitor) error 
 	if !slices.ContainsFunc(monitors, isGroup) {
 		return nil
 	}
-	rows, err := q.QueryContext(ctx, "select group_id, member_id from monitor_group_members order by member_id")
+	query := "select group_id, member_id from monitor_group_members order by member_id"
+	var args []any
+	if len(monitors) == 1 {
+		// One monitor, as Monitor and EditMonitor load, needs only its own members.
+		query = "select group_id, member_id from monitor_group_members where group_id = ? order by member_id"
+		args = append(args, monitors[0].ID)
+	}
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}

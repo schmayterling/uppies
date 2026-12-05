@@ -143,7 +143,7 @@ func (s *Server) monitorForm(r *http.Request, title string, m store.Monitor) (mo
 func groupProblem(err error, problems map[string]string) error {
 	switch {
 	case errors.Is(err, store.ErrInvalidGroupMember):
-		problems["member"] = "choose monitors that are not groups."
+		problems["member"] = "choose existing monitors that are not groups."
 	case errors.Is(err, store.ErrNestedGroup):
 		problems["kind"] = "this monitor is a member of a group, and a group cannot contain a group. remove it from its groups first."
 	default:
