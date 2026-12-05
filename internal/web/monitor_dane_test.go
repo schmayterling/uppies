@@ -1,6 +1,7 @@
 package web
 
 import (
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,17 +15,28 @@ func TestDANEInTheMonitorForm(t *testing.T) {
 		"interval_s": {"60"}, "timeout_s": {"5"}, "retries": {"2"}, "retry_interval_s": {"20"}, "recovery_checks": {"2"},
 	}
 	refused := []struct {
-		name, target, ignoreTLSErrors string
+		name, target, ignoreTLSErrors, problem string
 	}{
-		{"an http target", "http://pinned.example.test", ""},
-		{"ignoring tls errors", "https://pinned.example.test", "on"},
+		{"an http target", "http://pinned.example.test", "", "dane needs an https target."},
+		{"ignoring tls errors", "https://pinned.example.test", "on", "dane and ignore tls errors cannot be on together."},
 	}
 	for _, tt := range refused {
 		t.Run(tt.name, func(t *testing.T) {
 			form.Set("target", tt.target)
 			form.Set("ignore_tls_errors", tt.ignoreTLSErrors)
-			if resp := s.post(t, s.admin, "/admin/monitors", form, nil); resp.StatusCode != http.StatusUnprocessableEntity {
-				t.Fatalf("got %d, want 422", resp.StatusCode)
+			resp, err := s.admin.PostForm(s.server.URL+"/admin/monitors", form)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := resp.Body.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(body), tt.problem) {
+				t.Fatalf("got %d, want 422 with %q", resp.StatusCode, tt.problem)
 			}
 		})
 	}

@@ -128,10 +128,8 @@ func verifyDANE(records []tlsaRecord, host string, presented []*x509.Certificate
 				return nil
 			}
 		case usageDANETA:
-			for _, anchor := range presented {
-				if record.matches(anchor) && chainsTo(leaf, anchor, intermediates, host) {
-					return nil
-				}
+			if matchesTrustAnchor(record, leaf, presented, intermediates, host) {
+				return nil
 			}
 		case usagePKIXEE:
 			if len(pkixChains) > 0 && record.matches(leaf) {
@@ -146,6 +144,25 @@ func verifyDANE(records []tlsaRecord, host string, presented []*x509.Certificate
 		}
 	}
 	return errDANEMismatch
+}
+
+// matchesTrustAnchor reports whether a DANE-TA record names a trust anchor that leaf,
+// named for host, chains to (RFC 7671 section 5.2).
+func matchesTrustAnchor(record tlsaRecord, leaf *x509.Certificate, presented []*x509.Certificate,
+	intermediates *x509.CertPool, host string) bool {
+	// A "2 0 0" record holds the whole anchor, so the server need not send it (RFC 7671 section 5.2.2).
+	if record.selector == 0 && record.matchingType == 0 {
+		anchor, err := x509.ParseCertificate(record.data)
+		if err == nil && chainsTo(leaf, anchor, intermediates, host) {
+			return true
+		}
+	}
+	for _, anchor := range presented {
+		if record.matches(anchor) && chainsTo(leaf, anchor, intermediates, host) {
+			return true
+		}
+	}
+	return false
 }
 
 // chainsTo reports whether leaf, named for host, chains to the DANE-TA trust anchor (RFC 7671 section 5.2).
@@ -197,7 +214,7 @@ func lookupTLSA(ctx context.Context, name string) ([]tlsaRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	answer, err := exchangeDNS(ctx, "udp", server, query)
+	answer, err := exchangeDNS(ctx, "udp", server, query, id, question)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +224,7 @@ func lookupTLSA(ctx context.Context, name string) ([]tlsaRecord, error) {
 		return nil, err
 	}
 	if header.Truncated {
-		answer, err = exchangeDNS(ctx, "tcp", server, query)
+		answer, err = exchangeDNS(ctx, "tcp", server, query, id, question)
 		if err != nil {
 			return nil, err
 		}
@@ -216,18 +233,8 @@ func lookupTLSA(ctx context.Context, name string) ([]tlsaRecord, error) {
 			return nil, err
 		}
 	}
-	if header.ID != id || !header.Response {
-		return nil, errors.New("the nameserver answered a different query")
-	}
 	if header.RCode != dnsmessage.RCodeSuccess || !header.AuthenticData {
 		return nil, nil
-	}
-	answered, err := parser.Question()
-	if err != nil {
-		return nil, err
-	}
-	if answered != question {
-		return nil, errors.New("the nameserver answered a different query")
 	}
 	if err := parser.SkipAllQuestions(); err != nil {
 		return nil, err
@@ -290,8 +297,9 @@ func tlsaQuery(question dnsmessage.Question) (query []byte, id uint16, err error
 	return query, id, err
 }
 
-// exchangeDNS sends one query over UDP or TCP and returns the raw answer.
-func exchangeDNS(ctx context.Context, network, server string, query []byte) (answer []byte, err error) {
+// exchangeDNS sends one query over UDP or TCP and returns the raw answer to it.
+func exchangeDNS(ctx context.Context, network, server string, query []byte, id uint16, question dnsmessage.Question) (
+	answer []byte, err error) {
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, network, server)
 	if err != nil {
@@ -305,21 +313,30 @@ func exchangeDNS(ctx context.Context, network, server string, query []byte) (ans
 			return nil, err
 		}
 	}
-	answer, err = exchangeOn(conn, network, query)
+	answer, err = exchangeOn(conn, network, query, id, question)
 	if err != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	return answer, err
 }
 
-func exchangeOn(conn net.Conn, network string, query []byte) ([]byte, error) {
+func exchangeOn(conn net.Conn, network string, query []byte, id uint16, question dnsmessage.Question) ([]byte, error) {
 	if network == "udp" {
 		if _, err := conn.Write(query); err != nil {
 			return nil, err
 		}
+		// Anyone can send a datagram to this port, so skip packets that do not answer
+		// this query and wait for one that does, until the deadline (as package net does).
 		buffer := make([]byte, 65_535)
-		n, err := conn.Read(buffer)
-		return buffer[:n], err
+		for {
+			n, err := conn.Read(buffer)
+			if err != nil {
+				return nil, err
+			}
+			if answersQuery(buffer[:n], id, question) {
+				return buffer[:n], nil
+			}
+		}
 	}
 	// DNS over TCP prefixes each message with its length (RFC 1035 section 4.2.2).
 	framed := binary.BigEndian.AppendUint16(nil, uint16(len(query)))
@@ -331,6 +348,22 @@ func exchangeOn(conn net.Conn, network string, query []byte) ([]byte, error) {
 		return nil, err
 	}
 	answer := make([]byte, binary.BigEndian.Uint16(length[:]))
-	_, err := io.ReadFull(conn, answer)
-	return answer, err
+	if _, err := io.ReadFull(conn, answer); err != nil {
+		return nil, err
+	}
+	if !answersQuery(answer, id, question) {
+		return nil, errors.New("the nameserver answered a different query")
+	}
+	return answer, nil
+}
+
+// answersQuery reports whether message is a response to the query with this ID and question.
+func answersQuery(message []byte, id uint16, question dnsmessage.Question) bool {
+	var parser dnsmessage.Parser
+	header, err := parser.Start(message)
+	if err != nil || header.ID != id || !header.Response {
+		return false
+	}
+	answered, err := parser.Question()
+	return err == nil && answered == question
 }

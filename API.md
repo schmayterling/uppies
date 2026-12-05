@@ -227,6 +227,11 @@ must chain to it and name the target host. PKIX-TA (0) and PKIX-EE (1)
 records also need normal CA validation. A DANE check stops at a redirect to
 another origin, because the records cover only the target.
 
+The TLSA lookup goes straight to the system resolver, even when the monitor
+sets `socks_proxy`. DANE checks do not work through an `https://` proxy set in
+`HTTPS_PROXY`, because Uppies would check the proxy's own certificate against
+the target's records.
+
 Reads include `id`, the non-secret settings, `status` (`unknown`, `up` or
 `down`), `status_since` and nullable `last_check_at`, `last_latency_ms`,
 `last_push_at` and `cert_expires_at`.

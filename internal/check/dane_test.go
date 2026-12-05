@@ -1,6 +1,7 @@
 package check
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -11,12 +12,15 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/binary"
+	"errors"
 	"io"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +35,21 @@ type fakeTLSAServer struct {
 	authenticated bool
 	// truncateUDP answers UDP with the TC flag and no records, so the client must retry over TCP.
 	truncateUDP bool
+	// rcode is the response code, success when zero.
+	rcode dnsmessage.RCode
+	// strayFirst sends the strayAnswers over UDP before the real answer.
+	strayFirst bool
+	// onlyStray sends the strayAnswers over UDP and never the real answer.
+	onlyStray bool
+}
+
+// strayAnswers each spoil one part of an answer, so it no longer answers the query that was sent.
+var strayAnswers = []func(*dnsmessage.Header, *dnsmessage.Question){
+	func(h *dnsmessage.Header, q *dnsmessage.Question) { h.ID++ },
+	func(h *dnsmessage.Header, q *dnsmessage.Question) { h.Response = false },
+	func(h *dnsmessage.Header, q *dnsmessage.Question) {
+		q.Name = dnsmessage.MustNewName("_443._tcp.other.example.test.")
+	},
 }
 
 func (f fakeTLSAServer) start(t *testing.T) string {
@@ -52,7 +71,17 @@ func (f fakeTLSAServer) start(t *testing.T) string {
 			if err != nil {
 				return
 			}
-			if _, err := udp.WriteTo(f.answer(t, buffer[:n], f.truncateUDP), from); err != nil {
+			if f.strayFirst || f.onlyStray {
+				for _, spoil := range strayAnswers {
+					if _, err := udp.WriteTo(f.answer(t, buffer[:n], f.truncateUDP, spoil), from); err != nil {
+						return
+					}
+				}
+			}
+			if f.onlyStray {
+				continue
+			}
+			if _, err := udp.WriteTo(f.answer(t, buffer[:n], f.truncateUDP, nil), from); err != nil {
 				return
 			}
 		}
@@ -73,7 +102,7 @@ func (f fakeTLSAServer) start(t *testing.T) string {
 				conn.Close()
 				continue
 			}
-			answer := f.answer(t, query, false)
+			answer := f.answer(t, query, false, nil)
 			conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(answer))), answer...))
 			conn.Close()
 		}
@@ -81,7 +110,8 @@ func (f fakeTLSAServer) start(t *testing.T) string {
 	return udp.LocalAddr().String()
 }
 
-func (f fakeTLSAServer) answer(t *testing.T, query []byte, truncated bool) []byte {
+// answer builds the reply to query. A non-nil spoil changes its header or question first.
+func (f fakeTLSAServer) answer(t *testing.T, query []byte, truncated bool, spoil func(*dnsmessage.Header, *dnsmessage.Question)) []byte {
 	var parser dnsmessage.Parser
 	header, err := parser.Start(query)
 	if err != nil {
@@ -93,9 +123,13 @@ func (f fakeTLSAServer) answer(t *testing.T, query []byte, truncated bool) []byt
 		t.Error(err)
 		return nil
 	}
-	builder := dnsmessage.NewBuilder(nil, dnsmessage.Header{
-		ID: header.ID, Response: true, RecursionAvailable: true, AuthenticData: f.authenticated, Truncated: truncated,
-	})
+	reply := dnsmessage.Header{
+		ID: header.ID, Response: true, RecursionAvailable: true, AuthenticData: f.authenticated, Truncated: truncated, RCode: f.rcode,
+	}
+	if spoil != nil {
+		spoil(&reply, &question)
+	}
+	builder := dnsmessage.NewBuilder(nil, reply)
 	if err := builder.StartQuestions(); err != nil {
 		t.Error(err)
 	}
@@ -174,11 +208,14 @@ func TestRunHTTPWithDANE(t *testing.T) {
 	otherLeaf, otherKey := testCertificate(t, ca, caKey, "other.example.test")
 
 	tests := []struct {
-		name      string
-		path      string
-		leaf      *x509.Certificate
-		leafKey   *ecdsa.PrivateKey
+		name    string
+		path    string
+		leaf    *x509.Certificate
+		leafKey *ecdsa.PrivateKey
+		// leafOnly makes the server send its leaf without the CA certificate.
+		leafOnly  bool
 		dns       fakeTLSAServer
+		timeout   time.Duration
 		wantOK    bool
 		wantError string
 	}{
@@ -232,6 +269,53 @@ func TestRunHTTPWithDANE(t *testing.T) {
 			wantError: "stopped at a redirect to another origin, which the tlsa records do not cover",
 		},
 		{
+			name: "a DANE-TA record with the whole CA certificate passes when the server sends only its leaf",
+			leaf: leaf, leafKey: leafKey, leafOnly: true,
+			dns:    fakeTLSAServer{authenticated: true, records: []tlsaRecord{{2, 0, 0, ca.Raw}}},
+			wantOK: true,
+		},
+		{
+			// The test CA is not in the system roots, so CA validation fails.
+			name: "a PKIX-EE record for a leaf no trusted CA signed fails",
+			leaf: leaf, leafKey: leafKey,
+			dns:       fakeTLSAServer{authenticated: true, records: []tlsaRecord{{1, 1, 1, sha256Of(leaf.RawSubjectPublicKeyInfo)}}},
+			wantError: "certificate does not match the tlsa records",
+		},
+		{
+			name: "a PKIX-TA record for a CA outside the system roots fails",
+			leaf: leaf, leafKey: leafKey,
+			dns:       fakeTLSAServer{authenticated: true, records: []tlsaRecord{{0, 0, 1, sha256Of(ca.Raw)}}},
+			wantError: "certificate does not match the tlsa records",
+		},
+		{
+			name: "a SERVFAIL answer fails even with the AD flag",
+			leaf: leaf, leafKey: leafKey,
+			dns: fakeTLSAServer{
+				authenticated: true, rcode: dnsmessage.RCodeServerFailure,
+				records: []tlsaRecord{{3, 1, 1, sha256Of(leaf.RawSubjectPublicKeyInfo)}},
+			},
+			wantError: "no dnssec-validated tlsa records for _PORT._tcp.127.0.0.1",
+		},
+		{
+			name: "stray UDP answers before the real one are skipped",
+			leaf: leaf, leafKey: leafKey,
+			dns: fakeTLSAServer{
+				authenticated: true, strayFirst: true,
+				records: []tlsaRecord{{3, 1, 1, sha256Of(leaf.RawSubjectPublicKeyInfo)}},
+			},
+			wantOK: true,
+		},
+		{
+			name: "only stray UDP answers time out",
+			leaf: leaf, leafKey: leafKey,
+			dns: fakeTLSAServer{
+				authenticated: true, onlyStray: true,
+				records: []tlsaRecord{{3, 1, 1, sha256Of(leaf.RawSubjectPublicKeyInfo)}},
+			},
+			timeout:   300 * time.Millisecond,
+			wantError: "no answer within 300ms",
+		},
+		{
 			name: "a truncated UDP answer is retried over TCP",
 			leaf: leaf, leafKey: leafKey,
 			dns: fakeTLSAServer{
@@ -248,9 +332,11 @@ func TestRunHTTPWithDANE(t *testing.T) {
 					http.Redirect(w, r, "https://other.example.test/", http.StatusFound)
 				}
 			}))
-			server.TLS = &tls.Config{Certificates: []tls.Certificate{{
-				Certificate: [][]byte{tt.leaf.Raw, ca.Raw}, PrivateKey: tt.leafKey,
-			}}}
+			chain := [][]byte{tt.leaf.Raw, ca.Raw}
+			if tt.leafOnly {
+				chain = chain[:1]
+			}
+			server.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: chain, PrivateKey: tt.leafKey}}}
 			server.StartTLS()
 			defer server.Close()
 			nameserver := tt.dns.start(t)
@@ -258,7 +344,7 @@ func TestRunHTTPWithDANE(t *testing.T) {
 			tlsaNameserver = func() (string, error) { return nameserver, nil }
 			defer func() { tlsaNameserver = original }()
 
-			got := Run(context.Background(), KindHTTP, server.URL+tt.path, HTTPOptions{DANE: true}, 2*time.Second)
+			got := Run(context.Background(), KindHTTP, server.URL+tt.path, HTTPOptions{DANE: true}, cmp.Or(tt.timeout, 2*time.Second))
 			serverURL, err := url.Parse(server.URL)
 			if err != nil {
 				t.Fatal(err)
@@ -272,4 +358,35 @@ func TestRunHTTPWithDANE(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFirstNameserver(t *testing.T) {
+	tests := []struct {
+		name      string
+		resolv    string
+		want      string
+		wantError bool
+	}{
+		{name: "no nameserver line", resolv: "search example.test\noptions edns0\n", wantError: true},
+		{name: "a comment before the nameserver", resolv: "# nameserver 192.0.2.1\nnameserver 192.0.2.53\n", want: "192.0.2.53:53"},
+		{name: "an IPv6 nameserver", resolv: "nameserver 2001:db8::53\nnameserver 192.0.2.53\n", want: "[2001:db8::53]:53"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "resolv.conf")
+			if err := os.WriteFile(path, []byte(tt.resolv), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := firstNameserver(path)
+			if got != tt.want || (err != nil) != tt.wantError {
+				t.Fatalf("got %q, error %v, want %q, error %v", got, err, tt.want, tt.wantError)
+			}
+		})
+	}
+	t.Run("a missing file", func(t *testing.T) {
+		_, err := firstNameserver(filepath.Join(t.TempDir(), "resolv.conf"))
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("got error %v, want a missing-file error", err)
+		}
+	})
 }
