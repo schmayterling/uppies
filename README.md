@@ -47,11 +47,26 @@ provider outage does not prevent Uppies or local-password sign-in from starting.
 Local username/password sign-in remains available. Configure one or more exact
 email domains under **Instance → OIDC sign-in**. Only verified email addresses
 at those domains can sign in; an empty list blocks SSO. Existing local users
-can explicitly link an identity from **Users**. A new SSO identity at an
-allowed domain creates a separate SSO-only account named after its email; it
-is not automatically linked to a local account with the same email. Every
-Uppies user currently has admin access, so provision allowed domains
-deliberately.
+can explicitly link an identity from **Profile** after confirming their
+current Uppies password and signing in again at the identity provider. A new
+SSO identity at an allowed domain creates a separate SSO-only **viewer**
+account named after its email; it is not automatically linked to a local
+account with the same email.
+
+The initial setup account is an administrator. Admins can add and manage
+accounts with the **admin**, **editor**, or **viewer** role. Editors can manage
+monitors; viewers can view the monitor list but cannot change monitors. All
+pre-existing accounts are migrated as admins to preserve their current access.
+Every user has a separate **Profile** page for changing their username and
+password, linking identities, and deleting their own account. Contact email is
+administrator-managed because it is the destination for password-reset links.
+
+Admins can set a user's password directly or email a one-time reset link. Email
+resets require SMTP (`-smtp-addr`, `-smtp-from`, and optionally
+`UPPIES_SMTP_USERNAME` / `UPPIES_SMTP_PASSWORD`), a contact email on the
+account, and `UPPIES_PUBLIC_URL` set to the install's HTTPS origin (HTTP is
+allowed for localhost development). Reset links expire after 30 minutes and
+can be used once.
 
 `UPPIES_OIDC_ALLOWED_DOMAINS` can set the same comma-separated or newline-
 separated list through the environment. A non-empty environment value
