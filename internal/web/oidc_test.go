@@ -325,6 +325,61 @@ func TestOIDCLoginRechecksTheCurrentVerifiedEmailDomain(t *testing.T) {
 	}
 }
 
+func TestOIDCAllowedDomainsEnvironmentOverridesInstanceSetting(t *testing.T) {
+	provider := &fakeOIDCProvider{
+		identity: identity.Identity{
+			Issuer: "https://idp.example.test", Subject: "may",
+			Email: "may@uppies.dev", EmailVerified: true,
+		},
+		code: "auth-code",
+	}
+	s := newSiteWithOptions(t, Options{
+		OIDC: provider, OIDCAllowedDomains: "uppies.dev,uppies.com",
+	})
+	setOIDCAllowedDomains(t, s, "blocked.test")
+	userID, _, err := s.store.UserPasswordHash(context.Background(), "may")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.LinkOIDCIdentity(context.Background(), userID,
+		provider.identity.Issuer, provider.identity.Subject, provider.identity.Email, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	browser := newOIDCBrowser(t)
+	resp := s.post(t, browser, "/auth/oidc/start", url.Values{}, nil)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("OIDC start: got %d", resp.StatusCode)
+	}
+	callback, err := browser.Get(s.server.URL + "/auth/oidc/callback?code=auth-code&state=" + url.QueryEscape(provider.state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := callback.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin" {
+		t.Fatalf("environment allowlist was not applied: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
+	}
+
+	_, page := s.get(t, s.admin, "/admin/instance")
+	if !strings.Contains(page, `readonly aria-describedby="oidc-domains-hint"`) ||
+		!strings.Contains(page, "uppies.com\nuppies.dev") {
+		t.Fatalf("environment allowlist is not displayed read-only: %q", page)
+	}
+	s.post(t, s.admin, "/admin/instance", url.Values{
+		"name":                 {"uppies"},
+		"oidc_allowed_domains": {"attacker.test"},
+	}, nil)
+	settings, err := s.store.Instance(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.OIDCAllowedDomains != "blocked.test" {
+		t.Fatalf("environment override changed the database setting to %q", settings.OIDCAllowedDomains)
+	}
+}
+
 func TestSafeLocalRedirectRejectsExternalAndMalformedTargets(t *testing.T) {
 	for _, target := range []string{
 		"https://evil.example/", "//evil.example/", "///evil.example/",

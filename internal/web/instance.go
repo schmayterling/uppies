@@ -25,6 +25,9 @@ type instancePage struct {
 	Facts    []figure
 	Problems map[string]string
 	Saved    bool
+	// OIDCAllowedDomainsOverride is non-empty when the environment owns the
+	// allowlist, in which case the instance setting is read-only.
+	OIDCAllowedDomainsOverride string
 	// Layouts and Backgrounds are the sign-in page choices.
 	Layouts     []string
 	Backgrounds []string
@@ -40,7 +43,10 @@ type instancePage struct {
 }
 
 func (s *Server) instancePage(r *http.Request, title string) (instancePage, error) {
-	page := instancePage{Chrome: s.adminChrome(r, title), Themes: themes, Swatches: accentSwatches}
+	page := instancePage{
+		Chrome: s.adminChrome(r, title), Themes: themes, Swatches: accentSwatches,
+		OIDCAllowedDomainsOverride: s.oidcAllowedDomainsOverride,
+	}
 	var err error
 	page.Layouts, page.Backgrounds, page.ListLayouts = store.LoginLayouts, store.LoginBackgrounds, store.ListLayouts
 	page.GraphFills = store.GraphFills
@@ -328,7 +334,7 @@ func (s *Server) handleSaveInstance(w http.ResponseWriter, r *http.Request) {
 			page.Problems["nav_links"] = problem
 		}
 	}
-	if r.PostForm.Has("oidc_allowed_domains") {
+	if s.oidcAllowedDomainsOverride == "" && r.PostForm.Has("oidc_allowed_domains") {
 		domains, err := normalizeOIDCAllowedDomains(r.PostForm.Get("oidc_allowed_domains"))
 		if err != nil {
 			page.Problems["oidc_allowed_domains"] = err.Error()

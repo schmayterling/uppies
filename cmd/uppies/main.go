@@ -44,13 +44,15 @@ func main() {
 		ClientSecret: os.Getenv("UPPIES_OIDC_CLIENT_SECRET"),
 		RedirectURL:  os.Getenv("UPPIES_OIDC_REDIRECT_URL"),
 	}
+	oidcAllowedDomains := os.Getenv("UPPIES_OIDC_ALLOWED_DOMAINS")
 	mailer, err := newMailer(*smtpAddr, *smtpFrom)
 	if err != nil {
 		log.Error("uppies cannot start", "error", err)
 		os.Exit(2)
 	}
 	dsn := os.Getenv("UPPIES_DATABASE_URL")
-	if err := run(*addr, store.Backend(*dbBackend), *dbPath, dsn, *heartbeatURL, *demoData, oidcConfig, mailer, log); err != nil {
+	if err := run(*addr, store.Backend(*dbBackend), *dbPath, dsn, *heartbeatURL, *demoData,
+		oidcConfig, oidcAllowedDomains, mailer, log); err != nil {
 		log.Error("uppies stopped", "error", err)
 		os.Exit(1)
 	}
@@ -79,7 +81,7 @@ func newMailer(addr, from string) (*alert.Mailer, error) {
 	}, nil
 }
 
-func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, demoData bool, oidcConfig identity.Config, mailer *alert.Mailer, log *slog.Logger) (err error) {
+func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, demoData bool, oidcConfig identity.Config, oidcAllowedDomains string, mailer *alert.Mailer, log *slog.Logger) (err error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -112,7 +114,9 @@ func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, d
 	}
 
 	checks := engine.New(st, log, mailer)
-	site, err := web.NewWithOptions(st, log, checks.Reload, mailer, web.Options{OIDC: oidcProvider})
+	site, err := web.NewWithOptions(st, log, checks.Reload, mailer, web.Options{
+		OIDC: oidcProvider, OIDCAllowedDomains: oidcAllowedDomains,
+	})
 	if err != nil {
 		return err
 	}

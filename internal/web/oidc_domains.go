@@ -97,6 +97,9 @@ func emailDomainAllowed(email string, verified bool, allowedDomains string) (boo
 }
 
 func (s *Server) oidcEmailAllowed(ctx context.Context, email string, verified bool) (bool, error) {
+	if s.oidcAllowedDomainsOverride != "" {
+		return emailDomainAllowed(email, verified, s.oidcAllowedDomainsOverride)
+	}
 	settings, err := s.store.Instance(ctx)
 	if err != nil {
 		return false, err

@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -40,19 +41,21 @@ type Server struct {
 	// monitorsChanged tells the check engine that monitors were added, edited or removed.
 	monitorsChanged func()
 	// mailer sends test emails. It is nil when no SMTP server is configured.
-	mailer        *alert.Mailer
-	pages         map[string]*template.Template
-	appCSS        []byte
-	loginAttempts *attemptLimiter
-	oidcStarts    *attemptLimiter
-	oidc          identity.Provider
-	now           func() time.Time
-	startedAt     time.Time
+	mailer                     *alert.Mailer
+	pages                      map[string]*template.Template
+	appCSS                     []byte
+	loginAttempts              *attemptLimiter
+	oidcStarts                 *attemptLimiter
+	oidc                       identity.Provider
+	oidcAllowedDomainsOverride string
+	now                        func() time.Time
+	startedAt                  time.Time
 }
 
 // Options contains optional web-server integrations.
 type Options struct {
-	OIDC identity.Provider
+	OIDC               identity.Provider
+	OIDCAllowedDomains string
 }
 
 // New builds the server. monitorsChanged is called after every monitor
@@ -63,17 +66,26 @@ func New(st *store.Store, log *slog.Logger, monitorsChanged func(), mailer *aler
 
 // NewWithOptions builds the server with optional integrations.
 func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), mailer *alert.Mailer, options Options) (*Server, error) {
+	allowedDomainsOverride := ""
+	if options.OIDCAllowedDomains != "" {
+		var err error
+		allowedDomainsOverride, err = normalizeOIDCAllowedDomains(options.OIDCAllowedDomains)
+		if err != nil {
+			return nil, fmt.Errorf("invalid OIDC allowed domains: %w", err)
+		}
+	}
 	s := &Server{
-		store:           st,
-		log:             log,
-		monitorsChanged: monitorsChanged,
-		mailer:          mailer,
-		oidc:            options.OIDC,
-		pages:           make(map[string]*template.Template),
-		loginAttempts:   newAttemptLimiter(maxLoginFailures),
-		oidcStarts:      newAttemptLimiter(maxOIDCStarts),
-		now:             time.Now,
-		startedAt:       time.Now(),
+		store:                      st,
+		log:                        log,
+		monitorsChanged:            monitorsChanged,
+		mailer:                     mailer,
+		oidc:                       options.OIDC,
+		oidcAllowedDomainsOverride: allowedDomainsOverride,
+		pages:                      make(map[string]*template.Template),
+		loginAttempts:              newAttemptLimiter(maxLoginFailures),
+		oidcStarts:                 newAttemptLimiter(maxOIDCStarts),
+		now:                        time.Now,
+		startedAt:                  time.Now(),
 	}
 	names := []string{
 		"index.html", "index_incidents_archive.html", "status.html", "error.html", "setup.html", "login.html", "dashboard.html",

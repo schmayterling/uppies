@@ -41,12 +41,16 @@ func newSite(t *testing.T) *site {
 }
 
 func newSiteWithOIDC(t *testing.T, oidc identity.Provider) *site {
+	return newSiteWithOptions(t, Options{OIDC: oidc})
+}
+
+func newSiteWithOptions(t *testing.T, options Options) *site {
 	t.Helper()
 	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "uppies.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := NewWithOptions(st, slog.New(slog.NewTextHandler(io.Discard, nil)), func() {}, nil, Options{OIDC: oidc})
+	srv, err := NewWithOptions(st, slog.New(slog.NewTextHandler(io.Discard, nil)), func() {}, nil, options)
 	if err != nil {
 		t.Fatal(err)
 	}

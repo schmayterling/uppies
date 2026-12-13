@@ -95,8 +95,9 @@ Important locations:
   separate from interactive login.
 - OIDC configuration is supplied with `UPPIES_OIDC_ISSUER`,
   `UPPIES_OIDC_CLIENT_ID`, `UPPIES_OIDC_CLIENT_SECRET`, and
-  `UPPIES_OIDC_REDIRECT_URL`. Discovery is lazy so an unavailable provider does
-  not prevent Uppies or local-password sign-in from starting.
+  `UPPIES_OIDC_REDIRECT_URL`. `UPPIES_OIDC_ALLOWED_DOMAINS` optionally overrides
+  the instance-stored domain list. Discovery is lazy so an unavailable provider
+  does not prevent Uppies or local-password sign-in from starting.
 - OIDC uses authorization code + PKCE, a random state cookie and one-time
   database transaction, nonce verification, TLS-only provider endpoints (HTTP
   loopback is allowed for development), a ten-second provider HTTP timeout, and

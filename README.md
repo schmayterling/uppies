@@ -35,6 +35,7 @@ UPPIES_OIDC_ISSUER=https://accounts.google.com
 UPPIES_OIDC_CLIENT_ID=...
 UPPIES_OIDC_CLIENT_SECRET=...
 UPPIES_OIDC_REDIRECT_URL=https://status.example.com/auth/oidc/callback
+UPPIES_OIDC_ALLOWED_DOMAINS=example.com,ops.example.net
 ```
 
 Register the exact redirect URL with the provider. The redirect URL must use
@@ -49,6 +50,11 @@ locally, open **Instance**, and enter one or more exact email domains under
 sign in; an empty list blocks OIDC access. Then open **Users** and link each
 identity. Uppies does not automatically create accounts. Every Uppies user
 currently has admin access, so provision users deliberately.
+
+`UPPIES_OIDC_ALLOWED_DOMAINS` can set the same comma-separated or newline-
+separated list through the environment. A non-empty environment value
+overrides the **Instance** setting; if it is unset or empty, the saved setting
+is used.
 
 [API reference](API.md) · [Roadmap](ROADMAP.md)
 

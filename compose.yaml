@@ -8,6 +8,7 @@ services:
       UPPIES_OIDC_CLIENT_ID: ${UPPIES_OIDC_CLIENT_ID:-}
       UPPIES_OIDC_CLIENT_SECRET: ${UPPIES_OIDC_CLIENT_SECRET:-}
       UPPIES_OIDC_REDIRECT_URL: ${UPPIES_OIDC_REDIRECT_URL:-}
+      UPPIES_OIDC_ALLOWED_DOMAINS: ${UPPIES_OIDC_ALLOWED_DOMAINS:-}
     depends_on:
       tursopg:
         condition: service_healthy
