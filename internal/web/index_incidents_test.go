@@ -67,7 +67,7 @@ func TestIndexIncidentHistoryShowsPublishedSummariesFromEveryPage(t *testing.T) 
 	check(st.SaveInstance(ctx, instance))
 
 	empty := get("/incidents", http.StatusOK)
-	checkHTML(empty, []string{"no published incidents to show.", "href=\"/status-pages\""}, []string{"older incidents"})
+	checkHTML(empty, []string{"no incidents to show.", "href=\"/status-pages\""}, []string{"older incidents"})
 
 	core, err := st.CreateProject(ctx, "core", "Core & Checkout", started)
 	check(err)
@@ -88,7 +88,27 @@ func TestIndexIncidentHistoryShowsPublishedSummariesFromEveryPage(t *testing.T) 
 		return id
 	}
 	create(edge, "Older ongoing incident", "investigating", started-time.Hour.Milliseconds(), true)
-	create(core, "Checkout <orders>", "resolved", started, true)
+	monitor := func(name string) int64 {
+		t.Helper()
+		id, err := st.CreateMonitor(ctx, store.Monitor{
+			Name: name, Kind: "http", Target: "https://example.test", IntervalS: 60, TimeoutMs: 5000,
+			Retries: 1, RetryIntervalS: 20, RecoveryChecks: 1,
+		}, started)
+		check(err)
+		check(st.PlaceMonitor(ctx, core, id))
+		return id
+	}
+	payments, ledger := monitor("Payments API"), monitor("Internal ledger")
+	checkout, err := st.CreateIncident(ctx, store.Incident{
+		ProjectID: core, Title: "Checkout <orders>", Impact: "major", Status: "resolved",
+		StartedAtMs: started, Published: true, MonitorIDs: []int64{payments, ledger},
+	}, store.IncidentUpdate{Body: "incident update body"}, started+2*time.Hour.Milliseconds())
+	check(err)
+	// The ledger leaves the page, so the homepage stops naming it, as the page does.
+	check(st.SetPlacements(ctx, core, []store.Placement{{MonitorID: payments, Display: "bars"}}))
+	check(st.AddIncidentUpdate(ctx, checkout, store.IncidentUpdate{
+		Status: "resolved", Title: "Payments are back", Body: "Every **order** went through.", AtMs: started + 3*time.Hour.Milliseconds(),
+	}))
 	archiveBoundary := create(core, "First tied incident", "resolved", started, true)
 	for i := range 18 {
 		create(core, fmt.Sprintf("Tied incident %02d", i), "resolved", started, true)
@@ -104,9 +124,11 @@ func TestIndexIncidentHistoryShowsPublishedSummariesFromEveryPage(t *testing.T) 
 		}
 		checkHTML(page, []string{
 			"href=\"/incidents\">full incident history", ">dec 31, 2025</h3>",
+			"1 of 2 status pages has a problem.", "incident</span>",
 			"href=\"/s/core/history?year=2026\"", "Core &amp; Checkout",
 			"href=\"/s/edge/history?year=2025\"", "Active network incident", "monitoring",
-		}, []string{"Unpublished incident", "incident update body", "Older ongoing incident"})
+			`<div class="update-body md"><p>incident update body</p>`,
+		}, []string{"Unpublished incident", "Older ongoing incident"})
 	}
 
 	olderURL := fmt.Sprintf("/incidents?before=%d.%d", started, archiveBoundary)
@@ -123,9 +145,16 @@ func TestIndexIncidentHistoryShowsPublishedSummariesFromEveryPage(t *testing.T) 
 		"rel=\"canonical\" href=\"" + origin + olderURL + "\"",
 		"href=\"/incidents\">newest incidents",
 		"Checkout &lt;orders&gt;", "Older ongoing incident", "Earlier year incident",
-		`<strong>started</strong> <time class="meta" datetime="2025-12-31T23:30:00Z"`,
-		`<strong>resolved</strong> <time class="meta" datetime="2026-01-01T01:30:00Z"`,
-	}, []string{"First tied incident", "older incidents", "incident update body"})
+		"<strong>Payments are back</strong>", `datetime="2026-01-01T02:30:00Z"`,
+		"<p>Every <strong>order</strong> went through.</p>", `datetime="2026-01-01T01:30:00Z"`,
+		`<span class="chip chip-plain">Payments API</span>`,
+	}, []string{"First tied incident", "older incidents", "Internal ledger"})
+	// The archive shows an incident's updates newest first, as a status page does.
+	_, checkoutArticle, _ := strings.Cut(older, "<h4>Checkout &lt;orders&gt;</h4>")
+	checkoutArticle, _, _ = strings.Cut(checkoutArticle, "</article>")
+	if strings.Index(checkoutArticle, "Payments are back") > strings.Index(checkoutArticle, "incident update body") {
+		t.Error("the archive must list an incident's updates newest first")
+	}
 
 	year := get("/incidents?year=2025", http.StatusOK)
 	checkHTML(year, []string{

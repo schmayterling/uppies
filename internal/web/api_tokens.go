@@ -59,7 +59,7 @@ var apiPermissions = []apiPermissionGroup{
 		{incidentsRead, "read"}, {incidentsCreate, "create"}, {incidentsUpdate, "update"},
 		{incidentsPublish, "publish"}, {incidentsDelete, "delete"},
 	}},
-	{"maintenance", []apiPermission{
+	{"maintenance windows", []apiPermission{
 		{maintenanceRead, "read"}, {maintenanceCreate, "create"}, {maintenanceUpdate, "update"}, {maintenanceDelete, "delete"},
 	}},
 	{"alert channels", []apiPermission{

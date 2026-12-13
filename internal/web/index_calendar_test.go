@@ -61,7 +61,7 @@ func TestLoadIndexCalendarCountsEveryPublishedIncident(t *testing.T) {
 			create(core, "critical", "resolved", jan1.AddDate(1, 0, 0), true)
 
 			s := &Server{store: st}
-			calendar, err := s.loadIndexCalendar(ctx, 2026, now)
+			calendar, err := s.loadIndexCalendar(ctx, 2026, now, time.UTC)
 			check(err)
 			if calendar.Total != 203 {
 				t.Errorf("total = %d, want 203 public incidents in 2026 UTC", calendar.Total)
@@ -84,7 +84,7 @@ func TestLoadIndexCalendarCountsEveryPublishedIncident(t *testing.T) {
 			for _, data := range []any{calendar, history} {
 				var html bytes.Buffer
 				check(grid.ExecuteTemplate(&html, "incident-calendar", data))
-				if !strings.Contains(html.String(), `role="img" aria-label="203 incidents in 2026. each square is a day."`) {
+				if !strings.Contains(html.String(), `role="img" aria-label="203 incidents in 2026. each square shows the highest incident impact for that day."`) {
 					t.Errorf("%T: calendar image has no accessible yearly total", data)
 				}
 			}

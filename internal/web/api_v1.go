@@ -186,6 +186,12 @@ func (s *Server) apiError(w http.ResponseWriter, r *http.Request, status int, co
 }
 
 func (s *Server) apiFailure(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, store.ErrInvalidGroupMember):
+		err = invalidAPIField("member_ids", "Use IDs of existing monitors that are not groups.")
+	case errors.Is(err, store.ErrNestedGroup):
+		err = invalidAPIField("kind", "This monitor is a member of a group, and a group cannot contain a group.")
+	}
 	if problem, ok := errors.AsType[*apiProblem](err); ok {
 		s.apiJSON(w, r, problem.status, apiErrorResponse{Error: *problem})
 		return

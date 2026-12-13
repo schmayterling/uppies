@@ -28,7 +28,8 @@ create table if not exists projects (
 	navbar_brand text not null default 'icon-name' check (navbar_brand in ('icon', 'icon-name', 'name')),
 	navbar_link text not null default 'status' check (navbar_link in ('status', 'list', 'homepage')),
 	announcement text not null default '' check (length(announcement) <= 1000),
-	announcement_color text not null default '' check (announcement_color in ('', 'blue', 'green', 'amber', 'red', 'neutral', 'accent'))
+	announcement_color text not null default '' check (announcement_color in ('', 'blue', 'green', 'amber', 'red', 'neutral', 'accent')),
+	description text not null default '' check (length(description) <= 2000)
 ) strict;
 
 create unique index if not exists projects_domain on projects(domain) where domain <> '';
@@ -36,7 +37,7 @@ create unique index if not exists projects_domain on projects(domain) where doma
 create table if not exists monitors (
 	id integer primary key,
 	name text not null check (length(name) between 1 and 120),
-	kind text not null check (kind in ('http', 'tcp', 'dns', 'ping', 'push')),
+	kind text not null check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic', 'smtp', 'postgres', 'group')),
 	target text not null check (length(target) between 1 and 2048),
 	keyword text not null default '',
 	interval_s integer not null check (interval_s between 20 and 86400),
@@ -61,7 +62,14 @@ create table if not exists monitors (
 	position integer not null default 0,
 	tags text not null default '' check (length(tags) <= 1000),
 	auto_create_incident text not null default 'draft' check (auto_create_incident in ('off', 'draft', 'publish')),
-	auto_resolve_incident text not null default 'drafts' check (auto_resolve_incident in ('off', 'drafts', 'all'))
+	auto_resolve_incident text not null default 'drafts' check (auto_resolve_incident in ('off', 'drafts', 'all')),
+	ignore_tls_errors integer not null default 0 check (ignore_tls_errors in (0, 1)),
+	http_method text not null default 'GET' check (http_method in ('GET', 'HEAD')),
+	accepted_status_codes text not null default '',
+	http_headers text not null default '',
+	socks_proxy text not null default '',
+	dane integer not null default 0 check (dane in (0, 1)),
+	group_rule text not null default 'any' check (group_rule in ('any', 'all'))
 ) strict;
 
 create unique index if not exists monitors_push_token on monitors(push_token) where push_token <> '';
@@ -238,7 +246,7 @@ create table if not exists instance_settings (
 ) strict;
 
 create table if not exists instance_images (
-	kind text primary key check (kind in ('login_background', 'favicon')),
+	kind text primary key check (kind in ('login_background', 'favicon', 'logo')),
 	content_type text not null,
 	data blob not null check (length(data) between 1 and 2097152),
 	updated_at_ms integer not null
@@ -261,8 +269,17 @@ create table if not exists alert_channels (
 	id integer primary key,
 	kind text not null check (kind in ('webhook', 'discord', 'slack', 'email')),
 	url text not null check (length(url) between 1 and 2048),
-	created_at_ms integer not null
+	created_at_ms integer not null,
+	webhook_body text not null default ''
 ) strict;
+
+create table if not exists monitor_group_members (
+	group_id integer not null references monitors(id) on delete cascade,
+	member_id integer not null references monitors(id) on delete cascade,
+	primary key (group_id, member_id)
+) strict;
+
+create index if not exists monitor_group_members_member on monitor_group_members(member_id);
 
 create table if not exists monitor_channels (
 	monitor_id integer not null references monitors(id) on delete cascade,

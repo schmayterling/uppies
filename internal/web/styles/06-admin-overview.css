@@ -51,7 +51,7 @@ table.dense tbody th a, .quiet-link { display: inline-block; min-block-size: var
 @media (hover: hover) { table.dense tbody th a:hover { text-decoration: underline; } }
 .quiet-link { min-inline-size: var(--target-min); color: var(--muted); }
 @media (hover: hover) { .quiet-link:hover { text-decoration: underline; } }
-.strip.mini { inline-size: calc(var(--space-8) * 2 + var(--space-5)); block-size: var(--space-4); }
+.strip.mini { inline-size: calc(var(--space-8) * 2 + var(--space-4)); block-size: var(--space-4); }
 
 @media (max-width: 860px) {
   .sidebar-head .icon-button { display: none; }

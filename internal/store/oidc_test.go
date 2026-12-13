@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -173,7 +174,7 @@ func TestOIDCMigrationKeepsExistingUsersAndSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := old.ExecContext(ctx, strings.Join(migrations[:len(migrations)-2], "\n")+
+	if _, err := old.ExecContext(ctx, strings.Join(migrations[:26], "\n")+
 		"\npragma user_version = 26;\n"+
 		"insert into users (id, username, password_hash, created_at_ms) values (7, 'existing', 'hash', 1);\n"+
 		"insert into sessions (token_hash, user_id, expires_at_ms) values ('old-session', 7, 5000);"); err != nil {
@@ -202,5 +203,78 @@ func TestOIDCMigrationKeepsExistingUsersAndSessions(t *testing.T) {
 	}
 	if userID, err := s.SessionUser(ctx, "old-session", 4_999); err != nil || userID != 7 {
 		t.Fatalf("existing session after OIDC migration: id=%d err=%v", userID, err)
+	}
+}
+
+func TestLegacyAuthSchemaRebasesOverUpstreamMigrations(t *testing.T) {
+	ctx := context.Background()
+	for _, legacyVersion := range []int{27, 28} {
+		t.Run(strconv.Itoa(legacyVersion), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "uppies.db")
+			old, err := sql.Open("sqlite", "file:"+path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := old.ExecContext(ctx, strings.Join(migrations[:26], "\n")+"\npragma user_version = 26;"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := old.ExecContext(ctx,
+				"insert into users (id, username, password_hash, created_at_ms) values (7, 'existing', 'hash', 1)"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := old.ExecContext(ctx,
+				"insert into sessions (token_hash, user_id, expires_at_ms) values ('old-session', 7, 5000)"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := old.ExecContext(ctx, migrations[38]); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := old.ExecContext(ctx, `
+				insert into oidc_identities (identity_hash, issuer_hash, issuer, subject, user_id, email, linked_at_ms)
+				values (?, ?, ?, ?, ?, ?, ?)`,
+				oidcIdentityHash("https://issuer.example.test", "subject"),
+				oidcIssuerHash("https://issuer.example.test"), "https://issuer.example.test",
+				"subject", 7, "existing@example.test", 1); err != nil {
+				t.Fatal(err)
+			}
+			if legacyVersion == 28 {
+				if _, err := old.ExecContext(ctx, migrations[39]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			versionSQL := "pragma user_version = 27"
+			if legacyVersion == 28 {
+				versionSQL = "pragma user_version = 28"
+			}
+			if _, err := old.ExecContext(ctx, versionSQL); err != nil {
+				t.Fatal(err)
+			}
+			if err := old.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			s, err := Open(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := s.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			if userID, err := s.OIDCUser(ctx, "https://issuer.example.test", "subject"); err != nil || userID != 7 {
+				t.Fatalf("legacy linked identity: user=%d err=%v", userID, err)
+			}
+			if userID, err := s.SessionUser(ctx, "old-session", 4_999); err != nil || userID != 7 {
+				t.Fatalf("legacy session: user=%d err=%v", userID, err)
+			}
+			user, err := s.UserByID(ctx, 7)
+			if err != nil || user.Role != RoleAdmin || user.Email != "" {
+				t.Fatalf("legacy user: %+v err=%v; want admin role", user, err)
+			}
+			if s.schema != len(migrations) {
+				t.Fatalf("legacy schema version = %d, want %d", s.schema, len(migrations))
+			}
+		})
 	}
 }

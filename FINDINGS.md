@@ -50,16 +50,16 @@ Important locations:
 | Area | Files | Current responsibility |
 | --- | --- | --- |
 | Startup/composition | `cmd/uppies/main.go` | Flags/environment, store, engine, web server, lifecycle |
-| Web routing/middleware | `internal/web/server.go` | Route registration, admin route wrapper, templates, common security middleware |
-| Browser auth/session | `internal/web/auth.go` | Setup, password login, logout, session cookie, `requireAdmin` |
+| Web routing/middleware | `internal/web/server.go` | Route registration, role-aware route wrappers, templates, common security middleware |
+| Browser auth/session | `internal/web/auth.go` | Setup, password login, logout, session cookie, role authorization |
 | OIDC protocol client | `internal/identity/oidc.go` | Issuer discovery, PKCE authorization URL, token exchange and ID-token validation |
 | OIDC web flow | `internal/web/oidc.go` | Start/callback handlers, state cookie, account linking, session handoff |
-| User administration | `internal/web/instance.go` | List/create/delete users and change passwords |
-| User/session/identity persistence | `internal/store/users.go`, `internal/store/instance.go`, `internal/store/oidc.go` | Local accounts, sessions, OIDC identities, one-time transactions |
-| SQLite migrations | `internal/store/store.go` | Ordered embedded migrations; OIDC tables are schema step 27 |
-| Other database schemas | `internal/store/backend_schema.go`, `internal/store/schema/` | PostgreSQL, MariaDB, Turso, and TursoPG schema version 27 |
+| User administration | `internal/web/users_acl.go`, `internal/web/password_reset.go` | Role management, profiles, account deletion, and password recovery |
+| User/session/identity persistence | `internal/store/users.go`, `internal/store/instance.go`, `internal/store/oidc.go`, `internal/store/password_resets.go` | Local accounts, sessions, roles, OIDC identities, and reset tokens |
+| SQLite migrations | `internal/store/store.go` | Ordered embedded migrations; OIDC is step 39, roles and reset tokens step 40 |
+| Other database schemas | `internal/store/backend_schema.go`, `internal/store/schema/` | PostgreSQL, MariaDB, Turso, and TursoPG schema version 40 |
 | Login UI | `internal/web/templates/login.html`, `setup.html`, `layouts/auth.html` | Password sign-in and first-account setup |
-| User UI | `internal/web/templates/users.html` | User list, local-password administration, OIDC identity linking |
+| User UI | `internal/web/templates/users.html`, `profile.html`, `reset_password.html` | Admin user/role list, personal profile, and reset-password flow |
 | API auth | `internal/web/api_v1.go`, `api_tokens.go` | Separate bearer-token auth/permissions for API requests |
 | Web tests | `internal/web/server_test.go`, `api_v1_test.go` | HTTP integration tests for sessions, admin protection, CSRF/cross-origin, API |
 | Store tests | `internal/store/*_test.go` | User/session behavior, migrations, and backend compatibility |
@@ -197,11 +197,12 @@ the verified email; there is no account merge or automatic linking by email.
 Existing local accounts link from **Profile** after confirming their current
 password and freshly authenticating at the provider.
 
-OIDC persistence is schema step 27 for SQLite and backend schema version 27 for
-PostgreSQL, MariaDB, Turso SQLite, and TursoPG. Existing user and session rows
-are preserved. Fresh server-backend schemas include the new OIDC tables too.
-Schema step/backend version 28 adds roles, administrator-managed contact email,
-and password-reset tokens.
+OIDC persistence is schema step 39 for SQLite and backend schema version 39 for
+PostgreSQL, MariaDB, Turso SQLite, and TursoPG. Steps/versions 27–38 are kept
+for upstream monitor, status-page, and maintenance changes. Existing auth-branch
+databases at the former versions 27–28 are detected and advanced through those
+upstream migrations before reaching the new OIDC migration. Step/version 40
+adds roles, administrator-managed contact email, and password-reset tokens.
 
 ## Validation and open questions
 

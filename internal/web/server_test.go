@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -191,6 +192,32 @@ func TestSignInRejectsAWrongPasswordAndThenLocksOut(t *testing.T) {
 	}
 }
 
+func TestResetPasswordGivesANewPasswordAndSignsOut(t *testing.T) {
+	ctx := context.Background()
+	s := newSite(t)
+	if _, err := ResetPassword(ctx, s.store, "nobody"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("an unknown account: got err=%v, want ErrNotFound", err)
+	}
+	password, err := ResetPassword(ctx, s.store, "may")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(password) < minPasswordLen {
+		t.Fatalf("new password %q is shorter than %d characters", password, minPasswordLen)
+	}
+	if status, _ := s.get(t, s.admin, "/admin"); status != http.StatusSeeOther {
+		t.Errorf("the old session: got %d, want a redirect to sign in", status)
+	}
+	old := url.Values{"username": {"may"}, "password": {"correct-horse-battery"}}
+	if resp := s.post(t, s.anonymous, "/admin/login", old, nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("the old password: got %d, want 401", resp.StatusCode)
+	}
+	fresh := url.Values{"username": {"may"}, "password": {password}}
+	if resp := s.post(t, s.anonymous, "/admin/login", fresh, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("the new password: got %d, want 303", resp.StatusCode)
+	}
+}
+
 func TestStatusPageShowsOnlyWhatIsPublic(t *testing.T) {
 	ctx := context.Background()
 	s := newSite(t)
@@ -366,7 +393,7 @@ func TestStatusPageFollowsTheProjectSettings(t *testing.T) {
 	valid := url.Values{
 		"name": {"Acme Cloud"}, "tagline": {"how our services are doing"}, "homepage_url": {"https://acme.example"},
 		"theme": {"dark"}, "accent_hue": {"320"}, "history_days": {"30"}, "custom_css": {".banner { border-width: 3px; }"},
-		"timezone": {"UTC"},
+		"timezone": {"UTC"}, "description": {"We run **checkout** for Acme."},
 	}
 	invalid := url.Values{
 		"name": {"Acme Cloud"}, "homepage_url": {"javascript:alert(1)"},
@@ -398,6 +425,27 @@ func TestStatusPageFollowsTheProjectSettings(t *testing.T) {
 	}
 	if got := strings.Count(page, `class="day day-`); got != 30 {
 		t.Errorf("got %d day cells, want 30", got)
+	}
+	// The description is Markdown above the status. The tagline is not repeated on the page.
+	description := `<div class="page-description md"><p>We run <strong>checkout</strong> for Acme.</p>`
+	if at, banner := strings.Index(page, description), strings.Index(page, `class="banner `); at < 0 || at > banner {
+		t.Errorf("the description must come before the status, found at %d with the status at %d", at, banner)
+	}
+	if strings.Contains(page, `<p class="muted">how our services are doing</p>`) {
+		t.Error("the tagline must not show under the status any more")
+	}
+	older := maps.Clone(valid)
+	delete(older, "description")
+	if resp := s.post(t, s.admin, settings, older, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("a form without the description: got %d, want 303", resp.StatusCode)
+	}
+	if p, err := s.store.ProjectByID(ctx, projectID); err != nil || p.Description != "We run **checkout** for Acme." {
+		t.Errorf("a form without the description must keep it, got %q err=%v", p.Description, err)
+	}
+	tooLong := maps.Clone(valid)
+	tooLong.Set("description", strings.Repeat("é", 2001))
+	if resp := s.post(t, s.admin, settings, tooLong, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("a description over 2000 characters: got %d, want 422", resp.StatusCode)
 	}
 
 	status, theme := s.get(t, s.anonymous, "/s/acme/theme.css")
@@ -533,7 +581,7 @@ func TestStatusPageFooterTimezoneDomainAndBadge(t *testing.T) {
 	}
 	// 2026-11-23 04:05 UTC is 12:05 in Manila, which is eight hours ahead.
 	startedAtMs := time.Date(2026, 11, 23, 4, 5, 0, 0, time.UTC).UnixMilli()
-	_, err = s.store.CreateIncident(ctx, store.Incident{
+	incidentID, err := s.store.CreateIncident(ctx, store.Incident{
 		ProjectID: projectID, Title: "slow search", Impact: "minor", Status: "investigating",
 		Published: true, StartedAtMs: startedAtMs,
 	}, store.IncidentUpdate{Body: "search is slow."}, startedAtMs)
@@ -550,21 +598,34 @@ func TestStatusPageFooterTimezoneDomainAndBadge(t *testing.T) {
 	if resp := s.post(t, s.admin, settings, form, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("save: got %d, want 303", resp.StatusCode)
 	}
-	_, settingsHTML := s.get(t, s.admin, settings)
+	// The default timezone is the install's. It moved from each page's settings to the instance settings.
+	instance := url.Values{"name": {"uppies"}, "public_list": {"on"}, "timezone": {"Asia/Manila"}}
+	if resp := s.post(t, s.admin, "/admin/instance", instance, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("save the instance timezone: got %d, want 303", resp.StatusCode)
+	}
+	instance.Set("timezone", "Mars/Olympus")
+	if resp := s.post(t, s.admin, "/admin/instance", instance, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("an unknown instance timezone: got %d, want 422", resp.StatusCode)
+	}
+	_, instanceHTML := s.get(t, s.admin, "/admin/instance")
 	for _, want := range []string{
 		`<select id="timezone" name="timezone"`, `<option value="Asia/Manila" selected>Asia/Manila</option>`,
 		`<option value="America/New_York">America/New_York</option>`, `<option value="Pacific/Auckland">Pacific/Auckland</option>`,
 		`<option value="Etc/GMT&#43;5">Etc/GMT&#43;5</option>`, `<option value="US/Eastern">US/Eastern</option>`,
 	} {
-		if !strings.Contains(settingsHTML, want) {
+		if !strings.Contains(instanceHTML, want) {
 			t.Errorf("timezone dropdown is missing %q", want)
 		}
 	}
+	if _, settingsHTML := s.get(t, s.admin, settings); strings.Contains(settingsHTML, `name="timezone"`) {
+		t.Error("a status page's settings must not offer a timezone any more")
+	}
+	if _, admin := s.get(t, s.admin, fmt.Sprintf("/admin/incidents/%d", incidentID)); !strings.Contains(html.UnescapeString(admin), "2026-11-23 12:05 +08:00") {
+		t.Error("the admin pages must show times in the instance timezone")
+	}
 	for field, bad := range map[string]string{"timezone": "Mars/Olympus", "domain": "https://status.acme.example/x"} {
 		invalid := url.Values{}
-		for key, values := range form {
-			invalid[key] = values
-		}
+		maps.Copy(invalid, form)
 		invalid.Set(field, bad)
 		if resp := s.post(t, s.admin, settings, invalid, nil); resp.StatusCode != http.StatusUnprocessableEntity {
 			t.Errorf("%s %q: got %d, want 422", field, bad, resp.StatusCode)
@@ -573,7 +634,8 @@ func TestStatusPageFooterTimezoneDomainAndBadge(t *testing.T) {
 
 	_, page := s.get(t, s.anonymous, "/s/acme")
 	page = html.UnescapeString(page) // the template writes "+" as an entity
-	for _, want := range []string{"2026-11-23 12:05 +08:00", "write to help@acme.example", `<meta name="robots" content="noindex">`} {
+	// The footer is Markdown, so the address becomes a mail link.
+	for _, want := range []string{"2026-11-23 12:05 +08:00", `write to <a href="mailto:help@acme.example">help@acme.example</a>`, `<meta name="robots" content="noindex">`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("status page is missing %q", want)
 		}
@@ -770,6 +832,78 @@ func TestTheInstallHasAFaviconOfItsOwn(t *testing.T) {
 	}
 }
 
+func TestTheInstallLogoTakesTheStatusIconsPlaceOnThePublicList(t *testing.T) {
+	s := newSite(t)
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	brand := func(path string) string {
+		t.Helper()
+		_, page := s.get(t, s.anonymous, path)
+		_, link, found := strings.Cut(page, `<a class="site-brand" href="/status-pages">`)
+		if !found {
+			t.Fatalf("%s has no site name link", path)
+		}
+		link, _, _ = strings.Cut(link, "</a>")
+		return link
+	}
+	const save = "/admin/appearance/logo"
+	if b := brand("/"); !strings.Contains(b, "status-icon") || strings.Contains(b, "<img") {
+		t.Errorf("before an upload the site name shows the status icon, got %q", b)
+	}
+	if status, _ := s.get(t, s.anonymous, "/logo"); status != http.StatusNotFound {
+		t.Fatalf("logo before an upload: got %d, want 404", status)
+	}
+	if resp := s.upload(t, s.anonymous, save, map[string][]byte{"logo": png}, nil); resp.Header.Get("Location") != "/admin/login" {
+		t.Fatalf("anonymous upload: got %d to %q, want a redirect to /admin/login", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if resp := s.upload(t, s.admin, save, map[string][]byte{"logo": []byte("<html></html>")}, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("a web page as the logo: got %d, want 422", resp.StatusCode)
+	}
+	if resp := s.upload(t, s.admin, save, map[string][]byte{"logo": png}, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("upload: got %d, want 303", resp.StatusCode)
+	}
+	for _, path := range []string{"/", "/incidents"} {
+		if b := brand(path); !strings.Contains(b, `<img class="logo" src="/logo?v=`) || strings.Contains(b, "status-icon") {
+			t.Errorf("%s: the logo must replace the status icon, got %q", path, b)
+		}
+	}
+	signInBrand := func() string {
+		t.Helper()
+		_, page := s.get(t, s.anonymous, "/admin/login")
+		_, card, _ := strings.Cut(page, `<p class="auth-brand">`)
+		card, _, _ = strings.Cut(card, "</p>")
+		return card
+	}
+	if b := signInBrand(); !strings.Contains(b, `<img class="logo" src="/logo?v=`) || strings.Contains(b, "status-icon") {
+		t.Errorf("the sign-in page must show the logo in place of the check, got %q", b)
+	}
+	resp, err := s.anonymous.Get(s.server.URL + "/logo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	served, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(served, png) || !strings.Contains(resp.Header.Get("Content-Security-Policy"), "sandbox") {
+		t.Errorf("the logo must be served as uploaded and sandboxed, got %d bytes and policy %q", len(served), resp.Header.Get("Content-Security-Policy"))
+	}
+	if resp := s.upload(t, s.admin, save, nil, map[string]string{"remove_logo": "on"}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("remove: got %d, want 303", resp.StatusCode)
+	}
+	if b := brand("/"); !strings.Contains(b, "status-icon") {
+		t.Errorf("after removal the site name shows the status icon again, got %q", b)
+	}
+	if b := signInBrand(); !strings.Contains(b, "status-icon-check") {
+		t.Errorf("after removal the sign-in page shows the check again, got %q", b)
+	}
+}
+
 func TestSignInPageLayoutAndBackgroundAreChosenInAppearance(t *testing.T) {
 	s := newSite(t)
 	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
@@ -876,7 +1010,7 @@ func TestMonitorsBelongToTheInstallAndKeepTheirOrder(t *testing.T) {
 		}
 	}
 	_, page := s.get(t, s.admin, "/admin/monitors")
-	inOrder(page, []string{"database", "on none", "website", "Acme"})
+	inOrder(page, []string{"database", ">none</span>", "website", "Acme"})
 	// The list is arranged by sending its items in the new order.
 	monitors, err := s.store.Monitors(ctx)
 	if err != nil || len(monitors) != 2 {
@@ -906,7 +1040,7 @@ func TestMonitorsBelongToTheInstallAndKeepTheirOrder(t *testing.T) {
 		t.Fatalf("arrange: got %d, want 303", resp.StatusCode)
 	}
 	_, page = s.get(t, s.admin, "/admin/monitors")
-	inOrder(page, []string{"website", "Acme", "database", "on none"})
+	inOrder(page, []string{"website", "Acme", "database", ">none</span>"})
 	// Only the monitor that was put on the page is public there.
 	if _, status := s.get(t, s.anonymous, "/s/acme"); !strings.Contains(status, "website") || strings.Contains(status, "database") || strings.Contains(status, "private check") {
 		t.Error("the status page must show the placed monitor without its private tags")
@@ -1009,6 +1143,158 @@ func TestPlannedMaintenanceIsAnnouncedAndShownWhileRunning(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("status page during maintenance is missing %q", want)
 		}
+	}
+}
+
+func TestUpdatesShowMarkdownAndLongOnesCollapse(t *testing.T) {
+	ctx := context.Background()
+	s := newSite(t)
+	projectID, err := s.store.CreateProject(ctx, "acme", "Acme", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nowMs := time.Now().UnixMilli()
+	incidentID, err := s.store.CreateIncident(ctx, store.Incident{
+		ProjectID: projectID, Title: "checkout errors", Impact: "major", Status: "investigating",
+		Published: true, StartedAtMs: nowMs - 60_000,
+	}, store.IncidentUpdate{Body: "**payments** fail. __do not retry__.\n-# times are in utc"}, nowMs-60_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("the fix is rolling out region by region.\n", 12)
+	if err := s.store.AddIncidentUpdate(ctx, incidentID, store.IncidentUpdate{Status: "identified", Body: long, AtMs: nowMs}); err != nil {
+		t.Fatal(err)
+	}
+	windowID, err := s.store.CreateMaintenanceWindow(ctx, store.MaintenanceWindow{
+		ProjectID: projectID, Title: "database upgrade", StartsAtMs: nowMs - 60_000, EndsAtMs: nowMs + 3_600_000,
+	}, nowMs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.AddMaintenanceUpdate(ctx, projectID, windowID, "writes are *paused*", nowMs); err != nil {
+		t.Fatal(err)
+	}
+
+	_, page := s.get(t, s.anonymous, "/s/acme")
+	for _, want := range []string{
+		"<strong>payments</strong>", "<u>do not retry</u>", `<p class="md-subtext">times are in utc</p>`, "<em>paused</em>",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("status page is missing %q", want)
+		}
+	}
+	// The active incident and the seven-day history both show the long update.
+	if got := strings.Count(page, `<details class="update-more">`); got != 2 {
+		t.Errorf("got %d read more toggles, want one per copy of the long update", got)
+	}
+	_, admin := s.get(t, s.admin, fmt.Sprintf("/admin/incidents/%d", incidentID))
+	if !strings.Contains(admin, "<u>do not retry</u>") {
+		t.Error("the admin incident page must show updates as they will look in public")
+	}
+}
+
+func TestEarlierUpdatesCanBeEdited(t *testing.T) {
+	ctx := context.Background()
+	s := newSite(t)
+	projectID, err := s.store.CreateProject(ctx, "acme", "Acme", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nowMs := time.Now().UnixMilli()
+	incidentID, err := s.store.CreateIncident(ctx, store.Incident{
+		ProjectID: projectID, Title: "checkout errors", Impact: "major", Status: "investigating",
+		Published: true, StartedAtMs: nowMs - 60_000,
+	}, store.IncidentUpdate{Body: "paymnets fail."}, nowMs-60_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.store.CreateIncident(ctx, store.Incident{
+		ProjectID: projectID, Title: "other", Impact: "minor", Status: "investigating", Published: true, StartedAtMs: nowMs,
+	}, store.IncidentUpdate{Body: "another incident."}, nowMs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.AddIncidentUpdate(ctx, incidentID, store.IncidentUpdate{Status: "identified", Body: "found it.", AtMs: nowMs}); err != nil {
+		t.Fatal(err)
+	}
+	incident, err := s.store.Incident(ctx, incidentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := incident.Updates[len(incident.Updates)-1] // updates are newest first
+	otherIncident, err := s.store.Incident(ctx, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminPage := fmt.Sprintf("/admin/incidents/%d", incidentID)
+	// The page streams, so a template that fails halfway still answers 200. Check that its end arrived.
+	status, page := s.get(t, s.admin, adminPage)
+	if status != http.StatusOK || !strings.Contains(page, fmt.Sprintf(`<dialog id="edit-update-%d"`, first.ID)) || !strings.Contains(page, `<dialog id="delete-incident"`) {
+		t.Fatalf("the incident page must render an edit dialog for each update and the rest of the page, got %d", status)
+	}
+	edit := fmt.Sprintf("/admin/incidents/%d/updates/%d/edit", incidentID, first.ID)
+	fixed := url.Values{"update_title": {"First look"}, "message": {"**payments** fail."}}
+	if resp := s.post(t, s.anonymous, edit, fixed, nil); resp.Header.Get("Location") != "/admin/login" {
+		t.Fatalf("anonymous edit: got %d, want a redirect to sign in", resp.StatusCode)
+	}
+	invalid := url.Values{"message": {""}}
+	resp, err := s.admin.PostForm(s.server.URL+edit, invalid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused, err := io.ReadAll(resp.Body)
+	if err := errors.Join(err, resp.Body.Close()); err != nil {
+		t.Fatal(err)
+	}
+	reopened := fmt.Sprintf(`<dialog id="edit-update-%d" aria-labelledby="edit-update-%d-heading" data-open-on-load>`, first.ID, first.ID)
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(refused), reopened) || !strings.Contains(string(refused), "write an update of up to 5,000 bytes.") {
+		t.Errorf("an empty edit: got %d, want 422 with that update's form open and its problem", resp.StatusCode)
+	}
+	notTheirs := fmt.Sprintf("/admin/incidents/%d/updates/%d/edit", incidentID, otherIncident.Updates[0].ID)
+	if resp := s.post(t, s.admin, notTheirs, fixed, nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("editing another incident's update: got %d, want 404", resp.StatusCode)
+	}
+	if resp := s.post(t, s.admin, edit, fixed, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("edit: got %d, want 303", resp.StatusCode)
+	}
+	_, page = s.get(t, s.anonymous, "/s/acme")
+	if !strings.Contains(page, "<strong>First look</strong>") || !strings.Contains(page, "<strong>payments</strong> fail.") || strings.Contains(page, "paymnets") {
+		t.Error("the status page must show the edited title and text")
+	}
+	if after, err := s.store.Incident(ctx, incidentID); err != nil || after.Status != "identified" || after.Updates[len(after.Updates)-1].Status != "investigating" {
+		t.Errorf("an edit must keep the statuses: incident %q, update %+v, err=%v", after.Status, after.Updates, err)
+	}
+
+	windowID, err := s.store.CreateMaintenanceWindow(ctx, store.MaintenanceWindow{
+		ProjectID: projectID, Title: "database upgrade", StartsAtMs: nowMs - 60_000, EndsAtMs: nowMs + 3_600_000,
+	}, nowMs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.AddMaintenanceUpdate(ctx, projectID, windowID, "writes are pasued", nowMs); err != nil {
+		t.Fatal(err)
+	}
+	updates, err := s.store.MaintenanceUpdatesBefore(ctx, windowID, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maintenance := fmt.Sprintf("/admin/projects/%d/maintenance/%d", projectID, windowID)
+	editMaintenance := fmt.Sprintf("%s/updates/%d/edit", maintenance, updates[0].ID)
+	if resp := s.post(t, s.admin, editMaintenance, url.Values{"body": {""}}, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("an empty maintenance edit: got %d, want 422", resp.StatusCode)
+	}
+	if _, page := s.get(t, s.admin, maintenance); !strings.Contains(page, fmt.Sprintf(`<dialog id="edit-maintenance-update-%d"`, updates[0].ID)) || !strings.Contains(page, `<dialog id="delete-maintenance"`) {
+		t.Error("the maintenance page must render an edit dialog for each update and the rest of the page")
+	}
+	wrongWindow := fmt.Sprintf("/admin/projects/%d/maintenance/%d/updates/%d/edit", projectID, windowID+1, updates[0].ID)
+	if resp := s.post(t, s.admin, wrongWindow, url.Values{"body": {"x"}}, nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("editing through another window: got %d, want 404", resp.StatusCode)
+	}
+	if resp := s.post(t, s.admin, editMaintenance, url.Values{"body": {"writes are *paused*"}}, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("maintenance edit: got %d, want 303", resp.StatusCode)
+	}
+	if _, page := s.get(t, s.anonymous, "/s/acme"); !strings.Contains(page, "writes are <em>paused</em>") || strings.Contains(page, "pasued") {
+		t.Error("the status page must show the edited maintenance update")
 	}
 }
 
@@ -1152,7 +1438,7 @@ func TestOverviewSumsUpEveryProject(t *testing.T) {
 		`<span class="stat-value">1</span> <span class="meta">of 2</span>`, // one of two monitors is up
 		`<span class="stat-value state-down">1</span>`,                     // one is down
 		"beta api is down",
-		"a draft incident is ready to publish",
+		"unpublished incident draft",
 		"alpha project", "beta project", "1 down", // the sidebar lists both projects and flags the one with an outage
 	} {
 		if !strings.Contains(page, want) {
@@ -1197,6 +1483,32 @@ func TestEasyLookSettingsReachTheThemeStylesheet(t *testing.T) {
 	}
 	if p, err := s.store.ProjectByID(ctx, projectID); err != nil || p.Corners != "round" {
 		t.Fatalf("after the refused save: corners %q err=%v, want round kept", p.Corners, err)
+	}
+}
+
+func TestHistoryIncludesIncidentsBeyondTheFirstTwoHundred(t *testing.T) {
+	s := newSite(t)
+	ctx := t.Context()
+	projectID, err := s.store.CreateProject(ctx, "busy", "Busy", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2024, time.January, 1, 12, 0, 0, 0, time.UTC)
+	for i := range 201 {
+		at := start.AddDate(0, 0, i).UnixMilli()
+		_, err := s.store.CreateIncident(ctx, store.Incident{
+			ProjectID: projectID, Title: fmt.Sprintf("outage #%d", i), Impact: "major",
+			Status: "resolved", Published: true, StartedAtMs: at,
+		}, store.IncidentUpdate{Body: fmt.Sprintf("update #%d", i)}, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, page := s.get(t, s.anonymous, "/s/busy/history?year=2024&page=11")
+	for _, want := range []string{"201 incidents in 2024", "jan 1, 2024: 1 incident", "outage #0", "update #0"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("missing %q on the oldest page", want)
+		}
 	}
 }
 
@@ -1395,13 +1707,13 @@ func TestInstancePagesAndUsers(t *testing.T) {
 		if strings.Contains(page, "<h1>status pages</h1>") {
 			t.Errorf("front page in the %s layout has a visible duplicate heading", layout)
 		}
-		notice := strings.Index(page, `class="page-announcement announcement-amber"`)
-		if notice < 0 || notice >= strings.Index(page, marker) || !strings.Contains(page, "Planned work &lt;today&gt;.\nAn update will follow.") {
+		notice := strings.Index(page, `class="page-announcement md announcement-amber"`)
+		if notice < 0 || notice >= strings.Index(page, marker) || !strings.Contains(page, "Planned work &lt;today&gt;.<br>\nAn update will follow.") {
 			t.Errorf("the %s layout must show the escaped pinned announcement above the list", layout)
 		}
 		for _, want := range []string{
 			marker, "Acme", `href="/s/acme"`, "<title>acme ops status</title>", `href="https://docs.example.com/"`,
-			`<h1 class="visually-hidden">status pages</h1>`, "Reach the &lt;ops&gt; team", "powered by uppies.",
+			`<h1 class="visually-hidden">status pages</h1>`, "Reach the &lt;ops&gt; team", `powered by <a href="https://github.com/schmayterling/uppies">uppies</a>.`,
 			`href="/status-pages" aria-current="page">status</a>`, `href="/incidents">incidents</a>`,
 		} {
 			if !strings.Contains(page, want) {
@@ -1415,8 +1727,8 @@ func TestInstancePagesAndUsers(t *testing.T) {
 		for _, want := range []string{
 			`class="site-bar"`, `class="site-brand" href="/status-pages"`, `>acme ops</a>`,
 			`href="/status-pages">status</a>`, `href="/incidents" aria-current="page">incidents</a>`,
-			`href="https://docs.example.com/"`, "Planned work &lt;today&gt;.\nAn update will follow.",
-			`class="page-foot meta index-footer"`, "Reach the &lt;ops&gt; team", "powered by uppies.",
+			`href="https://docs.example.com/"`, "Planned work &lt;today&gt;.<br>\nAn update will follow.",
+			`class="page-foot meta index-footer"`, "Reach the &lt;ops&gt; team", `powered by <a href="https://github.com/schmayterling/uppies">uppies</a>.`,
 		} {
 			if !strings.Contains(archive, want) {
 				t.Errorf("incident archive with list layout %s is missing %q", layout, want)
@@ -1432,7 +1744,7 @@ func TestInstancePagesAndUsers(t *testing.T) {
 		strings.Contains(page, "Planned work") || !strings.Contains(page, "acme ops") {
 		t.Error("with the public list off, the front page shows the instance name and no status page")
 	}
-	if !strings.Contains(page, "Reach the &lt;ops&gt; team") || !strings.Contains(page, "powered by uppies.") {
+	if !strings.Contains(page, "Reach the &lt;ops&gt; team") || !strings.Contains(page, `powered by <a href="https://github.com/schmayterling/uppies">uppies</a>.`) {
 		t.Error("an older form must keep the footer settings")
 	}
 	homepage := url.Values{"name": {"acme ops"}, "public_list": {"on"}, "list_show_powered_by": {"off"}}
@@ -1440,7 +1752,7 @@ func TestInstancePagesAndUsers(t *testing.T) {
 		t.Fatalf("hide the footer credit: got %d, want 303", resp.StatusCode)
 	}
 	_, page = s.get(t, s.anonymous, "/")
-	if !strings.Contains(page, "Reach the &lt;ops&gt; team") || strings.Contains(page, "powered by uppies.") {
+	if !strings.Contains(page, "Reach the &lt;ops&gt; team") || strings.Contains(page, `powered by <a href="https://github.com/schmayterling/uppies">uppies</a>.`) {
 		t.Error("hiding the credit must keep the homepage footer text")
 	}
 	if !strings.Contains(page, "Planned work &lt;today&gt;.") {
@@ -1454,7 +1766,7 @@ func TestInstancePagesAndUsers(t *testing.T) {
 	if _, page := s.get(t, s.anonymous, "/"); strings.Contains(page, "index-footer") || strings.Contains(page, "page-announcement") {
 		t.Error("an empty footer and announcement must be omitted")
 	}
-	if _, page := s.get(t, s.anonymous, "/s/acme"); !strings.Contains(page, "powered by uppies.") {
+	if _, page := s.get(t, s.anonymous, "/s/acme"); !strings.Contains(page, `powered by <a href="https://github.com/schmayterling/uppies">uppies</a>.`) {
 		t.Error("the homepage setting must not control the credit on a status page")
 	}
 
@@ -1560,16 +1872,49 @@ func TestAVisitorCanPickTheTimezone(t *testing.T) {
 		_, page := s.get(t, s.anonymous, path)
 		return html.UnescapeString(page)
 	}
-	if page := read("/s/acme"); !strings.Contains(page, "2026-11-23 04:05 utc") {
-		t.Error("without a choice the page shows the project's zone, which is UTC here")
+	page := read("/s/acme")
+	if !strings.Contains(page, "2026-11-23 04:05 utc") || !strings.Contains(page, `data-zone="UTC"`) || !strings.Contains(page, "/static/tz.js?v=") {
+		t.Error("without a choice the page shows the install's zone, UTC here, and loads the script that reads the browser's")
 	}
-	page := read("/s/acme?tz=Asia/Tokyo")
+	page = read("/s/acme?tz=Asia/Tokyo")
 	// The template writes the slash in a link's query as %2f, which means the same.
 	if !strings.Contains(page, "2026-11-23 13:05 +09:00") || !strings.Contains(page, `history?tz=Asia%2fTokyo`) {
 		t.Error("with tz=Asia/Tokyo the page shows Tokyo time and carries the choice into its links")
 	}
 	if page := read("/s/acme?tz=Mars/Olympus"); !strings.Contains(page, "2026-11-23 04:05 utc") {
-		t.Error("an unknown zone falls back to the project's zone")
+		t.Error("an unknown zone falls back to the install's zone")
+	}
+
+	// tz.js keeps the browser's zone in a cookie. New York is five hours behind UTC in November.
+	browser := func(path, zone string) string {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, s.server.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.AddCookie(&http.Cookie{Name: "tz", Value: zone})
+		resp, err := s.anonymous.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := resp.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return html.UnescapeString(string(body))
+	}
+	page = browser("/s/acme", "America/New_York")
+	if !strings.Contains(page, "2026-11-22 23:05 -05:00") || !strings.Contains(page, `data-zone="America/New_York"`) || strings.Contains(page, "history?tz=America") {
+		t.Error("the browser's zone shows times in it without adding it to links")
+	}
+	if page := browser("/s/acme?tz=Asia/Tokyo", "America/New_York"); !strings.Contains(page, "2026-11-23 13:05 +09:00") {
+		t.Error("a zone picked in the address wins over the browser's")
+	}
+	if page := browser("/s/acme", "../../etc/passwd"); !strings.Contains(page, "2026-11-23 04:05 utc") {
+		t.Error("a cookie that is not a zone falls back to the install's zone")
 	}
 }
 

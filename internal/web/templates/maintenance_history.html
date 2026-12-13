@@ -1,6 +1,6 @@
 {{define "main"}}
 <nav class="crumbs meta" aria-label="breadcrumb"><a href="/admin">overview</a> / <a href="/admin/projects/{{.Project.ID}}">{{.Project.Name}}</a> / maintenance</nav>
-<h1>maintenance history</h1>
+<h1>all maintenance windows</h1>
 {{if .Windows}}
 <ul class="panel list">
   {{range .Windows}}
@@ -10,7 +10,7 @@
   </li>
   {{end}}
 </ul>
-{{else}}<p class="panel empty">there are no windows here.</p>{{end}}
+{{else}}<p class="panel empty">no maintenance windows to show.</p>{{end}}
 {{if or .Before .OlderID}}
 <nav class="actions" aria-label="maintenance history pages">
   {{if .Before}}<a class="button quiet" href="/admin/projects/{{.Project.ID}}/maintenance">newest</a>{{end}}

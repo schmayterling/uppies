@@ -5,17 +5,17 @@
   <span class="actions">
     {{if not .Incident.Published}}<form method="post" action="/admin/incidents/{{.Incident.ID}}/publish"><button class="button" type="submit">publish</button></form>{{end}}
     <button class="button{{if not .Incident.Published}} quiet{{end}}" type="button" data-open-dialog="add-update">{{template "icon" "plus"}}add update</button>
-    <button class="button quiet" type="button" data-open-dialog="delete-incident">{{template "icon" "trash"}}delete</button>
+    <button class="button quiet" type="button" data-open-dialog="delete-incident">{{template "icon" "trash"}}delete incident</button>
   </span>
 </div>
 <ul class="facts">
   <li><strong>{{if .Incident.Published}}public{{else}}draft{{end}}</strong></li>
   <li>status <strong>{{.Incident.Status}}</strong></li>
   <li>impact <strong>{{.Incident.Impact}}</strong></li>
-  <li>started <strong><time datetime="{{rfc3339 .Incident.StartedAtMs}}">{{utc .Incident.StartedAtMs}}</time></strong></li>
+  <li>started <strong><time datetime="{{rfc3339 .Incident.StartedAtMs}}">{{local $.Chrome.Location .Incident.StartedAtMs}}</time></strong></li>
   {{if .Affected}}<li>affects <strong>{{range $i, $name := .Affected}}{{if $i}}, {{end}}{{$name}}{{end}}</strong></li>{{end}}
 </ul>
-{{if not .Incident.Published}}{{template "warning" "this is a draft. only you can see it. publishing shows it and every update below on the status page."}}{{end}}
+{{if not .Incident.Published}}{{template "warning" "admins can see this draft. publish it to show the incident and its updates on the status page."}}{{end}}
 
 <section aria-labelledby="updates-heading">
   <h2 id="updates-heading">updates</h2>
@@ -24,13 +24,38 @@
     <li class="update-row">
       <span class="update-head">
         {{template "incident-update-heading" .}}
-        <time class="meta" datetime="{{rfc3339 .AtMs}}">{{utc .AtMs}}</time>
+        <time class="meta" datetime="{{rfc3339 .AtMs}}">{{local $.Chrome.Location .AtMs}}</time>
+        <button class="icon-button update-edit" type="button" data-open-dialog="edit-update-{{.ID}}" aria-label="edit the update from {{local $.Chrome.Location .AtMs}}" title="edit">{{template "icon" "pencil"}}</button>
       </span>
-      <span class="update-body">{{.Body}}</span>
+      {{template "update-body" .Body}}
     </li>
     {{end}}
   </ol>
 </section>
+
+{{range .Incident.Updates}}
+{{$editing := eq .ID $.Editing}}
+{{$draft := .}}{{if $editing}}{{$draft = $.EditDraft}}{{end}}
+<dialog id="edit-update-{{.ID}}" aria-labelledby="edit-update-{{.ID}}-heading"{{if $editing}} data-open-on-load{{end}}>
+  <h2 id="edit-update-{{.ID}}-heading">edit this update</h2>
+  <p class="hint">its status and time stay as posted. to change the status, add an update.</p>
+  <form class="form" method="post" action="/admin/incidents/{{$.Incident.ID}}/updates/{{.ID}}/edit">
+    <div class="field">
+      <label for="edit-title-{{.ID}}">update title (optional)</label>
+      <input id="edit-title-{{.ID}}" name="update_title" value="{{$draft.Title}}" maxlength="200"
+        {{if and $editing (index $.EditProblems "update_title")}}aria-invalid="true" aria-describedby="edit-title-{{.ID}}-problem"{{end}}>
+      {{if $editing}}{{with index $.EditProblems "update_title"}}<p class="problem" id="edit-title-{{$draft.ID}}-problem">{{.}}</p>{{end}}{{end}}
+    </div>
+    <div class="field">
+      <label for="edit-message-{{.ID}}">update text</label>
+      <textarea id="edit-message-{{.ID}}" name="message" rows="5" required maxlength="5000" aria-describedby="edit-message-{{.ID}}-hint{{if and $editing (index $.EditProblems "message")}} edit-message-{{.ID}}-problem{{end}}"{{if and $editing (index $.EditProblems "message")}} aria-invalid="true"{{end}}>{{$draft.Body}}</textarea>
+      {{template "markdown-hint" (printf "edit-message-%d-hint" .ID)}}
+      {{if $editing}}{{with index $.EditProblems "message"}}<p class="problem" id="edit-message-{{$draft.ID}}-problem">{{.}}</p>{{end}}{{end}}
+    </div>
+    <div class="actions"><button class="button" type="submit">save update</button><button class="button quiet" type="button" data-close-dialog>cancel</button></div>
+  </form>
+</dialog>
+{{end}}
 
 <dialog id="add-update" aria-labelledby="add-update-heading"{{if .Problems}} data-open-on-load{{end}}>
   <h2 id="add-update-heading">add an update</h2>
@@ -44,13 +69,15 @@
     </div>
     <div class="field">
       <label for="update-title">update title (optional)</label>
+      <p class="hint">leave it blank to use the update status as the title.</p>
       <input id="update-title" name="update_title" value="{{.Update.Title}}" maxlength="200"
         {{if index .Problems "update_title"}}aria-invalid="true" aria-describedby="update-title-problem"{{end}}>
       {{with index .Problems "update_title"}}<p class="problem" id="update-title-problem">{{.}}</p>{{end}}
     </div>
     <div class="field">
-      <label for="message">what changed</label>
-      <textarea id="message" name="message" rows="5" required maxlength="5000"{{if index .Problems "message"}} aria-invalid="true" aria-describedby="message-problem"{{end}}>{{.Update.Body}}</textarea>
+      <label for="message">update text</label>
+      <textarea id="message" name="message" rows="5" required maxlength="5000" aria-describedby="message-hint{{if index .Problems "message"}} message-problem{{end}}"{{if index .Problems "message"}} aria-invalid="true"{{end}}>{{.Update.Body}}</textarea>
+      {{template "markdown-hint" "message-hint"}}
       {{with index .Problems "message"}}<p class="problem" id="message-problem">{{.}}</p>{{end}}
     </div>
     <div class="actions"><button class="button" type="submit">post update</button><button class="button quiet" type="button" data-close-dialog>cancel</button></div>

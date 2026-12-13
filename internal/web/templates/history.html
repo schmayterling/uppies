@@ -22,7 +22,7 @@
   </div>
   {{if .Days}}{{template "days" (pair .Days .Zone)}}{{else}}<p class="muted">no incidents were reported in {{.Year}}.</p>{{end}}
   {{if or .Older .Newer}}
-  <nav class="actions pager" aria-label="pages of the timeline">
+  <nav class="actions pager" aria-label="incident history pages">
     {{if .Newer}}<a class="button quiet" href="/s/{{.Project.Slug}}/history?year={{.Year}}&amp;page={{.Newer}}{{with .TZ}}&amp;tz={{.}}{{end}}">newer</a>{{end}}
     <span class="meta">page {{.Page}}</span>
     {{if .Older}}<a class="button quiet" href="/s/{{.Project.Slug}}/history?year={{.Year}}&amp;page={{.Older}}{{with .TZ}}&amp;tz={{.}}{{end}}">older</a>{{end}}

@@ -523,11 +523,86 @@ create index maintenance_updates_window on maintenance_updates(window_id, id);
 `,
 	// Step 26 adds optional incident timeline titles.
 	`
-	alter table incident_updates add column title text not null default '';
-	`,
-	// Step 27 stores OIDC-linked identities and one-time login transactions.
+alter table incident_updates add column title text not null default '';
+`,
+	// Step 27 lets the install have a logo for its public list. SQLite cannot
+	// change a CHECK constraint in place, so the table is rebuilt.
 	`
-	create table oidc_identities (
+create table instance_images_new (
+	kind text primary key check (kind in ('login_background', 'favicon', 'logo')),
+	content_type text not null,
+	data blob not null check (length(data) between 1 and 2097152),
+	updated_at_ms integer not null
+) strict;
+insert into instance_images_new select kind, content_type, data, updated_at_ms from instance_images;
+drop table instance_images;
+alter table instance_images_new rename to instance_images;
+`,
+	// Step 28 gives a status page a description of its own, apart from its
+	// tagline. It starts as the tagline, which the page showed until now.
+	`
+alter table projects add column description text not null default '' check (length(description) <= 2000);
+update projects set description = tagline where description = '';
+`,
+	// Step 29 lets an HTTP monitor ignore TLS errors, for self-signed certificates.
+	`
+alter table monitors add column ignore_tls_errors integer not null default 0 check (ignore_tls_errors in (0, 1));
+`,
+	// Step 30 lets an HTTP monitor send HEAD instead of GET.
+	`
+alter table monitors add column http_method text not null default 'GET' check (http_method in ('GET', 'HEAD'));
+`,
+	// Step 31 lets an HTTP monitor choose which responses count as up.
+	`
+alter table monitors add column accepted_status_codes text not null default '';
+`,
+	// Step 32 gives HTTP monitors optional request headers.
+	`
+alter table monitors add column http_headers text not null default '';
+`,
+	// Step 33 gives webhook alert channels optional JSON body templates.
+	`
+alter table alert_channels add column webhook_body text not null default '';
+`,
+	// Step 34 lets HTTP monitors use a per-monitor SOCKS proxy.
+	`
+alter table monitors add column socks_proxy text not null default '';
+`,
+	// Step 35 adds the QUIC monitor kind without rebuilding the monitor table.
+	`
+alter table monitors rename column kind to previous_kind;
+alter table monitors add column kind text not null default 'http' check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic'));
+update monitors set kind = previous_kind;
+alter table monitors drop column previous_kind;
+`,
+	// Step 36 adds the SMTP and PostgreSQL monitor kinds.
+	`
+alter table monitors rename column kind to previous_kind;
+alter table monitors add column kind text not null default 'http' check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic', 'smtp', 'postgres'));
+update monitors set kind = previous_kind;
+alter table monitors drop column previous_kind;
+`,
+	// Step 37 lets an https monitor validate its certificate with DANE.
+	`
+alter table monitors add column dane integer not null default 0 check (dane in (0, 1));
+`,
+	// Step 38 adds group monitors, which combine the states of their member monitors.
+	`
+alter table monitors rename column kind to previous_kind;
+alter table monitors add column kind text not null default 'http' check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic', 'smtp', 'postgres', 'group'));
+update monitors set kind = previous_kind;
+alter table monitors drop column previous_kind;
+alter table monitors add column group_rule text not null default 'any' check (group_rule in ('any', 'all'));
+create table monitor_group_members (
+	group_id integer not null references monitors(id) on delete cascade,
+	member_id integer not null references monitors(id) on delete cascade,
+	primary key (group_id, member_id)
+) strict, without rowid;
+create index monitor_group_members_member on monitor_group_members(member_id);
+`,
+	// Step 39 stores OIDC-linked identities and one-time login transactions.
+	`
+	create table if not exists oidc_identities (
 		identity_hash text primary key check (length(identity_hash) = 64),
 		issuer_hash text not null check (length(issuer_hash) = 64),
 		issuer text not null check (length(issuer) between 1 and 2048),
@@ -538,7 +613,7 @@ create index maintenance_updates_window on maintenance_updates(window_id, id);
 		unique (user_id, issuer_hash)
 	) strict;
 
-	create table oidc_transactions (
+	create table if not exists oidc_transactions (
 		state_hash text primary key check (length(state_hash) = 64),
 		nonce text not null check (length(nonce) between 1 and 128),
 		verifier text not null check (length(verifier) between 43 and 128),
@@ -546,9 +621,9 @@ create index maintenance_updates_window on maintenance_updates(window_id, id);
 		return_to text not null check (length(return_to) between 1 and 2048),
 		expires_at_ms integer not null
 	) strict;
-	create index oidc_transactions_expires on oidc_transactions(expires_at_ms);
+	create index if not exists oidc_transactions_expires on oidc_transactions(expires_at_ms);
 	`,
-	// Step 28 adds account roles, contact email, and one-time password resets.
+	// Step 40 adds account roles, contact email, and password reset links.
 	`
 	alter table users add column email text not null default '' check (length(email) <= 320);
 	alter table users add column role text not null default 'admin' check (role in ('admin', 'editor', 'viewer'));
@@ -608,6 +683,9 @@ func (s *Store) migrate(ctx context.Context, path string) error {
 			return fmt.Errorf("back up before upgrading: %w", err)
 		}
 	}
+	legacyAuthSchema := (version == 27 || version == 28) &&
+		sqliteTableExists(ctx, s.db, "oidc_identities") &&
+		!sqliteColumnExists(ctx, s.db, "projects", "description")
 
 	// Steps that rebuild a table need foreign keys switched off, and that
 	// setting cannot change inside a transaction. So every step runs on one
@@ -619,13 +697,75 @@ func (s *Store) migrate(ctx context.Context, path string) error {
 	if _, err := conn.ExecContext(ctx, "pragma foreign_keys = off"); err != nil {
 		return errors.Join(err, conn.Close())
 	}
+	if legacyAuthSchema {
+		// This branch used steps 27 and 28 for OIDC and ACL. Rewind to the
+		// common schema so the upstream steps now numbered 27–38 are applied.
+		if _, err := conn.ExecContext(ctx, "pragma user_version = 26"); err != nil {
+			_, restoreErr := conn.ExecContext(ctx, "pragma foreign_keys = on")
+			return errors.Join(err, restoreErr, conn.Close())
+		}
+		version = 26
+	}
 	for step := version; step < len(migrations) && err == nil; step++ {
+		if step == 39 {
+			hasAccountACL, checkErr := sqliteHasAccountACL(ctx, conn)
+			if checkErr != nil {
+				err = checkErr
+				break
+			}
+			if hasAccountACL {
+				_, err = conn.ExecContext(ctx, "pragma user_version = 40")
+				continue
+			}
+		}
 		if err = applyMigration(ctx, conn, step); err != nil {
 			err = fmt.Errorf("schema step %d: %w", step+1, err)
 		}
 	}
 	_, restoreErr := conn.ExecContext(ctx, "pragma foreign_keys = on")
 	return errors.Join(err, restoreErr, conn.Close())
+}
+
+type sqliteSchemaQueryer interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func sqliteTableExists(ctx context.Context, q sqliteSchemaQueryer, table string) bool {
+	var exists int
+	err := q.QueryRowContext(ctx, "select count(*) from sqlite_master where type = 'table' and name = ?", table).Scan(&exists)
+	return err == nil && exists == 1
+}
+
+func sqliteColumnExists(ctx context.Context, q sqliteSchemaQueryer, table, column string) bool {
+	rows, err := q.QueryContext(ctx, "pragma table_info("+table+")")
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, dataType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &dataType, &notNull, &defaultValue, &primaryKey); err != nil {
+			return false
+		}
+		if name == column {
+			return true
+		}
+	}
+	return false
+}
+
+func sqliteHasAccountACL(ctx context.Context, q sqliteSchemaQueryer) (bool, error) {
+	hasEmail := sqliteColumnExists(ctx, q, "users", "email")
+	hasRole := sqliteColumnExists(ctx, q, "users", "role")
+	if !hasEmail || !hasRole {
+		return false, nil
+	}
+	var exists int
+	err := q.QueryRowContext(ctx, "select count(*) from sqlite_master where type = 'table' and name = 'password_resets'").Scan(&exists)
+	return err == nil && exists == 1, err
 }
 
 // backup writes a copy of the database next to it, unless that copy already

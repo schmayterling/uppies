@@ -73,8 +73,8 @@ type webhookPayload struct {
 }
 
 // body builds the request body in the format the channel kind expects.
-func body(kind string, e Event) ([]byte, error) {
-	switch kind {
+func body(channel store.AlertChannel, e Event) ([]byte, error) {
+	switch channel.Kind {
 	case "discord":
 		return json.Marshal(map[string]string{"content": e.Text()})
 	case "slack":
@@ -87,12 +87,16 @@ func body(kind string, e Event) ([]byte, error) {
 		if e.CertDaysLeft > 0 {
 			name = "certificate"
 		}
-		return json.Marshal(webhookPayload{
+		payload := webhookPayload{
 			Event: name, Project: e.Project, Monitor: e.Monitor, Target: e.Target, Error: e.Error,
 			At: e.At.UTC().Format(time.RFC3339), DownForSeconds: int64(e.DownFor / time.Second), Text: e.Text(),
-		})
+		}
+		if channel.WebhookBody != "" {
+			return renderWebhookBody(channel.WebhookBody, payload)
+		}
+		return json.Marshal(payload)
 	default:
-		return nil, fmt.Errorf("unknown alert channel kind %q", kind)
+		return nil, fmt.Errorf("unknown alert channel kind %q", channel.Kind)
 	}
 }
 
@@ -107,16 +111,28 @@ func ValidateURL(target string) error {
 
 var client = &http.Client{Timeout: sendTimeout}
 
+var customWebhookClient = &http.Client{
+	Timeout: sendTimeout,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		// Templates can contain credentials intended for the configured destination.
+		return http.ErrUseLastResponse
+	},
+}
+
 // Send delivers one event to one channel. It retries a delivery that failed
 // with a network error or a 429 or 5xx answer, waiting retryWait in between.
 // A repeated alert is harmless, so the retry needs no deduplication.
 func Send(ctx context.Context, channel store.AlertChannel, e Event, retryWait time.Duration) error {
-	payload, err := body(channel.Kind, e)
+	payload, err := body(channel, e)
 	if err != nil {
 		return err
 	}
+	deliveryClient := client
+	if channel.Kind == "webhook" && channel.WebhookBody != "" {
+		deliveryClient = customWebhookClient
+	}
 	for attempt := 1; ; attempt++ {
-		retry, err := post(ctx, channel.URL, payload)
+		retry, err := post(ctx, deliveryClient, channel.URL, payload)
 		if err == nil || !retry || attempt == maxAttempts {
 			return err
 		}
@@ -129,7 +145,7 @@ func Send(ctx context.Context, channel store.AlertChannel, e Event, retryWait ti
 }
 
 // post makes one delivery attempt and reports whether a failure is worth retrying.
-func post(ctx context.Context, target string, payload []byte) (retry bool, err error) {
+func post(ctx context.Context, client *http.Client, target string, payload []byte) (retry bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(payload))
 	if err != nil {
 		return false, err

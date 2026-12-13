@@ -5,12 +5,12 @@
 </div>
 
 {{if .Rows}}
-<dl class="stats stats-overview" aria-label="monitors by state">
+<dl class="stats stats-overview" aria-label="monitor and incident counts">
   <div class="stat"><dt>up</dt><dd><span class="stat-value">{{.Up}}</span> <span class="meta">of {{.Total}}</span></dd></div>
   <div class="stat"><dt>down</dt><dd><span class="stat-value{{if .Down}} state-down{{end}}">{{.Down}}</span></dd></div>
-  <div class="stat"><dt>open incidents</dt><dd><span class="stat-value{{if .OpenIncidents}} state-warn{{end}}">{{.OpenIncidents}}</span></dd></div>
+  <div class="stat"><dt>open public incidents</dt><dd><span class="stat-value{{if .OpenIncidents}} state-warn{{end}}">{{.OpenIncidents}}</span></dd></div>
   <div class="stat"><dt>paused</dt><dd><span class="stat-value">{{.Paused}}</span></dd></div>
-  <div class="stat"><dt>not checked yet</dt><dd><span class="stat-value">{{.Waiting}}</span></dd></div>
+  <div class="stat"><dt>status unconfirmed</dt><dd><span class="stat-value">{{.Waiting}}</span></dd></div>
 </dl>
 {{end}}
 
@@ -33,12 +33,12 @@
   {{if .Rows}}
   <div class="panel table-scroll">
   <table class="dense">
-    <thead><tr><th scope="col">monitor</th><th scope="col">status pages</th><th scope="col">state</th><th scope="col">last {{len (index .Rows 0).Days}} days</th><th scope="col" class="number">uptime</th><th scope="col" class="number">latency</th></tr></thead>
+    <thead><tr><th scope="col">monitor</th><th scope="col">status pages</th><th scope="col">state</th><th scope="col">last {{len (index .Rows 0).Days}} days</th><th scope="col" class="number">uptime</th><th scope="col" class="number">response time</th></tr></thead>
     <tbody>
       {{range .Rows}}
       <tr>
         <th scope="row"><a class="with-icon" href="/admin/monitors/{{.ID}}" title="{{.Name}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a></th>
-        <td>{{if .Pages}}{{template "table-page-links" .Pages}}{{else}}<span class="meta">on none</span>{{end}}</td>
+        <td>{{if .Pages}}{{template "table-page-links" .Pages}}{{else}}<span class="meta">none</span>{{end}}</td>
         <td><span class="state state-{{.State}}">{{template "mark" .State}}{{.Word}}</span></td>
         <td><div class="strip mini" role="img" aria-label="uptime {{.Uptime}}">{{range .Days}}<span class="day day-{{.State}}" data-tip="{{.Label}}"></span>{{end}}</div></td>
         <td class="number">{{.Uptime}}</td>
@@ -49,7 +49,7 @@
   </table>
   </div>
   {{else if .HasProjects}}
-  <p class="panel empty">no monitors yet. <a href="/admin/monitors/new">add the first one</a> to start checking.</p>
+  <p class="panel empty">no monitors yet. <a href="/admin/monitors/new">create a monitor</a> to start checking.</p>
   {{else}}
   <p class="panel empty">nothing is monitored yet. <a href="/admin/monitors/new">add a monitor</a>, then <a href="/admin/projects#new-project">create a status page</a> to show it on.</p>
   {{end}}
@@ -62,7 +62,7 @@
     {{range .Events}}
     <li class="list-row">
       <span><strong>{{.Title}}</strong> {{.Word}} {{with .Project}}<span class="meta">in {{.}}</span>{{end}}</span>
-      <time class="meta" datetime="{{rfc3339 .AtMs}}">{{utc .AtMs}}</time>
+      <time class="meta" datetime="{{rfc3339 .AtMs}}">{{local $.Chrome.Location .AtMs}}</time>
     </li>
     {{end}}
   </ol>

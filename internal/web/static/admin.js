@@ -449,7 +449,7 @@ function buildDatetime(input, number) {
         <span id="${panelId}-time">time</span>
         <input class="datetime-hour" inputmode="numeric" maxlength="2" aria-label="hour, 0 to 23" aria-describedby="${panelId}-time">
         <span aria-hidden="true">:</span>
-        <input class="datetime-minute" inputmode="numeric" maxlength="2" aria-label="minute">
+        <input class="datetime-minute" inputmode="numeric" maxlength="2" aria-label="minute, 0 to 59">
         <button type="button" class="button" data-datetime-done>done</button>
       </div>
     </div>`;
@@ -579,14 +579,18 @@ async function saveForm(form) {
   try {
     response = await fetch(form.action, { method: "POST", body });
   } catch {
-    toast("not saved. the server did not answer.", true);
+    toast("could not confirm the save. check your connection and try again.", true);
+    return false;
+  }
+  if (new URL(response.url).pathname === "/admin/login") {
+    toast("changes not saved. sign in again in another tab, then retry.", true);
     return false;
   }
   if (!response.ok) {
     HTMLFormElement.prototype.submit.call(form);
     return false;
   }
-  toast("saved");
+  toast("saved.");
   for (const frame of document.querySelectorAll("iframe[data-preview]")) {
     frame.contentWindow.location.reload();
   }
@@ -726,5 +730,26 @@ document.addEventListener("change", (event) => {
   const form = event.target.closest("form[data-autosubmit]");
   if (form) {
     form.requestSubmit();
+  }
+});
+
+// Rows marked data-kinds apply to some monitor kinds only. The form shows the
+// rows for the chosen kind. Without script every row stays, as before.
+function showKindRows(form) {
+  // The custom select gives its button the id "kind", so form.elements.kind
+  // would name two elements. Read the select itself.
+  const kind = form.querySelector("select[name=kind]")?.value;
+  for (const row of form.querySelectorAll("[data-kinds]")) {
+    row.hidden = !row.dataset.kinds.split(" ").includes(kind);
+  }
+}
+document.addEventListener("DOMContentLoaded", () => {
+  for (const form of document.querySelectorAll("form:has([data-kinds])")) {
+    showKindRows(form);
+  }
+});
+document.addEventListener("change", (event) => {
+  if (event.target.name === "kind" && event.target.form) {
+    showKindRows(event.target.form);
   }
 });

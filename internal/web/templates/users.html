@@ -19,7 +19,7 @@
   <div class="srow">
     <span class="srow-copy">
       <span id="user-name-{{.ID}}">{{.Username}}{{if eq .ID $.Me}} <span class="meta">(you)</span>{{end}}</span>
-      <small>{{.Role}}{{if .Email}} · {{.Email}}{{else}} · no contact email{{end}} · added <time datetime="{{rfc3339 .CreatedAtMs}}">{{utc .CreatedAtMs}}</time></small>
+      <small>{{.Role}}{{if .Email}} · {{.Email}}{{else}} · no contact email{{end}} · added <time datetime="{{rfc3339 .CreatedAtMs}}">{{local $.Chrome.Location .CreatedAtMs}}</time></small>
     </span>
     <span class="srow-control">
       <button id="edit-user-button-{{.ID}}" class="button quiet" type="button" data-open-dialog="edit-user-{{.ID}}" aria-labelledby="edit-user-button-{{.ID}} user-name-{{.ID}}">edit</button>

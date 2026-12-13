@@ -42,6 +42,10 @@ type InstanceSettings struct {
 	// OIDCAllowedDomains is a newline-separated exact-domain allowlist for
 	// verified OIDC email addresses. An empty value denies OIDC link and login.
 	OIDCAllowedDomains string
+	// Timezone is the IANA name of the zone the admin pages show times in,
+	// and public pages when the visitor's browser does not tell its own.
+	// Empty means UTC.
+	Timezone string
 }
 
 // Sign-in page choices.
@@ -51,11 +55,13 @@ var (
 	ListLayouts      = []string{"rows", "cards", "compact"}
 )
 
-// Instance image kinds: the background of the sign-in page, and the favicon
-// of every page that is not a status page with a favicon of its own.
+// Instance image kinds: the background of the sign-in page, the favicon of
+// every page that is not a status page with a favicon of its own, and the
+// logo beside the site name on the public list and the sign-in page.
 const (
 	ImageLoginBackground = "login_background"
 	ImageInstanceFavicon = "favicon"
+	ImageInstanceLogo    = "logo"
 )
 
 // MaxBackgroundBytes is the largest instance image the schema accepts.
@@ -128,6 +134,8 @@ func (s *Store) Instance(ctx context.Context) (InstanceSettings, error) {
 			settings.GraphFill = value
 		case "oidc_allowed_domains":
 			settings.OIDCAllowedDomains = value
+		case "timezone":
+			settings.Timezone = value
 		}
 	}
 	return settings, rows.Err()
@@ -152,6 +160,7 @@ func (s *Store) SaveInstance(ctx context.Context, settings InstanceSettings) err
 		"list_announcement": settings.ListAnnouncement, "list_announcement_color": settings.ListAnnouncementColor,
 		"list_footer_text": settings.ListFooterText, "list_show_powered_by": listPoweredBy,
 		"oidc_allowed_domains": settings.OIDCAllowedDomains,
+		"timezone":             settings.Timezone,
 	}
 	statement := `insert into instance_settings (key, value) values (?, ?)
 		on conflict (key) do update set value = excluded.value`

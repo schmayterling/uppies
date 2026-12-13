@@ -3,9 +3,9 @@
 <div class="settings">
 <h1>settings</h1>
 <nav class="tabs" aria-label="settings sections">
-  <a href="#pane-general" data-tab="general">general</a><a href="#pane-look" data-tab="look">look</a><a href="#pane-images" data-tab="images">logo</a><a href="#pane-advanced" data-tab="advanced">advanced</a><a href="#pane-badge" data-tab="badge">badge</a>
+  <a href="#pane-general" data-tab="general">general</a><a href="#pane-look" data-tab="look">appearance</a><a href="#pane-images" data-tab="images">logo and favicon</a><a href="#pane-advanced" data-tab="advanced">advanced</a><a href="#pane-badge" data-tab="badge">badge</a>
 </nav>
-{{if .Problems}}{{template "error" "some settings were not saved. the fields with a problem are marked below."}}{{end}}
+{{if .Problems}}{{template "error" "changes were not saved. check the fields marked below."}}{{end}}
 
 <form method="post" action="/admin/projects/{{.Project.ID}}/settings" data-autosave>
   <div class="pane" id="pane-general" data-pane="general">
@@ -17,43 +17,41 @@
       {{with index .Problems "name"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
-      <label class="srow-copy" for="tagline"><span>tagline</span><small>one line under the name.</small></label>
+      <label class="srow-copy" for="tagline"><span>tagline</span><small>add a short line for link previews and the rows and cards layouts on the public homepage.</small></label>
       <div class="srow-control"><input id="tagline" name="tagline" value="{{.Project.Tagline}}" maxlength="200"{{if index .Problems "tagline"}} aria-invalid="true"{{end}}></div>
       {{with index .Problems "tagline"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
+    <div class="srow" data-stack>
+      <label class="srow-copy" for="description"><span>description</span><small>add context above the overall status. you can use markdown.</small></label>
+      <textarea id="description" name="description" rows="3" maxlength="2000"{{if index .Problems "description"}} aria-invalid="true" aria-describedby="description-problem"{{end}}>{{.Project.Description}}</textarea>
+      {{with index .Problems "description"}}<p class="problem srow-problem" id="description-problem">{{.}}</p>{{end}}
+    </div>
     <div class="srow">
-      <label class="srow-copy" for="homepage_url"><span>homepage</span><small>shown as a link in the navbar. the logo and name can open it too.</small></label>
+      <label class="srow-copy" for="homepage_url"><span>site homepage url</span><small>link to your site from the navbar. you can use the logo and name as that link.</small></label>
       <div class="srow-control"><input id="homepage_url" name="homepage_url" value="{{.Project.HomepageURL}}" maxlength="2048" placeholder="https://example.com" autocapitalize="none" spellcheck="false"{{if index .Problems "homepage_url"}} aria-invalid="true"{{end}}></div>
       {{with index .Problems "homepage_url"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
-      <label class="srow-copy" for="navbar_link"><span>logo and name link</span><small>where the navbar brand opens.</small></label>
+      <label class="srow-copy" for="navbar_link"><span>logo and name link</span></label>
       <div class="srow-control"><select id="navbar_link" name="navbar_link"{{if index .Problems "navbar_link"}} aria-invalid="true" aria-describedby="navbar-link-problem"{{end}}>
         <option value="status"{{if eq .Project.NavbarLink "status"}} selected{{end}}>this status page</option>
         <option value="list"{{if eq .Project.NavbarLink "list"}} selected{{end}}>all status pages</option>
-        <option value="homepage"{{if eq .Project.NavbarLink "homepage"}} selected{{end}}>homepage</option>
+        <option value="homepage"{{if eq .Project.NavbarLink "homepage"}} selected{{end}}>site homepage</option>
       </select></div>
       {{with index .Problems "navbar_link"}}<p class="problem srow-problem" id="navbar-link-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow" data-stack>
-      <label class="srow-copy" for="nav_links"><span>top bar links</span><small>links shown in the bar at the top of the status page, one per line, written as: label | https://example.com. up to 6.</small></label>
+      <label class="srow-copy" for="nav_links"><span>navbar links</span><small>enter up to six links, one per line. use <code>label | https://example.com</code> for each link.</small></label>
       <textarea id="nav_links" name="nav_links" rows="3" maxlength="2000" spellcheck="false" placeholder="docs | https://docs.example.com"{{if index .Problems "nav_links"}} aria-invalid="true"{{end}}>{{.Project.NavLinks}}</textarea>
       {{with index .Problems "nav_links"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
-      <label class="srow-copy" for="domain"><span>custom domain</span><small>point this hostname at uppies through your reverse proxy, and its front page becomes this status page.</small></label>
+      <label class="srow-copy" for="domain"><span>custom domain</span><small>to show this status page at your domain's root, point the hostname to uppies through your reverse proxy.</small></label>
       <div class="srow-control"><input id="domain" name="domain" value="{{.Project.Domain}}" maxlength="253" placeholder="status.example.com" autocapitalize="none" spellcheck="false"{{if index .Problems "domain"}} aria-invalid="true"{{end}}></div>
       {{with index .Problems "domain"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
-      <label class="srow-copy" for="timezone"><span>timezone</span><small>incident times are shown in this zone. the daily bars always count utc days.</small></label>
-      <div class="srow-control"><select id="timezone" name="timezone" required{{if index .Problems "timezone"}} aria-invalid="true" aria-describedby="timezone-problem"{{end}}>
-        {{range .Zones}}<option value="{{.}}"{{if eq . $.Project.Timezone}} selected{{end}}>{{.}}</option>{{end}}
-      </select></div>
-      {{with index .Problems "timezone"}}<p class="problem srow-problem" id="timezone-problem">{{.}}</p>{{end}}
-    </div>
-    <div class="srow">
-      <label class="srow-copy" for="footer_text"><span>footer text</span><small>one line at the bottom, such as how to reach support.</small></label>
+      <label class="srow-copy" for="footer_text"><span>footer text</span><small>add a line at the bottom of this page, such as a support link. you can use markdown.</small></label>
       <div class="srow-control"><input id="footer_text" name="footer_text" value="{{.Project.FooterText}}" maxlength="500"{{if index .Problems "footer_text"}} aria-invalid="true"{{end}}></div>
       {{with index .Problems "footer_text"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
@@ -62,12 +60,12 @@
   <h2 class="group-title">announcement</h2>
   <div class="group">
     <div class="srow" data-stack>
-      <label class="srow-copy" for="announcement"><span>pinned message</span><small>shown above the status. clear the message to remove it.</small></label>
+      <label class="srow-copy" for="announcement"><span>pinned message</span><small>show a message above the overall status. you can use markdown. clear the message to remove it.</small></label>
       <textarea id="announcement" name="announcement" rows="3" maxlength="1000"{{if index .Problems "announcement"}} aria-invalid="true" aria-describedby="announcement-problem"{{end}}>{{.Project.Announcement}}</textarea>
       {{with index .Problems "announcement"}}<p class="problem srow-problem" id="announcement-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
-      <label class="srow-copy" for="announcement_color"><span>announcement color</span></label>
+      <label class="srow-copy" for="announcement_color"><span>announcement colour</span></label>
       <div class="srow-control"><select id="announcement_color" name="announcement_color"{{if index .Problems "announcement_color"}} aria-invalid="true" aria-describedby="announcement-color-problem"{{end}}>
         {{range .AnnouncementColors}}<option value="{{.}}"{{if eq . (or $.Project.AnnouncementColor "blue")}} selected{{end}}>{{.}}</option>{{end}}
       </select></div>
@@ -78,13 +76,13 @@
   <div class="savebar"><button class="button" type="submit">save settings</button><a class="button quiet" href="/s/{{.Project.Slug}}">{{template "icon" "external-link"}}view status page</a></div>
   </div>
   <div class="pane" id="pane-look" data-pane="look">
-  <h2 class="group-title">look</h2>
+  <h2 class="group-title">appearance</h2>
   <div class="group">
     <div class="srow">
-      <label class="srow-copy" for="navbar_brand"><span>navbar appearance</span></label>
+      <label class="srow-copy" for="navbar_brand"><span>logo and name display</span></label>
       <div class="srow-control"><select id="navbar_brand" name="navbar_brand"{{if index .Problems "navbar_brand"}} aria-invalid="true" aria-describedby="navbar-brand-problem"{{end}}>
         <option value="icon"{{if eq .Project.NavbarBrand "icon"}} selected{{end}}>icon or logo only</option>
-        <option value="icon-name"{{if eq .Project.NavbarBrand "icon-name"}} selected{{end}}>icon or logo and name</option>
+        <option value="icon-name"{{if eq .Project.NavbarBrand "icon-name"}} selected{{end}}>name with logo if set</option>
         <option value="name"{{if eq .Project.NavbarBrand "name"}} selected{{end}}>name only</option>
       </select></div>
       {{with index .Problems "navbar_brand"}}<p class="problem srow-problem" id="navbar-brand-problem">{{.}}</p>{{end}}
@@ -116,25 +114,25 @@
       </div></div>
     </div>
     <div class="srow">
-      <div class="srow-copy" id="graph-fill-label"><span>graph fill</span><small>what is drawn under the line of this page's graphs. default follows the instance's appearance.</small></div>
+      <div class="srow-copy" id="graph-fill-label"><span>graph fill</span><small>choose the fill under response time graphs. default uses the instance's graph fill.</small></div>
       <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="graph-fill-label">
         {{range .GraphFills}}<label><input type="radio" name="graph_fill" value="{{.}}"{{if or (eq . $.Project.GraphFill) (and (eq . "default") (not $.Project.GraphFill))}} checked{{end}}><span>{{.}}</span></label>{{end}}
       </div></div>
       {{with index .Problems "graph_fill"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
-      <div class="srow-copy" id="font-label"><span>typeface</span><small>the visitor's own system fonts in four flavours.</small></div>
+      <div class="srow-copy" id="font-label"><span>typeface</span></div>
       <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="font-label">
         {{range .Fonts}}<label><input type="radio" name="font" value="{{.}}"{{if eq . $.Project.Font}} checked{{end}}><span>{{.}}</span></label>{{end}}
       </div></div>
     </div>
     <div class="srow">
-      <label class="srow-copy" for="history_days"><span>days of history</span><small>how far back the uptime bars and figures reach, from 7 to 365 days.</small></label>
+      <label class="srow-copy" for="history_days"><span>days of history</span><small>choose 7 to 365 days for uptime bars, uptime figures and daily response time graphs.</small></label>
       <div class="srow-control"><input class="number-field" id="history_days" name="history_days" type="number" inputmode="numeric" min="7" max="365" value="{{.Project.HistoryDays}}" required{{if index .Problems "history_days"}} aria-invalid="true"{{end}}></div>
       {{with index .Problems "history_days"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
-      <div class="srow-copy" id="backfill-label"><span>days without data</span><small>how to draw the days before a monitor was first checked. the uptime figure never counts them.</small></div>
+      <div class="srow-copy" id="backfill-label"><span>days without data</span><small>choose how days without check data look in the uptime bars. those days stay out of the uptime percentage.</small></div>
       <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="backfill-label">
         {{range .Backfills}}<label><input type="radio" name="backfill" value="{{.}}"{{if eq . $.Project.Backfill}} checked{{end}}><span>{{if eq . "none"}}no data{{else}}{{.}}{{end}}</span></label>{{end}}
       </div></div>
@@ -156,7 +154,7 @@
   <h2 class="group-title">advanced</h2>
   <div class="group">
     <label class="srow">
-      <span class="srow-copy"><span>powered by uppies</span><small>a short credit in the footer and the browser tab.</small></span>
+      <span class="srow-copy"><span>powered by uppies</span><small>show the uppies credit in the footer and browser tab title.</small></span>
       <span class="srow-control"><input class="switch" type="checkbox" name="show_powered_by"{{if .Project.ShowPoweredBy}} checked{{end}}></span>
     </label>
     <label class="srow">
@@ -164,12 +162,12 @@
       <span class="srow-control"><input class="switch" type="checkbox" name="noindex"{{if .Project.NoIndex}} checked{{end}}></span>
     </label>
     <div class="srow">
-      <label class="srow-copy" for="accent_hue_custom"><span>custom accent hue</span><small>a number from 0 to 360 for a colour between the swatches. leave empty to use the swatch.</small></label>
+      <label class="srow-copy" for="accent_hue_custom"><span>custom accent hue</span><small>enter a hue from 0 to 360 to set a custom colour. leave it blank to use a swatch.</small></label>
       <div class="srow-control"><input class="number-field" id="accent_hue_custom" name="accent_hue_custom" type="number" inputmode="numeric" min="0" max="360" value="{{if .CustomHue}}{{.Project.AccentHue}}{{end}}"{{if index .Problems "accent_hue_custom"}} aria-invalid="true"{{end}}></div>
       {{with index .Problems "accent_hue_custom"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow" data-stack>
-      <label class="srow-copy" for="custom_css"><span>custom css</span><small>loaded last on this status page, so it can change any colour, size or spacing.</small></label>
+      <label class="srow-copy" for="custom_css"><span>custom css</span><small>use css to change colours, sizes or spacing on this status page.</small></label>
       <textarea id="custom_css" name="custom_css" rows="6" maxlength="20000" spellcheck="false"{{if index .Problems "custom_css"}} aria-invalid="true"{{end}}>{{.Project.CustomCSS}}</textarea>
       {{with index .Problems "custom_css"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
@@ -183,7 +181,7 @@
 <form method="post" action="/admin/projects/{{.Project.ID}}/images" enctype="multipart/form-data" data-autosave>
   <div class="group">
     <div class="srow">
-      <label class="srow-copy" for="logo"><span>logo</span><small>shown next to the name. png, jpeg, webp, gif or svg, up to 512 KB.</small></label>
+      <label class="srow-copy" for="logo"><span>logo</span><small>this logo appears in the navbar if you choose to show it. use png, jpeg, webp, gif or svg up to 512 KB.</small></label>
       <div class="srow-control">
         {{with index .Images "logo"}}<img class="logo-preview" src="/s/{{$.Project.Slug}}/images/logo?v={{.}}" width="48" height="48" alt="the current logo">{{end}}
         <input id="logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"{{if index .Problems "logo"}} aria-invalid="true"{{end}}>
@@ -192,7 +190,7 @@
       {{if index .Images "logo"}}<label class="check srow-problem"><input type="checkbox" name="remove_logo"> remove the current logo</label>{{end}}
     </div>
     <div class="srow">
-      <label class="srow-copy" for="favicon"><span>favicon</span><small>the small icon in the browser tab. a square png, ico or svg works best.</small></label>
+      <label class="srow-copy" for="favicon"><span>favicon</span><small>for the browser tab icon, use a square png, ico or svg for best results. files can be up to 512 KB.</small></label>
       <div class="srow-control">
         {{with index .Images "favicon"}}<img class="favicon-preview" src="/s/{{$.Project.Slug}}/images/favicon?v={{.}}" alt="the current favicon">{{end}}
         <input id="favicon" name="favicon" type="file" accept="image/png,image/x-icon,image/svg+xml,image/gif,image/webp,image/jpeg"{{if index .Problems "favicon"}} aria-invalid="true"{{end}}>
@@ -214,19 +212,19 @@
   </div>
   <div class="srow">
     <span class="srow-copy"><span>88x31, state</span><small class="target">/s/{{.Project.Slug}}/88x31.png</small></span>
-    <span class="srow-control"><img class="badge88" src="/s/{{.Project.Slug}}/88x31.png" width="88" height="31" alt="the state of this status page as an 88x31 image"><img class="badge88" src="/s/{{.Project.Slug}}/88x31.png?theme=light" width="88" height="31" alt="the same on a white ground"></span>
+    <span class="srow-control"><img class="badge88" src="/s/{{.Project.Slug}}/88x31.png" width="88" height="31" alt="the state of this status page as an 88x31 image"><img class="badge88" src="/s/{{.Project.Slug}}/88x31.png?theme=light" width="88" height="31" alt="88x31 status badge on a white background"></span>
   </div>
   <div class="srow">
     <span class="srow-copy"><span>88x31, uptime</span><small class="target">/s/{{.Project.Slug}}/88x31.png?show=uptime&amp;days=30</small></span>
     <span class="srow-control"><img class="badge88" src="/s/{{.Project.Slug}}/88x31.png?show=uptime&amp;days=30" width="88" height="31" alt="the uptime of this status page over 30 days as an 88x31 image"></span>
   </div>
 </div>
-<p class="hint">use theme=light for a white background, label= for a custom label, or days= for the uptime window.</p>
-<h2 class="group-title">88x31, per component</h2>
+<p class="hint">add <code>theme=light</code> for a white background or <code>label=</code> for a custom label. on the uptime badge, <code>days=</code> sets the history length.</p>
+<h2 class="group-title">88x31, per monitor</h2>
 <div class="group">
   {{range .Components}}
   <div class="srow">
-    <span class="srow-copy"><span>{{.Name}}</span><small class="target">/s/{{$.Project.Slug}}/monitors/{{.MonitorID}}/88x31.png?show=status, uptime, p50, p90, p95 or p99</small></span>
+    <span class="srow-copy"><span>{{.Name}}</span><small class="target">/s/{{$.Project.Slug}}/monitors/{{.MonitorID}}/88x31.png?show=status</small><small>replace <code>status</code> with <code>uptime</code>, <code>bars</code>, <code>line</code>, <code>p50</code>, <code>p90</code>, <code>p95</code> or <code>p99</code> to change what the badge shows.</small></span>
     <span class="srow-control badge-row">
       <img class="badge88" src="/s/{{$.Project.Slug}}/monitors/{{.MonitorID}}/88x31.png?show=status" width="88" height="31" alt="the state of {{.Name}}">
       <img class="badge88" src="/s/{{$.Project.Slug}}/monitors/{{.MonitorID}}/88x31.png?show=uptime" width="88" height="31" alt="the uptime of {{.Name}}">
@@ -235,7 +233,7 @@
     </span>
   </div>
   {{else}}
-  <p class="empty">this status page shows no monitors yet, so there are no component badges.</p>
+  <p class="empty">add a monitor to this status page to get a monitor badge.</p>
   {{end}}
 </div>
 </div>

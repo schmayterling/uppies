@@ -48,7 +48,7 @@ func parseNavLinks(text string) (links []navLink, problem string) {
 		label, target, found := strings.Cut(line, "|")
 		label, target = strings.TrimSpace(label), strings.TrimSpace(target)
 		if !found || label == "" || len(label) > 40 {
-			return nil, fmt.Sprintf("line %d: write a link as \"label | https://example.com\", with a label of up to 40 characters.", number+1)
+			return nil, fmt.Sprintf("check line %d. enter a link as \"label | https://example.com\" and use up to 40 bytes for the label.", number+1)
 		}
 		if err := alert.ValidateURL(target); err != nil {
 			return nil, fmt.Sprintf("line %d: %s.", number+1, err)

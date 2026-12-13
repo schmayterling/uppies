@@ -267,7 +267,7 @@ func TestMonitorDetailPagesAndBadges(t *testing.T) {
 	// The chart choices retain their windows, and the address can set the accent.
 	for path, want := range map[string]string{
 		public + "/88x31.svg?show=bars":          "uptime of api per day over 27 days",
-		public + "/88x31.svg?show=line":          "response time of api over 24 hours, at most",
+		public + "/88x31.svg?show=line":          "highest half-hour average response time for api over 24 hours:",
 		public + "/88x31.svg?show=p99&color=200": "hsl(200 45% 32%)",
 	} {
 		if status, image := s.get(t, s.anonymous, path); status != http.StatusOK || !strings.Contains(image, want) {
@@ -313,7 +313,7 @@ func TestMonitorDetailPagesAndBadges(t *testing.T) {
 	if want := public + "/88x31.png?color=200&amp;label=api&amp;show=p95&amp;theme=light"; !strings.Contains(builder, want) {
 		t.Errorf("badge builder: the page is missing the address %q", want)
 	}
-	if _, none := s.get(t, s.admin, fmt.Sprintf("/admin/monitors/%d", hiddenID)); !strings.Contains(none, "a badge lives under a status page") {
+	if _, none := s.get(t, s.admin, fmt.Sprintf("/admin/monitors/%d", hiddenID)); !strings.Contains(none, "add this monitor to a status page in its editor to get a badge.") {
 		t.Error("the builder of a monitor on no status page must say why there is no badge")
 	}
 	// The status page's settings list the badges of every component it shows, and of no other monitor.

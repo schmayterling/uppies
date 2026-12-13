@@ -94,13 +94,14 @@ settings.
 | Setting | Accepted values | Default |
 | --- | --- | --- |
 | `name` | 1 to 120 characters | Required on create |
-| `tagline`, `footer_text`, `custom_css` | Up to 200, 500 and 20,000 characters, respectively | `""` |
+| `tagline`, `footer_text`, `custom_css` | Up to 200, 500 and 20,000 characters, respectively. The tagline is plain text for the page list and link previews. The footer is Markdown. | `""` |
+| `description` | Markdown up to 2,000 characters, shown above the page's status | `""` |
 | `homepage_url` | HTTP(S) URL with a host, up to 2,048 characters, or `""` | `""` |
 | `nav_links` | Up to six `label \| URL` lines, 2,000 characters total. Use HTTP(S) URLs, with up to 40 bytes per label. | `""` |
 | `navbar_brand` | `icon`, `icon-name`, `name` | `icon-name` |
 | `navbar_link` | `status` for this page, `list` for the page list, `homepage` for `homepage_url` | `status` |
 | `domain` | Hostname up to 253 characters, or `""` | `""` |
-| `timezone` | Recognized timezone name up to 64 characters, such as `Asia/Manila` | `UTC` |
+| `timezone` | Recognized timezone name up to 64 characters, such as `Asia/Manila`. It sets where the years of the page's incident history begin. Visitors see times in their browser's timezone, else the instance default. | `UTC` |
 | `theme` | `auto`, `light`, `dark` | `auto` |
 | `surface` | `neutral`, `paper` | `neutral` |
 | `corners` | `sharp`, `soft`, `round` | `soft` |
@@ -109,7 +110,7 @@ settings.
 | `history_days` | Integer from 7 to 365 | 90 |
 | `backfill` | `none`, `up`, `degraded`, `down` | `none` |
 | `graph_fill` | `gradient`, `filled`, `none`, or `""` to inherit from the instance | `""` |
-| `announcement` | Pinned plain text up to 1,000 characters. Use `""` to hide it. | `""` |
+| `announcement` | Pinned Markdown up to 1,000 characters. Use `""` to hide it. | `""` |
 | `announcement_color` | `blue`, `green`, `amber`, `red`, `neutral`, `accent`, or `""` for blue | `""` |
 | `show_face`, `show_powered_by` | Booleans | `true` |
 | `hide_quiet_days`, `noindex` | Booleans | `false` |
@@ -158,9 +159,17 @@ removes its history and placements.
 | --- | --- | --- |
 | `name` | 1 to 120 characters | Required on create |
 | `tags` | Array of strings split at commas, with whitespace collapsed and case-insensitive duplicates removed. Up to 1,000 characters joined with comma-space. | `[]` |
-| `kind` | `http`, `tcp`, `dns`, `ping`, `push` | `http` |
-| `target` | Write-only, up to 2,048 characters. Required on create or kind change for checks other than push. | Omit or use `""` for push |
+| `kind` | `http`, `quic`, `tcp`, `smtp`, `postgres`, `dns`, `ping`, `push`, `group` | `http` |
+| `target` | Write-only, up to 2,048 characters. Required on create or kind change for checks other than push and group. | Omit or use `""` for push and group |
 | `keyword` | Write-only HTTP response text to match, up to 200 characters. Use `""` to clear it. | `""` |
+| `ignore_tls_errors` | Boolean. Lets HTTP, QUIC and SMTP over TLS accept a certificate that is self-signed, expired or for another name. | `false` |
+| `http_method` | `GET` or `HEAD`. HTTP only. A `HEAD` monitor cannot have a keyword, because the answer has no body. | `GET` |
+| `accepted_status_codes` | HTTP only. Comma-separated status codes and inclusive ranges from 100 to 599, such as `200-299, 401` (up to 1,000 characters). Use `""` to restore the default. | `200-299` |
+| `http_headers` | Write-only. HTTP only. JSON object mapping header names to strings, up to 8 KiB. Use `{}` to clear it. | `{}` |
+| `socks_proxy` | Write-only. HTTP only. A `socks5://` or `socks5h://` URL up to 2,048 bytes, with optional credentials. Use `""` to clear it. | Process proxy settings |
+| `dane` | Boolean. HTTP with an `https://` target only. Accepts the certificate only when it matches the target's DNSSEC-validated TLSA records. Cannot be on with `ignore_tls_errors`. | `false` |
+| `member_ids` | Group only. Array of distinct decimal IDs of monitors that are not groups. A monitor can belong to several groups. | `[]` |
+| `group_rule` | Group only. `any`: the group is down when any counted member is down. `all`: down only when every counted member is down. | `any` |
 | `interval_s` | Integer from 20 to 86,400 seconds | 60 |
 | `timeout_ms` | Integer from 1,000 to 60,000 ms in whole seconds | 10,000 |
 | `retries` | Integer from 0 to 10. At 2, the third consecutive failure marks the monitor down. | 2 |
@@ -170,10 +179,77 @@ removes its history and placements.
 | `auto_resolve_incident` | `off`, `drafts`, `all` | `drafts` |
 | `paused` | Boolean | `false` |
 
-For HTTP targets, use an HTTP(S) URL with a host. For TCP, use `host:port`
-with a numeric port from 1 to 65,535. For DNS and ping, use a hostname or
-address without a scheme or port. Changing to a non-HTTP kind clears the
-keyword.
+For HTTP targets, use an HTTP(S) URL with a host. For TCP, SMTP, PostgreSQL
+and QUIC, use `host:port` with a numeric port from 1 to 65,535. For DNS and
+ping, use a hostname or address without a scheme or port.
+
+- QUIC completes a handshake and records the peer certificate's expiry.
+  The default ALPN is `h3`. Use `quic://host:port?alpn=protocol` for another
+  ALPN.
+- SMTP checks the server greeting and `EHLO` or `HELO` reply. Use
+  `smtps://host:465` for TLS from the start of the connection. The TLS
+  check records the peer certificate's expiry.
+- A PostgreSQL monitor reports up when the listener gives a valid one-byte
+  SSL negotiation reply. The check ends before authentication and runs no
+  SQL.
+
+A group monitor makes no connection. On each check it reads the confirmed
+state of its members. Paused members and members still in the `unknown`
+state are not counted. When no members count, the group records no check
+and keeps its last confirmed status. A new group stays `unknown` until it
+has a result. Pausing the last member of a down group leaves the outage
+open. Recovery checks resume when a member counts again.
+
+The `group_rule` determines whether a check fails. Group latency is the
+highest last latency among the counted members that are up. The error
+names the members that are down. Retries, recovery checks, incidents
+and alerts then work as for other kinds. A group cannot contain itself or
+another group, and a member of a group cannot become a group: these requests
+get `422 invalid_field` on `member_ids` or `kind`. `member_ids` or a
+`group_rule` other than `any` on another kind also gets `422`. Changing a
+group to another kind clears its members. Deleting a monitor removes it from
+its groups.
+
+Changing to a non-HTTP kind clears the keyword, `accepted_status_codes`,
+`http_headers`, `socks_proxy` and `dane`, and sets `http_method` back to `GET`.
+The TLS error setting is retained for HTTP, QUIC and SMTP.
+Uppies follows HTTP redirects unless the monitor
+explicitly accepts their status code. The keyword still has to match the
+response that Uppies checks. Interim `1xx` responses are skipped, except
+`101 Switching Protocols`, which can end a check.
+
+For example, use `"http_headers": {"Origin": "https://example.com"}`.
+Custom headers stay on the configured origin, including its scheme and port.
+The HTTP client manages routing, connection and framing headers such as `Host`
+and `Content-Length`. When PATCH changes the target, include `http_headers` to
+set headers for the new target. Otherwise Uppies clears the old headers.
+Headers that change the response body, such as `Range` and
+`Accept-Encoding`, also affect what the keyword check can match.
+
+For example, set `"socks_proxy": "socks5h://127.0.0.1:9050"`. Either scheme
+lets the proxy resolve the target hostname, and the default proxy port is
+1080. Each HTTP check and its redirects use the chosen proxy. Supply
+`target` when a PATCH sets or clears `socks_proxy`. If a PATCH changes the
+target or supplies a proxy setting, include any headers to send on that route.
+A PATCH that changes the target without a proxy clears the saved proxy.
+
+With `"dane": true`, each check asks the first nameserver in
+`/etc/resolv.conf` for the `_<port>._tcp.<host>` TLSA records (RFC 6698,
+RFC 7671), so DANE needs a validating resolver there. Uppies trusts the
+records only when the answer has the AD flag. Otherwise the check fails with
+`no dnssec-validated tlsa records for _443._tcp.example.com`. The certificate
+must then match a record, whether or not a public CA signed it, or the check
+fails with `certificate does not match the tlsa records`. DANE-EE (3) records
+match the server certificate without name or expiry checks. DANE-TA (2)
+records match a certificate the server presents, and the server certificate
+must chain to it and name the target host. PKIX-TA (0) and PKIX-EE (1)
+records also need normal CA validation. A DANE check stops at a redirect to
+another origin, because the records cover only the target.
+
+The TLSA lookup goes straight to the system resolver, even when the monitor
+sets `socks_proxy`. DANE checks do not work through an `https://` proxy set in
+`HTTPS_PROXY`, because Uppies would check the proxy's own certificate against
+the target's records.
 
 Reads include `id`, the non-secret settings, `status` (`unknown`, `up` or
 `down`), `status_since` and nullable `last_check_at`, `last_latency_ms`,
@@ -206,6 +282,25 @@ and a write-only `destination` of up to 2,048 characters. Use a plain
 email address or an HTTP(S) webhook URL, as appropriate. PATCH can change
 either field. Include the destination when changing the kind. Reads return
 `id` and `kind`.
+
+Plain webhook channels also accept the optional, write-only `webhook_body`
+string. It contains a JSON object of up to 8 KiB. An empty string restores
+the default alert payload. When a PATCH changes the destination or kind,
+Uppies clears the saved body unless the request supplies a replacement.
+Use the final destination URL. Custom-body webhooks treat redirects as
+failed deliveries.
+
+Put placeholders in JSON string values, including strings in nested objects
+and arrays. Available fields are `event`, `project`, `monitor`, `target`,
+`error`, `at`, `down_for_seconds` and `text`. Replacements are escaped as
+JSON text, so even fields such as `down_for_seconds` render as strings.
+Double opening braces in a string value start a placeholder. Deliveries
+fail if the rendered body exceeds 64 KiB. For example, set the webhook body
+to the following JSON for a receiver that expects a title and message.
+
+```json
+{"title": "{{monitor}}: {{event}}", "body": "{{text}}"}
+```
 
 To use a new channel, assign it on the monitor. Editing its destination
 redirects alerts from existing assignments. Deleting it clears them.
@@ -247,6 +342,11 @@ window returns `409 maintenance_not_started`. Ending it again returns
 GET `/updates` returns messages with `id`, `body` and `at`. POST a
 `body` of 1 to 5,000 characters to add a message. You can read or add
 messages after the window ends. Deleting a window removes its messages.
+
+Status pages render the bodies of maintenance and incident updates as
+Markdown. Two underscores underline text, as in `__text__`, and a line
+that starts with `-# ` is small print. Raw HTML shows as typed. The API
+stores and returns the text unchanged.
 
 ### Incidents
 

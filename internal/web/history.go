@@ -2,7 +2,6 @@ package web
 
 import (
 	"fmt"
-	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -102,11 +101,14 @@ func yearDayGroups(incidents []incidentView, year int, now time.Time, zone *time
 		label := dayLabel(time.UnixMilli(in.StartedAtMs).In(zone))
 		byDay[label] = append(byDay[label], in)
 	}
-	day := time.Date(year, time.December, 31, 12, 0, 0, 0, zone)
-	if day.After(now) {
-		day = time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, zone)
+	// Dates are stepped in UTC, where every calendar date exists. In the
+	// visitor's zone a date can be missing: Samoa skipped 30 December 2011,
+	// so a day back from the 31st landed on the 31st again, forever (issue 4).
+	today := calendarDate(now.In(zone))
+	day := time.Date(year, time.December, 31, 0, 0, 0, 0, time.UTC)
+	if day.After(today) {
+		day = today
 	}
-	today := time.Date(now.In(zone).Year(), now.In(zone).Month(), now.In(zone).Day(), 12, 0, 0, 0, zone)
 	var groups []dayGroup
 	for ; day.Year() == year; day = day.AddDate(0, 0, -1) {
 		label := dayLabel(day)
@@ -114,8 +116,7 @@ func yearDayGroups(incidents []incidentView, year int, now time.Time, zone *time
 		if hideQuiet && len(found) == 0 {
 			continue
 		}
-		// Both are noon, so rounding absorbs the hour a clock change adds or removes.
-		daysAgo := int(math.Round(today.Sub(day).Hours() / 24))
+		daysAgo := int(today.Sub(day).Hours() / 24)
 		groups = append(groups, dayGroup{Date: label, Ago: agoLabel(daysAgo), Incidents: found, Level: worstLevel(found)})
 	}
 	return mergeQuietRuns(groups)
@@ -156,6 +157,18 @@ type historyPage struct {
 }
 
 var impactLevels = map[string]int{"minor": 1, "major": 2, "critical": 3}
+
+// noonOf is noon on the day of t, in t's zone. Days compared at noon stay
+// whole days apart across a clock change.
+func noonOf(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, t.Location())
+}
+
+// calendarDate is the date t falls on where it was read, as midnight UTC, so
+// that stepping it by days never meets a date a timezone skipped.
+func calendarDate(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
 
 // dayLabel names a day the way the lists show it, such as "nov 23, 2026".
 func dayLabel(day time.Time) string {
@@ -200,16 +213,16 @@ func incidentMap(incidents []store.Incident, year int, now time.Time, zone *time
 
 // incidentCalendarWeeks builds one column per week, Sunday on top, one cell per day.
 func incidentCalendarWeeks(totals incidentDayTotals, year int, now time.Time, zone *time.Location) [][]heatCell {
-	// Days are stepped at noon, so "after today" must compare against the end of today.
-	endOfToday := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, zone)
-	first := time.Date(year, time.January, 1, 12, 0, 0, 0, zone)
-	last := time.Date(year, time.December, 31, 12, 0, 0, 0, zone)
+	// Dates are stepped in UTC, where every calendar date exists (see yearDayGroups).
+	today := calendarDate(now.In(zone))
+	first := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+	last := time.Date(year, time.December, 31, 0, 0, 0, 0, time.UTC)
 	day := first.AddDate(0, 0, -int(first.Weekday()))
 	var weeks [][]heatCell
 	for !day.After(last) {
 		week := make([]heatCell, 0, 7)
 		for range 7 {
-			cell := heatCell{Blank: day.Year() != year, Future: day.Year() == year && day.After(endOfToday)}
+			cell := heatCell{Blank: day.Year() != year, Future: day.Year() == year && day.After(today)}
 			if !cell.Blank && !cell.Future {
 				t := totals[day.Format(time.DateOnly)]
 				cell.Level = t.level
@@ -279,15 +292,26 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	zone, zoneName := pageZone(project, r.URL.Query().Get("tz"))
-	now := s.now().In(zone)
+	instance, err := s.store.Instance(ctx)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	choice := visitorZone(r, instance)
+	zone := choice.Zone
+	// The page's own timezone still decides where its years begin and end.
+	yearZone, ok := loadZone(project.Timezone)
+	if !ok {
+		yearZone = instanceZone(instance).Zone
+	}
+	now := s.now().In(yearZone)
 	// An absent or impossible year means the current one.
 	year, err := strconv.Atoi(r.URL.Query().Get("year"))
 	if err != nil || year < 2000 || year > now.Year() {
 		year = now.Year()
 	}
-	from := time.Date(year, time.January, 1, 0, 0, 0, 0, zone)
-	incidents, err := s.store.PublishedIncidentsBetween(ctx, project.ID, from.UnixMilli(), from.AddDate(1, 0, 0).UnixMilli())
+	from := time.Date(year, time.January, 1, 0, 0, 0, 0, yearZone)
+	incidents, err := s.store.PublishedIncidentHistory(ctx, project.ID, from.UnixMilli(), from.AddDate(1, 0, 0).UnixMilli())
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -308,7 +332,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	views := make([]incidentView, 0, len(incidents))
 	for _, in := range incidents {
-		views = append(views, newIncidentView(in, names))
+		views = append(views, incidentView{Incident: in})
 	}
 
 	page := historyPage{
@@ -322,22 +346,33 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		Months:   monthLabels(year, zone),
 		Total:    len(incidents),
 	}
-	if zoneName != project.Timezone {
-		page.TZ = zoneName
+	if choice.Asked {
+		page.TZ = choice.Name
 	}
+	page.Chrome.Zone = choice.Name
 	// Saved links were checked when they were saved, so a problem here is not expected and shows none.
 	page.NavLinks, _ = parseNavLinks(project.NavLinks)
 	groups := yearDayGroups(views, year, now, zone, project.HideQuietDays)
 	// A missing or impossible page number means the first page.
 	requested, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	page.Days, page.Page, page.Older, page.Newer = paginate(groups, requested, timelinePerPage)
-	if year < now.Year() {
-		page.NextYear = year + 1
+	var visible []*store.Incident
+	for _, day := range page.Days {
+		for i := range day.Incidents {
+			visible = append(visible, &day.Incidents[i].Incident)
+		}
 	}
-	instance, err := s.store.Instance(ctx)
-	if err != nil {
+	if err := s.store.LoadIncidentDetails(ctx, visible); err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	for _, day := range page.Days {
+		for i, view := range day.Incidents {
+			day.Incidents[i] = newIncidentView(view.Incident, names)
+		}
+	}
+	if year < now.Year() {
+		page.NextYear = year + 1
 	}
 	query := make(url.Values)
 	if year != now.Year() {

@@ -1,7 +1,7 @@
 {{define "main"}}
 <div class="settings">
 <h1>appearance</h1>
-<p class="muted">how the admin pages and the sign-in page look. each status page has its own look in its settings.</p>
+<p class="muted">set the look of the admin, sign-in page and public homepage. each status page can override the graph fill and favicon.</p>
 {{if .Saved}}{{template "success" "saved."}}{{end}}
 <form method="post" action="/admin/appearance" data-autosave>
   <h2 class="group-title">admin</h2>
@@ -24,30 +24,45 @@
   <h2 class="group-title">graphs</h2>
   <div class="group">
     <div class="srow">
-      <div class="srow-copy" id="graph-fill-label"><span>fill</span><small>what is drawn under the line of a graph. gradient fades out towards the bottom, filled is one flat tint, none is the line alone. a status page or a single monitor can choose its own.</small></div>
+      <div class="srow-copy" id="graph-fill-label"><span>fill</span><small>choose the fill under response time graphs. gradient fades, filled uses a flat tint and none leaves only the line. status pages and monitors can override it.</small></div>
       <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="graph-fill-label">
         {{range .GraphFills}}<label><input type="radio" name="graph_fill" value="{{.}}"{{if eq . $.Instance.GraphFill}} checked{{end}}><span>{{.}}</span></label>{{end}}
       </div></div>
       {{with index .Problems "graph_fill"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
   </div>
-  <h2 class="group-title">public list</h2>
+  <h2 class="group-title">public homepage</h2>
   <div class="group">
     <div class="srow">
-      <div class="srow-copy" id="list-layout-label"><span>layout</span><small>how the front page lists the status pages. rows and cards fill a page, compact is a small card in the middle of the screen.</small></div>
+      <div class="srow-copy" id="list-layout-label"><span>layout</span><small>use rows for a list, cards for a grid or compact for a centered panel.</small></div>
       <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="list-layout-label">
         {{range .ListLayouts}}<label><input type="radio" name="list_layout" value="{{.}}"{{if eq . $.Instance.ListLayout}} checked{{end}}><span>{{.}}</span></label>{{end}}
       </div></div>
       {{with index .Problems "list_layout"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
   </div>
-  <div class="savebar"><button class="button" type="submit">save appearance</button><a class="button quiet" href="/">preview the list</a></div>
+  <div class="savebar"><button class="button" type="submit">save appearance</button><a class="button quiet" href="/">view public homepage</a></div>
+</form>
+<form method="post" action="/admin/appearance/logo" enctype="multipart/form-data" data-autosave>
+  <h2 class="group-title">logo</h2>
+  <div class="group">
+    <div class="srow">
+      <label class="srow-copy" for="logo"><span>logo</span><small>this logo replaces the status icon on the public homepage, incident archive and sign-in page. use png, jpeg, webp, gif or svg up to 512 KB.</small></label>
+      <div class="srow-control">
+        {{with .LogoVersion}}<img class="logo-preview" src="/logo?v={{.}}" width="48" height="48" alt="the current logo">{{end}}
+        <input id="logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"{{if index .Problems "logo"}} aria-invalid="true"{{end}}>
+      </div>
+      {{with index .Problems "logo"}}<p class="problem srow-problem">{{.}}</p>{{end}}
+      {{if .LogoVersion}}<label class="check srow-problem"><input type="checkbox" name="remove_logo"> remove the current logo</label>{{end}}
+    </div>
+  </div>
+  <div class="savebar"><button class="button" type="submit">save logo</button></div>
 </form>
 <form method="post" action="/admin/appearance/favicon" enctype="multipart/form-data" data-autosave>
   <h2 class="group-title">favicon</h2>
   <div class="group">
     <div class="srow">
-      <label class="srow-copy" for="favicon"><span>favicon</span><small>the small icon in the browser tab, on the admin pages, the sign-in page and the public list. a status page without a favicon of its own uses it too. a square png, ico or svg works best, up to 512 KB.</small></label>
+      <label class="srow-copy" for="favicon"><span>favicon</span><small>this browser tab icon is shared across the site. status pages can set their own. use a square png, ico or svg up to 512 KB for best results.</small></label>
       <div class="srow-control">
         {{with .FaviconVersion}}<img class="favicon-preview" src="/favicon.ico?v={{.}}" alt="the current favicon">{{end}}
         <input id="favicon" name="favicon" type="file" accept="image/png,image/x-icon,image/svg+xml,image/gif,image/webp,image/jpeg"{{if index .Problems "favicon"}} aria-invalid="true"{{end}}>
@@ -76,7 +91,7 @@
       {{with index .Problems "login_background"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
-      <label class="srow-copy" for="background"><span>background image</span><small>png, jpeg, webp, gif or svg, up to 2 MB. it is cropped to fill the space.</small></label>
+      <label class="srow-copy" for="background"><span>background image</span><small>use png, jpeg, webp, gif or svg up to 2 MB. the image is cropped to fill the space.</small></label>
       <div class="srow-control">
         {{with .BackgroundVersion}}<img class="background-preview" src="/sign-in-background?v={{.}}" alt="the current background">{{end}}
         <input id="background" name="background" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"{{if index .Problems "background"}} aria-invalid="true"{{end}}>

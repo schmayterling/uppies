@@ -2,6 +2,7 @@ package web
 
 import (
 	"crypto/rand"
+	"encoding/json/jsontext"
 	"fmt"
 	"net"
 	"net/http"
@@ -35,6 +36,13 @@ type apiMonitor struct {
 
 	AutoCreateIncident  string `json:"auto_create_incident"`
 	AutoResolveIncident string `json:"auto_resolve_incident"`
+	IgnoreTLSErrors     bool   `json:"ignore_tls_errors"`
+	HTTPMethod          string `json:"http_method"`
+	AcceptedStatusCodes string `json:"accepted_status_codes"`
+	DANE                bool   `json:"dane"`
+
+	GroupRule string   `json:"group_rule"`
+	MemberIDs []string `json:"member_ids"`
 }
 
 func (m apiMonitor) cursor() string { return m.ID }
@@ -48,16 +56,22 @@ func apiOptionalTime(ms int64) *time.Time {
 }
 
 func monitorJSON(m store.Monitor) apiMonitor {
-	// Targets, keywords, raw errors and push credentials stay out of every API response.
+	// Targets, keywords, request headers, proxy URLs, raw errors and push credentials stay out of API responses.
 	var latency *int64
 	if m.LastCheckAtMs != 0 {
 		latency = &m.LastLatencyMs
+	}
+	memberIDs := make([]string, len(m.MemberIDs))
+	for i, id := range m.MemberIDs {
+		memberIDs[i] = strconv.FormatInt(id, 10)
 	}
 	return apiMonitor{
 		ID: strconv.FormatInt(m.ID, 10), Name: m.Name, Tags: monitorTags(m.Tags), Kind: m.Kind,
 		IntervalS: m.IntervalS, TimeoutMs: m.TimeoutMs, Retries: m.Retries,
 		RetryIntervalS: m.RetryIntervalS, RecoveryChecks: m.RecoveryChecks, Paused: m.Paused,
 		AutoCreateIncident: m.AutoCreateIncident, AutoResolveIncident: m.AutoResolveIncident,
+		IgnoreTLSErrors: m.IgnoreTLSErrors, HTTPMethod: m.HTTPMethod, AcceptedStatusCodes: m.AcceptedStatusCodes, DANE: m.DANE,
+		GroupRule: m.GroupRule, MemberIDs: memberIDs,
 		Status: m.Tracker.Status, StatusSince: time.UnixMilli(m.StatusSinceMs).UTC(),
 		LastCheckAt: apiOptionalTime(m.LastCheckAtMs), LastLatencyMs: latency,
 		LastPushAt: apiOptionalTime(m.LastPushAtMs), CertExpiresAt: apiOptionalTime(m.CertExpiresAtMs),
@@ -77,8 +91,16 @@ type monitorPatch struct {
 	RecoveryChecks *int      `json:"recovery_checks"`
 	Paused         *bool     `json:"paused"`
 
-	AutoCreateIncident  *string `json:"auto_create_incident"`
-	AutoResolveIncident *string `json:"auto_resolve_incident"`
+	AutoCreateIncident  *string        `json:"auto_create_incident"`
+	AutoResolveIncident *string        `json:"auto_resolve_incident"`
+	IgnoreTLSErrors     *bool          `json:"ignore_tls_errors"`
+	HTTPMethod          *string        `json:"http_method"`
+	AcceptedStatusCodes *string        `json:"accepted_status_codes"`
+	HTTPHeaders         jsontext.Value `json:"http_headers"`
+	SOCKSProxy          *string        `json:"socks_proxy"`
+	DANE                *bool          `json:"dane"`
+	GroupRule           *string        `json:"group_rule"`
+	MemberIDs           *[]string      `json:"member_ids"`
 }
 
 func (input monitorPatch) apply(m *store.Monitor) error {
@@ -100,7 +122,7 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		m.Tags = tags
 	}
 
-	oldKind := m.Kind
+	oldKind, oldTarget := m.Kind, m.Target
 	if input.Kind != nil {
 		if !slices.Contains(check.Kinds, *input.Kind) {
 			return invalidAPIField("kind", "Use a supported monitor kind.")
@@ -110,16 +132,13 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 	if input.Target != nil {
 		m.Target = strings.TrimSpace(*input.Target)
 	}
-	if m.Kind == check.KindPush {
+	if m.Kind == check.KindPush || m.Kind == check.KindGroup {
 		if input.Target != nil && m.Target != "" {
-			return invalidAPIField("target", "Push monitors have no target.")
+			return invalidAPIField("target", "Push and group monitors have no target.")
 		}
-		m.Target = check.KindPush
-		if m.PushToken == "" {
-			m.PushToken = rand.Text()
-		}
+		// The schema wants a target, so these kinds store their kind.
+		m.Target = m.Kind
 	} else {
-		m.PushToken = ""
 		if oldKind != m.Kind && input.Target == nil {
 			return invalidAPIField("target", "Supply a target when changing to this monitor kind.")
 		}
@@ -139,6 +158,34 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 			}
 		}
 	}
+	if m.Kind != check.KindPush {
+		m.PushToken = ""
+	} else if m.PushToken == "" {
+		m.PushToken = rand.Text()
+	}
+	if input.GroupRule != nil {
+		if !slices.Contains(store.GroupRules, *input.GroupRule) {
+			return invalidAPIField("group_rule", "Use any or all.")
+		}
+		if m.Kind != check.KindGroup && *input.GroupRule != store.GroupAnyDown {
+			return invalidAPIField("group_rule", "Only group monitors have a group rule.")
+		}
+		m.GroupRule = *input.GroupRule
+	}
+	if input.MemberIDs != nil {
+		ids, err := apiIDs("member_ids", *input.MemberIDs)
+		if err != nil {
+			return err
+		}
+		if m.Kind != check.KindGroup && len(ids) > 0 {
+			return invalidAPIField("member_ids", "Only group monitors have members.")
+		}
+		m.MemberIDs = ids
+	}
+	if m.Kind != check.KindGroup {
+		// Changing a group to another kind clears its members and rule.
+		m.GroupRule, m.MemberIDs = store.GroupAnyDown, nil
+	}
 	if input.Keyword != nil {
 		if m.Kind != check.KindHTTP && *input.Keyword != "" {
 			return invalidAPIField("keyword", "Only HTTP monitors accept a keyword.")
@@ -148,8 +195,86 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 		}
 		m.Keyword = *input.Keyword
 	}
+	if input.IgnoreTLSErrors != nil {
+		if !check.CanIgnoreTLSErrors(m.Kind) && *input.IgnoreTLSErrors {
+			return invalidAPIField("ignore_tls_errors", "Only HTTP, QUIC and SMTP monitors can ignore TLS errors.")
+		}
+		m.IgnoreTLSErrors = *input.IgnoreTLSErrors
+	}
+	if input.DANE != nil {
+		if m.Kind != check.KindHTTP && *input.DANE {
+			return invalidAPIField("dane", "Only HTTP monitors can validate with DANE.")
+		}
+		m.DANE = *input.DANE
+	}
+	if input.HTTPMethod != nil {
+		if !slices.Contains(check.HTTPMethods, *input.HTTPMethod) {
+			return invalidAPIField("http_method", "Use GET or HEAD.")
+		}
+		if m.Kind != check.KindHTTP && *input.HTTPMethod != http.MethodGet {
+			return invalidAPIField("http_method", "Only HTTP monitors can send HEAD.")
+		}
+		m.HTTPMethod = *input.HTTPMethod
+	}
+	if input.AcceptedStatusCodes != nil {
+		value := strings.TrimSpace(*input.AcceptedStatusCodes)
+		if m.Kind != check.KindHTTP && value != "" {
+			return invalidAPIField("accepted_status_codes", "Only HTTP monitors accept custom status codes.")
+		}
+		if err := check.ValidateHTTPStatusCodes(value); err != nil {
+			return invalidAPIField("accepted_status_codes", err.Error()+".")
+		}
+		m.AcceptedStatusCodes = value
+	}
+	if input.SOCKSProxy != nil {
+		value := strings.TrimSpace(*input.SOCKSProxy)
+		if m.Kind != check.KindHTTP && value != "" {
+			return invalidAPIField("socks_proxy", "Only HTTP monitors accept a SOCKS proxy.")
+		}
+		if _, err := check.ParseSOCKSProxy(value); err != nil {
+			return invalidAPIField("socks_proxy", err.Error()+".")
+		}
+		if !creating && input.Target == nil {
+			return invalidAPIField("target", "Supply the target when setting the SOCKS proxy.")
+		}
+		m.SOCKSProxy = value
+	} else if m.Target != oldTarget {
+		m.SOCKSProxy = ""
+	}
+	if input.HTTPHeaders != nil {
+		value := strings.TrimSpace(string(input.HTTPHeaders))
+		headers, err := check.ParseHTTPHeaders(value)
+		if err != nil {
+			return invalidAPIField("http_headers", err.Error()+".")
+		}
+		if len(headers) == 0 {
+			value = ""
+		} else if m.Kind != check.KindHTTP {
+			return invalidAPIField("http_headers", "Only HTTP monitors accept request headers.")
+		}
+		m.HTTPHeaders = value
+	} else if m.Target != oldTarget || input.SOCKSProxy != nil {
+		// A change of routing must not forward headers saved for the old route.
+		m.HTTPHeaders = ""
+	}
+	if oldKind != m.Kind && !check.CanIgnoreTLSErrors(m.Kind) {
+		m.IgnoreTLSErrors = false
+	}
 	if oldKind != m.Kind && m.Kind != check.KindHTTP {
 		m.Keyword = ""
+		m.HTTPMethod = http.MethodGet
+		m.AcceptedStatusCodes = ""
+		m.HTTPHeaders = ""
+		m.SOCKSProxy = ""
+		m.DANE = false
+	}
+	if m.DANE {
+		if err := check.ValidateDANE(m.Target, m.IgnoreTLSErrors); err != nil {
+			return invalidAPIField("dane", err.Error()+".")
+		}
+	}
+	if m.HTTPMethod == http.MethodHead && m.Keyword != "" {
+		return invalidAPIField("keyword", "A HEAD answer has no body to search. Use GET or clear the keyword.")
 	}
 
 	for _, field := range []struct {

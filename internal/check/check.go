@@ -3,10 +3,13 @@ package check
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -20,16 +23,26 @@ import (
 
 // Monitor kinds.
 const (
-	KindHTTP = "http"
-	KindTCP  = "tcp"
-	KindDNS  = "dns"
-	KindPing = "ping"
+	KindHTTP     = "http"
+	KindQUIC     = "quic"
+	KindTCP      = "tcp"
+	KindSMTP     = "smtp"
+	KindPostgres = "postgres"
+	KindDNS      = "dns"
+	KindPing     = "ping"
 	// KindPush monitors are not checked from here: the monitored job reports in.
 	KindPush = "push"
+	// KindGroup monitors are not checked from here: the engine combines their members' states.
+	KindGroup = "group"
 )
 
 // Kinds lists the monitor kinds in the order forms show them.
-var Kinds = []string{KindHTTP, KindTCP, KindDNS, KindPing, KindPush}
+var Kinds = []string{KindHTTP, KindQUIC, KindTCP, KindSMTP, KindPostgres, KindDNS, KindPing, KindPush, KindGroup}
+
+// CanIgnoreTLSErrors reports which checks use the monitor's TLS setting.
+func CanIgnoreTLSErrors(kind string) bool {
+	return kind == KindHTTP || kind == KindQUIC || kind == KindSMTP
+}
 
 // maxKeywordBody caps how much of a response is read when looking for a keyword.
 const maxKeywordBody = 1 << 20
@@ -40,12 +53,42 @@ type Result struct {
 	Latency time.Duration
 	// Error says why the check failed, in words fit for the timeline. Empty when OK.
 	Error string
-	// CertExpiresAt is when the server's certificate expires. Zero unless an HTTPS check connected.
+	// CertExpiresAt is when the server's certificate expires. Zero unless a TLS check connected.
 	CertExpiresAt time.Time
 }
 
-// The per-check deadline comes from the context, so the client itself has none.
+// The per-check deadline comes from the context, so the clients themselves have none.
 var httpClient = &http.Client{}
+
+// insecureHTTPClient accepts any certificate, for monitors that ignore TLS errors.
+var insecureHTTPClient = newInsecureHTTPClient()
+
+func newInsecureHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	return &http.Client{Transport: transport}
+}
+
+// HTTPMethods lists the request methods an HTTP monitor can send, in the order forms show them.
+var HTTPMethods = []string{http.MethodGet, http.MethodHead}
+
+// HTTPOptions are the HTTP settings. QUIC and SMTP over TLS also use IgnoreTLSErrors.
+type HTTPOptions struct {
+	// Method is the request method, GET when empty. A HEAD answer has no body, so it cannot match a keyword.
+	Method string
+	// Keyword is text the response body must contain, empty for none.
+	Keyword string
+	// IgnoreTLSErrors accepts certificates that are self-signed, expired or for another name.
+	IgnoreTLSErrors bool
+	// AcceptedStatusCodes replaces the default 200-299 range when set.
+	AcceptedStatusCodes string
+	// Headers is a JSON object of headers to send to the configured origin.
+	Headers string
+	// SOCKSProxy overrides the process proxy for this monitor alone.
+	SOCKSProxy string
+	// DANE accepts an https server only when its certificates match its DNSSEC-validated TLSA records.
+	DANE bool
+}
 
 // ValidateTarget reports whether target is well formed for the monitor kind.
 func ValidateTarget(kind, target string) error {
@@ -59,6 +102,15 @@ func ValidateTarget(kind, target string) error {
 			return errors.New("the url must start with http:// or https:// and name a host")
 		}
 		return nil
+	case KindQUIC:
+		_, _, _, err := parseQUICTarget(target)
+		return err
+	case KindSMTP:
+		_, _, _, err := parseSMTPTarget(target)
+		return err
+	case KindPostgres:
+		_, _, err := numericHostPort(target)
+		return err
 	case KindTCP:
 		host, port, err := net.SplitHostPort(target)
 		if err != nil || host == "" || port == "" {
@@ -70,7 +122,7 @@ func ValidateTarget(kind, target string) error {
 			return errors.New("the target must be a hostname or address without a scheme or port, for example example.com")
 		}
 		return nil
-	case KindPush:
+	case KindPush, KindGroup:
 		return nil
 	default:
 		return fmt.Errorf("unknown monitor kind %q", kind)
@@ -80,7 +132,7 @@ func ValidateTarget(kind, target string) error {
 var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$`)
 
 // Run performs one check and gives up after timeout.
-func Run(ctx context.Context, kind, target, keyword string, timeout time.Duration) Result {
+func Run(ctx context.Context, kind, target string, options HTTPOptions, timeout time.Duration) Result {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -89,7 +141,13 @@ func Run(ctx context.Context, kind, target, keyword string, timeout time.Duratio
 	var certExpiresAt time.Time
 	switch kind {
 	case KindHTTP:
-		certExpiresAt, err = checkHTTP(ctx, target, keyword)
+		certExpiresAt, err = checkHTTP(ctx, target, options)
+	case KindQUIC:
+		certExpiresAt, err = checkQUIC(ctx, target, options.IgnoreTLSErrors)
+	case KindSMTP:
+		certExpiresAt, err = checkSMTP(ctx, target, options.IgnoreTLSErrors)
+	case KindPostgres:
+		err = checkPostgres(ctx, target)
 	case KindTCP:
 		err = checkTCP(ctx, target)
 	case KindDNS:
@@ -111,13 +169,72 @@ func Run(ctx context.Context, kind, target, keyword string, timeout time.Duratio
 }
 
 // checkHTTP also reports when the server's certificate expires, for HTTPS targets.
-func checkHTTP(ctx context.Context, target, keyword string) (certExpiresAt time.Time, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+func checkHTTP(ctx context.Context, target string, options HTTPOptions) (certExpiresAt time.Time, err error) {
+	codes, err := parseHTTPStatusCodes(options.AcceptedStatusCodes)
+	if err != nil {
+		return certExpiresAt, err
+	}
+	headers, err := ParseHTTPHeaders(options.Headers)
+	if err != nil {
+		return certExpiresAt, err
+	}
+	proxy, err := ParseSOCKSProxy(options.SOCKSProxy)
+	if err != nil {
+		return certExpiresAt, err
+	}
+	method := cmp.Or(options.Method, http.MethodGet)
+	req, err := http.NewRequestWithContext(ctx, method, target, nil)
 	if err != nil {
 		return certExpiresAt, err
 	}
 	req.Header.Set("User-Agent", "uppies")
-	resp, err := httpClient.Do(req)
+	maps.Copy(req.Header, headers)
+	client := httpClient
+	if options.IgnoreTLSErrors {
+		client = insecureHTTPClient
+	}
+	if proxy != nil || options.DANE {
+		transport := cmp.Or(client.Transport, http.DefaultTransport).(*http.Transport).Clone()
+		if proxy != nil {
+			transport.Proxy = http.ProxyURL(proxy)
+		}
+		if options.DANE {
+			transport.TLSClientConfig, err = daneTLSConfig(ctx, req.URL)
+			if err != nil {
+				return certExpiresAt, err
+			}
+		}
+		defer transport.CloseIdleConnections()
+		configured := *client
+		configured.Transport = transport
+		client = &configured
+	}
+	if len(codes) > 0 || len(headers) > 0 || options.DANE {
+		configured := *client
+		configured.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			// A redirect explicitly accepted by the monitor is itself the response to check.
+			if codes.accepts(req.Response.StatusCode) {
+				return http.ErrUseLastResponse
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			// The TLSA records were looked up for the first origin and do not cover another one.
+			if options.DANE && !sameHTTPOrigin(req.URL, via[0].URL) {
+				return errors.New("stopped at a redirect to another origin, which the tlsa records do not cover")
+			}
+			// Any custom header could carry a credential, regardless of its name.
+			if len(headers) > 0 && !sameHTTPOrigin(req.URL, via[0].URL) {
+				for name := range headers {
+					req.Header.Del(name)
+				}
+				req.Header.Set("User-Agent", "uppies")
+			}
+			return nil
+		}
+		client = &configured
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		if urlErr, ok := errors.AsType[*url.Error](err); ok {
 			// Drop the "Get <url>:" prefix. The timeline already names the monitor.
@@ -132,9 +249,10 @@ func checkHTTP(ctx context.Context, target, keyword string) (certExpiresAt time.
 		certExpiresAt = resp.TLS.PeerCertificates[0].NotAfter
 	}
 
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+	if !codes.accepts(resp.StatusCode) {
 		return certExpiresAt, fmt.Errorf("status %d", resp.StatusCode)
 	}
+	keyword := options.Keyword
 	if keyword == "" {
 		return certExpiresAt, nil
 	}

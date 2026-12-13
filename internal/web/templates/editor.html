@@ -6,10 +6,10 @@
       <h1>editor</h1>
       <span class="actions">
         <a class="button quiet" href="/admin/projects/{{.Project.ID}}/settings">{{template "icon" "settings"}}settings</a>
-        <a class="button quiet" href="/s/{{.Project.Slug}}">{{template "icon" "external-link"}}open the page</a>
+        <a class="button quiet" href="/s/{{.Project.Slug}}">{{template "icon" "external-link"}}view status page</a>
       </span>
     </div>
-    {{if .Problems}}{{template "error" "that was not saved. the fields with a problem are marked below."}}{{end}}
+    {{if .Problems}}{{template "error" "changes were not saved. check the fields marked below."}}{{end}}
     <section aria-labelledby="monitors-heading">
       <div class="title-row">
         <h2 id="monitors-heading">monitors</h2>
@@ -25,7 +25,7 @@
             <span class="editor-moves">
               <button class="icon-button" type="submit" name="category_up" value="{{.Category}}" aria-label="move the category {{.Category}} up">{{template "icon" "chevron-up"}}</button>
               <button class="icon-button" type="submit" name="category_down" value="{{.Category}}" aria-label="move the category {{.Category}} down">{{template "icon" "chevron-down"}}</button>
-              <button class="icon-button" type="submit" name="remove_category" value="{{.Category}}" aria-label="remove the category {{.Category}}" title="remove the category, keep its monitors">{{template "icon" "x"}}</button>
+              <button class="icon-button" type="submit" name="remove_category" value="{{.Category}}" aria-label="remove the category {{.Category}}" title="remove category and leave its monitors uncategorized">{{template "icon" "x"}}</button>
             </span>
             {{end}}
           </div>
@@ -41,7 +41,7 @@
               <span class="editor-moves">
                 <button class="icon-button" type="submit" name="up" value="{{.ID}}" aria-label="move {{.Name}} up">{{template "icon" "chevron-up"}}</button>
                 <button class="icon-button" type="submit" name="down" value="{{.ID}}" aria-label="move {{.Name}} down">{{template "icon" "chevron-down"}}</button>
-                <button class="icon-button" type="submit" name="remove" value="{{.ID}}" aria-label="take {{.Name}} off this page" title="take off this page">{{template "icon" "x"}}</button>
+                <button class="icon-button" type="submit" name="remove" value="{{.ID}}" aria-label="remove {{.Name}} from this page" title="remove from this page">{{template "icon" "x"}}</button>
               </span>
               <span class="editor-look">
                 <select name="display-{{.ID}}" aria-label="how {{.Name}} is shown">
@@ -55,7 +55,7 @@
               </span>
             </li>
             {{end}}
-            <li class="empty-row muted">{{if .Category}}nothing in this category yet. drag a monitor here.{{else}}every monitor on this page is in a category.{{end}}</li>
+            <li class="empty-row muted">{{if .Category}}nothing in this category yet. drag a monitor here.{{else}}no monitors without a category.{{end}}</li>
           </ol>
         </section>
         {{end}}
@@ -66,21 +66,21 @@
         </div>
         {{if .Others}}
         <div class="editor-add">
-          <label class="visually-hidden" for="add-monitor">add an existing monitor</label>
+          <label class="visually-hidden" for="add-monitor">choose a monitor</label>
           <select id="add-monitor" name="add">
-            <option value="">add an existing monitor…</option>
+            <option value="">choose a monitor</option>
             {{range .Others}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
           </select>
           <button class="button quiet" type="submit">add</button>
         </div>
         {{end}}
-        <div class="savebar"><button class="button" type="submit">save the list</button></div>
+        <div class="savebar"><button class="button" type="submit">save monitor layout</button></div>
       </form>
-      <p class="hint">drag a monitor, or use its arrows, to change its place or its category. drag a category by its name to move the whole group. taking a monitor off the page does not delete it.</p>
+      <p class="hint">drag monitors or use their arrows to move them. drag a category by its name to move it with its monitors. monitors you remove from this page stay in the monitors list.</p>
     </section>
 
     <section aria-labelledby="look-heading">
-      <h2 id="look-heading">look</h2>
+      <h2 id="look-heading">appearance</h2>
       <form method="post" action="/admin/projects/{{.Project.ID}}/look" data-autosave>
         <div class="group">
           <div class="srow">
@@ -90,7 +90,7 @@
             </div></div>
           </div>
           <div class="srow">
-            <div class="srow-copy" id="accent-label"><span>accent</span></div>
+            <div class="srow-copy" id="accent-label"><span>accent colour</span></div>
             <div class="srow-control"><div class="swatches" role="radiogroup" aria-labelledby="accent-label">
               {{range .Choices.Swatches}}<label class="swatch swatch-{{.}}"><input type="radio" name="accent_hue" value="{{.}}"{{if eq . $.Project.AccentHue}} checked{{end}}><span class="visually-hidden">hue {{.}}</span></label>{{end}}
               {{if .CustomHue}}<label class="swatch swatch-custom"><input type="radio" name="accent_hue" value="{{.Project.AccentHue}}" checked><span class="visually-hidden">the custom hue {{.Project.AccentHue}}</span></label>{{end}}
@@ -130,14 +130,14 @@
             <span class="srow-control"><input class="switch" type="checkbox" name="hide_quiet_days"{{if .Project.HideQuietDays}} checked{{end}}></span>
           </label>
           <div class="srow" data-stack>
-            <label class="srow-copy" for="custom_css"><span>custom css</span><small>added after the page's own styles.</small></label>
+            <label class="srow-copy" for="custom_css"><span>custom css</span><small>use css to change colours, sizes or spacing on this status page.</small></label>
             <textarea id="custom_css" name="custom_css" rows="6" maxlength="20000" spellcheck="false"{{if index .Problems "custom_css"}} aria-invalid="true"{{end}}>{{.Project.CustomCSS}}</textarea>
             {{with index .Problems "custom_css"}}<p class="problem srow-problem">{{.}}</p>{{end}}
           </div>
         </div>
-        <div class="savebar"><button class="button" type="submit">save the look</button></div>
+        <div class="savebar"><button class="button" type="submit">save appearance</button></div>
       </form>
-      <p class="hint">the name, links, timezone, logo and the rest are under <a href="/admin/projects/{{.Project.ID}}/settings">settings</a>.</p>
+      <p class="hint">change the name, links or logo in <a href="/admin/projects/{{.Project.ID}}/settings">settings</a>.</p>
     </section>
   </div>
   <div class="editor-preview">

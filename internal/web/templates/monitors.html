@@ -4,7 +4,7 @@
     <h1>monitors</h1>
     {{if ne .Chrome.Role "viewer"}}<a class="button" href="/admin/monitors/new">{{template "icon" "plus"}}new monitor</a>{{end}}
   </div>
-  <p class="muted">everything uppies checks. a monitor belongs to the install and can appear on one or more status pages.</p>
+  <p class="muted">add a monitor to one or more status pages from each page's editor. set its category separately on each page.</p>
 </header>
 {{if .Rows}}
 <div class="table-search" role="search" hidden>
@@ -13,7 +13,7 @@
     <div class="field">
       <label class="visually-hidden" for="filter-state">state</label>
       <select id="filter-state" data-table-filter="state">
-        <option value="">all states</option><option value="ok">operational</option><option value="down">down</option><option value="paused">paused</option><option value="none">waiting</option>
+        <option value="">all states</option><option value="ok">operational</option><option value="down">down</option><option value="paused">paused</option><option value="none">status unconfirmed</option>
       </select>
     </div>
     <div class="field">
@@ -45,11 +45,11 @@
 {{if ne .Chrome.Role "viewer"}}<form method="post" action="/admin/monitors/order" data-order id="searched-table">{{else}}<div id="searched-table">{{end}}
   <div class="panel table-scroll">
   <table class="dense">
-    <thead><tr><th scope="col" class="grip-cell"><span class="visually-hidden">drag to reorder</span></th><th scope="col">monitor</th><th scope="col">state</th><th scope="col">status pages</th><th scope="col">last check</th><th scope="col" class="number">latency</th></tr></thead>
+    <thead><tr>{{if ne .Chrome.Role "viewer"}}<th scope="col" class="grip-cell"><span class="visually-hidden">drag to reorder</span></th>{{end}}<th scope="col">monitor</th><th scope="col">state</th><th scope="col">status pages</th><th scope="col">last check</th><th scope="col" class="number">response time</th></tr></thead>
     <tbody>
       {{range .Rows}}
-      <tr draggable="{{ne $.Chrome.Role "viewer"}}" data-drag="row" data-state="{{if .Paused}}paused{{else}}{{.State}}{{end}}" data-kind="{{.Kind}}" data-page="{{range .Pages}} {{.ID}}{{else}}none{{end}}" data-tag="{{range .TagList}} {{.Key}}{{end}}" data-search-text="{{.Name}}{{if and (ne $.Chrome.Role "viewer") (ne .Kind "push")}} {{.Target}}{{end}} {{.Word}} {{.Tags}}{{range .Pages}} {{.Name}}{{end}}">
-        <td class="grip-cell"><span class="order-grip" aria-hidden="true">{{template "icon" "grip"}}</span></td>
+      <tr{{if ne $.Chrome.Role "viewer"}} draggable="true" data-drag="row"{{end}} data-state="{{if .Paused}}paused{{else}}{{.State}}{{end}}" data-kind="{{.Kind}}" data-page="{{range .Pages}} {{.ID}}{{else}}none{{end}}" data-tag="{{range .TagList}} {{.Key}}{{end}}" data-search-text="{{.Name}}{{if and (ne $.Chrome.Role "viewer") (ne .Kind "push") (ne .Kind "group")}} {{.Target}}{{end}} {{.Word}} {{.Tags}}{{range .Pages}} {{.Name}}{{end}}">
+        {{if ne $.Chrome.Role "viewer"}}<td class="grip-cell"><span class="order-grip" aria-hidden="true">{{template "icon" "grip"}}</span></td>{{end}}
         <th scope="row">
           {{if ne $.Chrome.Role "viewer"}}<input type="hidden" name="item" value="m:{{.ID}}"><a class="with-icon" href="/admin/monitors/{{.ID}}" title="{{.Name}}">{{else}}<span class="with-icon">{{end}}{{template "icon" (kindIcon .Kind)}}{{.Name}}{{if ne $.Chrome.Role "viewer"}}</a>{{else}}</span>{{end}}
           {{if ne $.Chrome.Role "viewer"}}{{template "monitor-target-note" (pair .Monitor "")}}{{end}}
@@ -59,8 +59,8 @@
           <span class="state state-{{.State}}">{{template "mark" .State}}{{.Word}}</span>
           {{if and .LastError (eq .State "down") (ne $.Chrome.Role "viewer")}}{{template "table-note" .LastError}}{{end}}
         </td>
-        <td>{{if .Pages}}{{if eq $.Chrome.Role "admin"}}{{template "table-page-links" .Pages}}{{else}}{{range $i, $page := .Pages}}{{if $i}}, {{end}}{{$page.Name}}{{end}}{{end}}{{else}}<span class="muted">on none</span>{{end}}</td>
-        <td>{{if .LastCheckAtMs}}<time datetime="{{rfc3339 .LastCheckAtMs}}">{{utc .LastCheckAtMs}}</time>{{else}}<span class="muted">not yet</span>{{end}}</td>
+        <td>{{if .Pages}}{{if eq $.Chrome.Role "admin"}}{{template "table-page-links" .Pages}}{{else}}{{range $i, $page := .Pages}}{{if $i}}, {{end}}{{$page.Name}}{{end}}{{end}}{{else}}<span class="muted">none</span>{{end}}</td>
+        <td>{{if .LastCheckAtMs}}<time datetime="{{rfc3339 .LastCheckAtMs}}">{{local $.Chrome.Location .LastCheckAtMs}}</time>{{else}}<span class="muted">not yet</span>{{end}}</td>
         <td class="number">{{if and .LastCheckAtMs (eq .State "ok") (ne .Kind "push")}}{{.LastLatencyMs}} ms{{end}}</td>
       </tr>
       {{end}}
@@ -68,8 +68,8 @@
   </table>
   <p class="empty" data-search-empty hidden>no monitors match.</p>
   </div>
-{{if ne .Chrome.Role "viewer"}}</form><p class="hint" data-order-hint>drag a monitor to change its place in this list.</p>{{else}}</div>{{end}}
+{{if ne .Chrome.Role "viewer"}}</form><p class="hint" data-order-hint>drag a monitor to reorder the list.</p>{{else}}</div>{{end}}
 {{else}}
-<p class="panel empty">no monitors yet. {{if ne .Chrome.Role "viewer"}}<a href="/admin/monitors/new">add the first one</a> to start checking.{{end}}</p>
+<p class="panel empty">no monitors yet. {{if ne .Chrome.Role "viewer"}}<a href="/admin/monitors/new">create a monitor</a> to start checking.{{end}}</p>
 {{end}}
 {{end}}

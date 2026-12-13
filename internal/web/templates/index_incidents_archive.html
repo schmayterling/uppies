@@ -22,7 +22,7 @@
   </div>
   {{template "index-incident-timeline" .IncidentHistory}}
   {{if or .HasCursor .IncidentHistory.Older}}
-  <nav class="actions pager" aria-label="pages of the incident history">
+  <nav class="actions pager" aria-label="incident history pages">
     {{if .HasCursor}}<a class="button quiet" href="/incidents{{if .Filtered}}?year={{.Calendar.Year}}{{end}}">newest incidents</a>{{end}}
     {{with .IncidentHistory.Older}}<a class="button quiet" href="/incidents?before={{.}}{{if $.Filtered}}&amp;year={{$.Calendar.Year}}{{end}}">older incidents</a>{{end}}
   </nav>

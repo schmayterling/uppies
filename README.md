@@ -73,6 +73,13 @@ separated list through the environment. A non-empty environment value
 overrides the **Instance** setting; if it is unset or empty, the saved setting
 is used.
 
+If you forget a password, `reset-password` prints a new one and signs the account out everywhere. Point it at the server's database, and add `-db-backend` if the server uses one.
+
+```sh
+docker compose -f compose.sqlite.yaml exec uppies /uppies reset-password -db /data/uppies.db <username>
+./uppies reset-password -db uppies.db <username>
+```
+
 [API reference](API.md) · [Roadmap](ROADMAP.md)
 
 ## License

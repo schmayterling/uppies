@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"uppies/internal/alert"
@@ -17,13 +16,15 @@ import (
 
 const announcementLimit = 1000
 
+// descriptionLimit is the longest status page description, matching the schema.
+const descriptionLimit = 2000
+
 var announcementColors = []string{"blue", "green", "amber", "red", "neutral", "accent"}
 
 type settingsPage struct {
 	AnnouncementColors []string
 	Chrome             chrome
 	Project            store.Project
-	Zones              []string
 	Themes             []string
 	Backfills          []string
 	Swatches           []int
@@ -61,7 +62,6 @@ func (s *Server) settingsPage(r *http.Request) (settingsPage, error) {
 		return page, err
 	}
 	page.Chrome = s.adminChrome(r, page.Project.Name+" settings")
-	page.Zones = zoneChoices(page.Project, page.Project.Timezone)
 	page.CustomHue = !slices.Contains(accentSwatches, page.Project.AccentHue)
 	page.Images, err = s.store.ProjectImageVersions(r.Context(), id)
 	if err != nil {
@@ -113,7 +113,7 @@ func announcementText(form url.Values, field, current string, problems map[strin
 	}
 	text := strings.TrimSpace(strings.ReplaceAll(form.Get(field), "\r", ""))
 	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > announcementLimit || strings.ContainsRune(text, 0) {
-		problems[field] = "use up to 1000 characters of plain text."
+		problems[field] = "use up to 1000 characters."
 	}
 	return text
 }
@@ -138,6 +138,10 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	p := page.Project
 	p.Name = strings.TrimSpace(form.Get("name"))
 	p.Tagline = strings.TrimSpace(form.Get("tagline"))
+	// An older form without the description keeps the one saved.
+	if form.Has("description") {
+		p.Description = strings.TrimSpace(strings.ReplaceAll(form.Get("description"), "\r", ""))
+	}
 	if form.Has("homepage_url") {
 		p.HomepageURL = strings.TrimSpace(form.Get("homepage_url"))
 	}
@@ -152,11 +156,14 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	if _, problem := parseNavLinks(p.NavLinks); problem != "" {
 		problems["nav_links"] = problem
 	} else if len(p.NavLinks) > 2000 {
-		problems["nav_links"] = "the links are too long."
+		problems["nav_links"] = "use up to 2,000 bytes for navbar links."
 	}
 	p.ShowPoweredBy = form.Get("show_powered_by") == "on"
 	p.NoIndex = form.Get("noindex") == "on"
-	p.Timezone = strings.TrimSpace(form.Get("timezone"))
+	// The form no longer offers the page's timezone. One sent by an older form is still checked and kept.
+	if form.Has("timezone") {
+		p.Timezone = strings.TrimSpace(form.Get("timezone"))
+	}
 	p.Domain = strings.ToLower(strings.TrimSpace(form.Get("domain")))
 	p.AccentHue = formInt(form, "accent_hue", 0, 360, problems)
 	if custom := strings.TrimSpace(form.Get("accent_hue_custom")); custom != "" {
@@ -174,17 +181,20 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	p.Backfill = choice(form, "backfill", backfills, p.Backfill, problems)
 
 	if p.Name == "" || len(p.Name) > 120 {
-		problems["name"] = "give the status page a name of 1 to 120 characters."
+		problems["name"] = "give the status page a name of up to 120 bytes."
 	}
 	if len(p.Tagline) > 200 {
 		problems["tagline"] = "keep the tagline to 200 characters."
 	}
+	if utf8.RuneCountInString(p.Description) > descriptionLimit {
+		problems["description"] = fmt.Sprintf("keep the description to %d characters.", descriptionLimit)
+	}
 	if p.HomepageURL == "" && p.NavbarLink == "homepage" {
-		problems["homepage_url"] = "enter a homepage for the logo and name to open."
+		problems["homepage_url"] = "enter a site homepage url or choose a different logo and name link."
 	}
 	if p.HomepageURL != "" {
 		if len(p.HomepageURL) > 2048 {
-			problems["homepage_url"] = "the url is too long."
+			problems["homepage_url"] = "use up to 2,048 bytes for the site homepage url."
 		} else if err := alert.ValidateURL(p.HomepageURL); err != nil {
 			problems["homepage_url"] = err.Error() + "."
 		}
@@ -193,18 +203,17 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		problems["theme"] = "choose a theme."
 	}
 	if len(p.CustomCSS) > 20000 {
-		problems["custom_css"] = "keep the custom css to 20000 characters."
+		problems["custom_css"] = "use up to 20,000 bytes of custom css."
 	}
 	if len(p.FooterText) > 500 {
 		problems["footer_text"] = "keep the footer text to 500 characters."
 	}
-	if _, err := time.LoadLocation(p.Timezone); err != nil || p.Timezone == "" || len(p.Timezone) > 64 {
+	if _, ok := loadZone(p.Timezone); !ok {
 		problems["timezone"] = "choose a timezone."
 		p.Timezone = page.Project.Timezone
 	}
-	page.Zones = zoneChoices(page.Project, p.Timezone)
 	if p.Domain != "" && (len(p.Domain) > 253 || !domainPattern.MatchString(p.Domain)) {
-		problems["domain"] = "enter a hostname without http:// or a path, for example status.example.com."
+		problems["domain"] = "enter only a hostname, for example status.example.com."
 	}
 	page.Project = p
 	if len(problems) == 0 {

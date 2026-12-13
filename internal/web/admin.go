@@ -85,11 +85,13 @@ func (s *Server) adminChrome(r *http.Request, title string) chrome {
 			c.Role = user.Role
 		}
 	}
-	if instance, err := s.store.Instance(r.Context()); err != nil {
+	instance, err := s.store.Instance(r.Context())
+	if err != nil {
 		s.log.Error("load instance settings", "path", r.URL.Path, "error", err)
 	} else {
 		c.Brand = instance.Name
 	}
+	c.Location = instanceZone(instance).Zone
 	logos, err := s.store.LogoVersions(r.Context())
 	if err != nil {
 		s.log.Error("load sidebar logos", "path", r.URL.Path, "error", err)
@@ -238,7 +240,7 @@ func (s *Server) dashboard(r *http.Request) (dashboardPage, error) {
 			}
 			if draftID, drafted := draftOf[row.ID]; drafted {
 				listed[draftID] = true
-				item.Note = "a draft incident is ready to publish"
+				item.Note = "unpublished incident draft"
 				item.Href = fmt.Sprintf("/admin/incidents/%d", draftID)
 			}
 			page.Attention = append(page.Attention, item)
@@ -258,7 +260,7 @@ func (s *Server) dashboard(r *http.Request) (dashboardPage, error) {
 			page.OpenIncidents++
 			item.Note = "open incident, " + in.Status
 		} else {
-			item.Note = "draft incident, not on the status page"
+			item.Note = "unpublished incident draft"
 		}
 		page.Attention = append(page.Attention, item)
 	}
@@ -360,10 +362,10 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	slug := strings.TrimSpace(r.PostForm.Get("slug"))
 	problems := make(map[string]string)
 	if name == "" || len(name) > 120 {
-		problems["name"] = "give the status page a name of 1 to 120 characters."
+		problems["name"] = "give the status page a name of up to 120 bytes."
 	}
 	if !slugPattern.MatchString(slug) {
-		problems["slug"] = "use lowercase letters, digits and hyphens, for example my-product."
+		problems["slug"] = "use 1 to 64 lowercase letters, digits or hyphens. start and end with a letter or digit, for example my-product."
 	}
 
 	var id int64
@@ -427,6 +429,8 @@ type projectPage struct {
 	// Maintenance holds the running and upcoming windows.
 	Maintenance []store.MaintenanceWindow
 	Zone        *time.Location
+	// ZoneName names Zone, the install's default, for the maintenance form.
+	ZoneName string
 	// Window holds the new-window form's values after a failed submit.
 	Window   maintenanceForm
 	Problems map[string]string
@@ -484,7 +488,7 @@ func (s *Server) handleCreateMaintenance(w http.ResponseWriter, r *http.Request)
 	}
 	form.MonitorIDs = selected
 	if apiText("title", form.Title, 1, 200) != nil {
-		problems["title"] = "give the window a title of 1 to 200 characters."
+		problems["title"] = "give the maintenance window a title of 1 to 200 characters."
 	}
 	starts, err := time.ParseInLocation(dateTimeLayout, form.Starts, page.Zone)
 	if err != nil {
@@ -496,11 +500,11 @@ func (s *Server) handleCreateMaintenance(w http.ResponseWriter, r *http.Request)
 		ends, err = time.ParseInLocation(dateTimeLayout, form.Ends, page.Zone)
 		switch {
 		case err != nil:
-			problems["ends"] = "choose when it ends."
+			problems["ends"] = "choose an end time or select until further notice."
 		case !ends.After(starts):
 			problems["ends"] = "the end must be after the start."
 		case !ends.After(now):
-			problems["ends"] = "the end is already in the past."
+			problems["ends"] = "choose an end time in the future."
 		}
 	}
 	if len(problems) > 0 {
@@ -563,10 +567,7 @@ func (s *Server) projectPage(r *http.Request) (projectPage, error) {
 	if err != nil {
 		return projectPage{}, err
 	}
-	zone, err := time.LoadLocation(project.Timezone)
-	if err != nil {
-		zone = time.UTC // the zone was valid when saved, so only a system without zone data lands here
-	}
+	choice := s.adminZone(ctx)
 	// A missing or malformed "before" means the first page.
 	beforeID, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
 	events, err := s.store.Events(ctx, id, max(beforeID, 0), timelinePageSize+1)
@@ -611,7 +612,8 @@ func (s *Server) projectPage(r *http.Request) (projectPage, error) {
 		Saved:       r.URL.Query().Get("saved") == "1",
 		Incidents:   incidents,
 		Maintenance: windows,
-		Zone:        zone,
+		Zone:        choice.Zone,
+		ZoneName:    choice.Name,
 	}
 	if len(events) > timelinePageSize {
 		events = events[:timelinePageSize]
@@ -639,11 +641,15 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 
 // kindLabels names each monitor kind in the form.
 var kindLabels = map[string]string{
-	check.KindHTTP: "http or https request",
-	check.KindTCP:  "tcp port",
-	check.KindDNS:  "dns name",
-	check.KindPing: "ping",
-	check.KindPush: "push, for scheduled jobs that report in",
+	check.KindHTTP:     "http or https request",
+	check.KindQUIC:     "quic",
+	check.KindTCP:      "tcp port",
+	check.KindSMTP:     "smtp",
+	check.KindPostgres: "postgresql",
+	check.KindDNS:      "dns name",
+	check.KindPing:     "ping",
+	check.KindPush:     "push",
+	check.KindGroup:    "group",
 }
 
 // displayLabels says what each status page display shows.
@@ -657,7 +663,8 @@ var displayLabels = map[string]string{
 // kindIcons and channelIcons name the icon in static/icons.svg for each kind.
 var kindIcons = map[string]string{
 	check.KindHTTP: "globe", check.KindTCP: "plug", check.KindDNS: "network",
-	check.KindPing: "activity", check.KindPush: "timer",
+	check.KindPing: "activity", check.KindPush: "timer", check.KindQUIC: "network",
+	check.KindSMTP: "mail", check.KindPostgres: "plug", check.KindGroup: "folder",
 }
 
 var channelIcons = map[string]string{"webhook": "webhook", "discord": "discord", "slack": "hash", "email": "mail"}
@@ -703,8 +710,27 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	problems := make(map[string]string)
 	m.Name = strings.TrimSpace(form.Get("name"))
 	m.Kind = form.Get("kind")
+	oldTarget, oldProxy := m.Target, m.SOCKSProxy
 	m.Target = strings.TrimSpace(form.Get("target"))
 	m.Keyword = form.Get("keyword")
+	m.IgnoreTLSErrors = form.Get("ignore_tls_errors") == "on"
+	m.DANE = form.Get("dane") == "on"
+	if form.Has("http_method") {
+		m.HTTPMethod = form.Get("http_method")
+	}
+	if form.Has("accepted_status_codes") {
+		m.AcceptedStatusCodes = strings.TrimSpace(form.Get("accepted_status_codes"))
+	}
+	if form.Has("socks_proxy") {
+		m.SOCKSProxy = strings.TrimSpace(form.Get("socks_proxy"))
+	} else if m.Target != oldTarget {
+		m.SOCKSProxy = ""
+	}
+	if form.Has("http_headers") {
+		m.HTTPHeaders = strings.TrimSpace(form.Get("http_headers"))
+	} else if m.Target != oldTarget || m.SOCKSProxy != oldProxy {
+		m.HTTPHeaders = ""
+	}
 	m.Paused = form.Get("paused") == "on"
 	if form.Has("tags") {
 		m.Tags = strings.Join(monitorTags(form.Get("tags")), ", ")
@@ -714,20 +740,63 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 	}
 
 	if m.Name == "" || len(m.Name) > 120 {
-		problems["name"] = "give the monitor a name of 1 to 120 characters."
+		problems["name"] = "give the monitor a name of up to 120 bytes."
 	}
 	if len(m.Target) > 2048 {
-		problems["target"] = "the target is too long."
+		problems["target"] = "use up to 2,048 bytes for the target."
 	} else if err := check.ValidateTarget(m.Kind, m.Target); err != nil {
 		problems["target"] = err.Error() + "."
 	}
+	if !check.CanIgnoreTLSErrors(m.Kind) {
+		m.IgnoreTLSErrors = false
+	}
 	if m.Kind != check.KindHTTP {
 		m.Keyword = ""
+		m.HTTPMethod = http.MethodGet
+		m.AcceptedStatusCodes = ""
+		m.HTTPHeaders = ""
+		m.SOCKSProxy = ""
+		m.DANE = false
+	}
+	if m.DANE {
+		if err := check.ValidateDANE(m.Target, m.IgnoreTLSErrors); err != nil {
+			problems["dane"] = err.Error() + "."
+		}
+	}
+	if _, err := check.ParseSOCKSProxy(m.SOCKSProxy); err != nil {
+		problems["socks_proxy"] = err.Error() + "."
+	}
+	headers, err := check.ParseHTTPHeaders(m.HTTPHeaders)
+	if err != nil {
+		problems["http_headers"] = err.Error() + "."
+	} else if len(headers) == 0 {
+		m.HTTPHeaders = ""
+	}
+	if err := check.ValidateHTTPStatusCodes(m.AcceptedStatusCodes); err != nil {
+		problems["accepted_status_codes"] = err.Error() + "."
+	}
+	if !slices.Contains(check.HTTPMethods, m.HTTPMethod) {
+		problems["http_method"] = "choose GET or HEAD."
+	}
+	if m.HTTPMethod == http.MethodHead && m.Keyword != "" {
+		problems["keyword"] = "use GET or clear the keyword. HEAD responses have no body to search."
+	}
+	m.GroupRule, m.MemberIDs = store.GroupAnyDown, nil
+	if m.Kind == check.KindGroup {
+		m.GroupRule = form.Get("group_rule")
+		if !slices.Contains(store.GroupRules, m.GroupRule) {
+			problems["group_rule"] = "choose when the group is down."
+		}
+		m.MemberIDs = formIDs(form["member"])
+		slices.Sort(m.MemberIDs)
+		m.MemberIDs = slices.Compact(m.MemberIDs)
+	}
+	if m.Kind == check.KindPush || m.Kind == check.KindGroup {
+		// The schema wants a target. Push and group monitors have none, so they store their kind.
+		m.Target = m.Kind
+		delete(problems, "target")
 	}
 	if m.Kind == check.KindPush {
-		// The schema wants a target. A push monitor has none, so it stores its kind.
-		m.Target = check.KindPush
-		delete(problems, "target")
 		if m.PushToken == "" {
 			m.PushToken = rand.Text()
 		}
@@ -821,19 +890,19 @@ func (s *Server) handleCreateIncident(w http.ResponseWriter, r *http.Request) {
 		Published:   form.Get("action") == "publish",
 		StartedAtMs: now,
 	}
-	for _, raw := range form["monitor"] {
-		if monitorID, err := strconv.ParseInt(raw, 10, 64); err == nil {
-			in.MonitorIDs = append(in.MonitorIDs, monitorID)
-		}
-	}
 	update := store.IncidentUpdate{
 		Title: strings.TrimSpace(form.Get("update_title")),
 		Body:  strings.TrimSpace(form.Get("message")),
 	}
 
 	problems := make(map[string]string)
+	monitorIDs, err := apiIDs("monitor_ids", form["monitor"])
+	if err != nil {
+		problems["monitor_ids"] = "choose monitors from this status page."
+	}
+	in.MonitorIDs = monitorIDs
 	if in.Title == "" || len(in.Title) > 200 {
-		problems["title"] = "give the incident a title of 1 to 200 characters."
+		problems["title"] = "give the incident a title of up to 200 bytes."
 	}
 	if !slices.Contains(store.IncidentImpacts, in.Impact) {
 		problems["impact"] = "choose an impact."
@@ -845,7 +914,7 @@ func (s *Server) handleCreateIncident(w http.ResponseWriter, r *http.Request) {
 		problems["update_title"] = "use up to 200 characters for the update title."
 	}
 	if update.Body == "" || len(update.Body) > 5000 {
-		problems["message"] = "write a first update of 1 to 5000 characters."
+		problems["message"] = "write a first update of up to 5,000 bytes."
 	}
 	if len(problems) > 0 {
 		page.Incident, page.Update, page.Problems = in, update, problems
@@ -868,6 +937,11 @@ type incidentPage struct {
 	Statuses []string
 	Update   store.IncidentUpdate
 	Problems map[string]string
+	// Editing is the ID of the update whose edit form failed, with what was
+	// typed in EditDraft and its problems in EditProblems.
+	Editing      int64
+	EditDraft    store.IncidentUpdate
+	EditProblems map[string]string
 }
 
 func (s *Server) incidentPage(r *http.Request) (incidentPage, error) {
@@ -931,7 +1005,7 @@ func (s *Server) handleAddIncidentUpdate(w http.ResponseWriter, r *http.Request)
 		problems["update_title"] = "use up to 200 characters for the update title."
 	}
 	if update.Body == "" || len(update.Body) > 5000 {
-		problems["message"] = "write an update of 1 to 5000 characters."
+		problems["message"] = "write an update of up to 5,000 bytes."
 	}
 	if len(problems) > 0 {
 		page.Update, page.Problems = update, problems
@@ -939,6 +1013,46 @@ func (s *Server) handleAddIncidentUpdate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := s.store.AddIncidentUpdate(r.Context(), page.Incident.ID, update); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, fmt.Sprintf("/admin/incidents/%d", page.Incident.ID), http.StatusSeeOther)
+}
+
+// handleEditIncidentUpdate saves a new title and text for an earlier update.
+func (s *Server) handleEditIncidentUpdate(w http.ResponseWriter, r *http.Request) {
+	page, err := s.incidentPage(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	updateID, err := strconv.ParseInt(r.PathValue("update"), 10, 64)
+	if err != nil {
+		s.fail(w, r, store.ErrNotFound)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	draft := store.IncidentUpdate{
+		ID:    updateID,
+		Title: strings.TrimSpace(r.PostForm.Get("update_title")),
+		Body:  strings.TrimSpace(r.PostForm.Get("message")),
+	}
+	problems := make(map[string]string)
+	if apiText("update_title", draft.Title, 0, incidentUpdateTitleLimit) != nil {
+		problems["update_title"] = "use up to 200 characters for the update title."
+	}
+	if draft.Body == "" || len(draft.Body) > 5000 {
+		problems["message"] = "write an update of up to 5,000 bytes."
+	}
+	if len(problems) > 0 {
+		page.Editing, page.EditDraft, page.EditProblems = updateID, draft, problems
+		s.render(w, r, http.StatusUnprocessableEntity, "incident.html", page)
+		return
+	}
+	if err := s.store.EditIncidentUpdate(r.Context(), page.Incident.ID, updateID, draft.Title, draft.Body); err != nil {
 		s.fail(w, r, err)
 		return
 	}

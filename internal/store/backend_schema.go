@@ -11,7 +11,7 @@ import (
 //go:embed schema/*.sql
 var backendSchemas embed.FS
 
-const backendSchemaVersion = 28
+const backendSchemaVersion = 40
 
 const schemaTable = `create table if not exists uppies_schema (
 	id integer primary key check (id = 1),
@@ -63,6 +63,16 @@ func (s *Store) applyBackendSchema(ctx context.Context, q queries) error {
 	if err := q.QueryRowContext(ctx, "select version from uppies_schema where id = 1").Scan(&version); err != nil {
 		return err
 	}
+	if (version == 27 || version == 28) &&
+		backendSchemaHasObject(ctx, q, "table", "oidc_identities", "") &&
+		!backendSchemaHasObject(ctx, q, "column", "projects", "description") {
+		// This branch used versions 27–28 for OIDC and ACL. Rewind to the
+		// common schema so upstream migrations 27–38 are not skipped.
+		if _, err := q.ExecContext(ctx, "update uppies_schema set version = 26 where id = 1"); err != nil {
+			return err
+		}
+		version = 26
+	}
 	dialect := map[Backend]string{
 		Postgres: "postgres", TursoPG: "postgres",
 		MariaDB: "mariadb", TursoSQLite: "turso",
@@ -83,6 +93,13 @@ func (s *Store) applyBackendSchema(ctx context.Context, q queries) error {
 		default:
 			return fmt.Errorf("schema version %d is unsupported for %s by this build (expected %d)", version, s.Backend(), backendSchemaVersion)
 		}
+		if version > 0 && target == 40 && backendSchemaHasAccountACL(ctx, q) {
+			if _, err := q.ExecContext(ctx, "update uppies_schema set version = ? where id = 1", target); err != nil {
+				return err
+			}
+			version = target
+			continue
+		}
 		if err := applySchemaFile(ctx, q, filename); err != nil {
 			return err
 		}
@@ -92,6 +109,29 @@ func (s *Store) applyBackendSchema(ctx context.Context, q queries) error {
 		version = target
 	}
 	return nil
+}
+
+func backendSchemaHasObject(ctx context.Context, q queries, kind, table, name string) bool {
+	var query string
+	switch kind {
+	case "table":
+		query = "select 1 from " + table + " where 1 = 0"
+	case "column":
+		query = "select " + name + " from " + table + " where 1 = 0"
+	default:
+		return false
+	}
+	rows, err := q.QueryContext(ctx, query)
+	if err != nil {
+		return false
+	}
+	return rows.Close() == nil
+}
+
+func backendSchemaHasAccountACL(ctx context.Context, q queries) bool {
+	return backendSchemaHasObject(ctx, q, "column", "users", "email") &&
+		backendSchemaHasObject(ctx, q, "column", "users", "role") &&
+		backendSchemaHasObject(ctx, q, "table", "password_resets", "")
 }
 
 func applySchemaFile(ctx context.Context, q queries, filename string) error {

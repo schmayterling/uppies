@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 )
 
@@ -186,6 +187,19 @@ func (s *Store) Incident(ctx context.Context, incidentID int64) (Incident, error
 	return incidents[0], nil
 }
 
+// EditIncidentUpdate changes the title and text of one of an incident's
+// updates. Its status and time stay as posted, so the incident's lifecycle
+// does not change. It returns ErrNotFound when the update is not the incident's.
+func (s *Store) EditIncidentUpdate(ctx context.Context, incidentID, updateID int64, title, body string) error {
+	res, err := s.db.ExecContext(ctx,
+		"update incident_updates set title = ?, body = ? where id = ? and incident_id = ?",
+		title, body, updateID, incidentID)
+	if err != nil {
+		return err
+	}
+	return requireOneRow(res)
+}
+
 // PublishedIncidents returns a project's public incidents that started at or
 // after sinceMs or are still open, newest first.
 func (s *Store) PublishedIncidents(ctx context.Context, projectID, sinceMs int64) ([]Incident, error) {
@@ -212,76 +226,101 @@ func scanIncident(row rowScanner, in *Incident, extra ...any) error {
 	return row.Scan(append(columns, extra...)...)
 }
 
-// incidents loads the newest incidents matching the condition, then their
-// updates and monitors with one query each. args holds the condition's
-// values followed by the row limit.
+const newestIncidentsFirst = " order by i.started_at_ms desc, i.id desc"
+
 func (s *Store) incidents(ctx context.Context, condition string, args ...any) ([]Incident, error) {
-	const newestFirst = " order by i.started_at_ms desc, i.id desc"
-	rows, err := s.db.QueryContext(ctx,
-		"select "+incidentSummaryColumns+" from incidents i where "+condition+newestFirst+" limit ?", args...)
+	incidents, err := s.incidentSummaries(ctx, condition+newestIncidentsFirst+" limit ?", args...)
+	if err != nil {
+		return nil, err
+	}
+	details := make([]*Incident, len(incidents))
+	for i := range incidents {
+		details[i] = &incidents[i]
+	}
+	return incidents, s.loadIncidentDetails(ctx, details)
+}
+
+func (s *Store) incidentSummaries(ctx context.Context, filter string, args ...any) ([]Incident, error) {
+	rows, err := s.db.QueryContext(ctx, "select "+incidentSummaryColumns+" from incidents i where "+filter, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var incidents []Incident
-	var ids []any
-	position := make(map[int64]int)
 	for rows.Next() {
 		var in Incident
 		if err := scanIncident(rows, &in); err != nil {
 			return nil, err
 		}
-		position[in.ID] = len(incidents)
 		incidents = append(incidents, in)
-		ids = append(ids, in.ID)
 	}
-	if err := rows.Err(); err != nil || len(incidents) == 0 {
-		return incidents, err
-	}
+	return incidents, rows.Err()
+}
 
+// loadIncidentDetails fills in the updates, newest first, and the affected
+// monitors of the given incidents, with one query each.
+func (s *Store) loadIncidentDetails(ctx context.Context, incidents []*Incident) error {
+	if len(incidents) == 0 {
+		return nil
+	}
+	ids := make([]any, len(incidents))
+	byID := make(map[int64]*Incident, len(incidents))
+	for i, in := range incidents {
+		ids[i] = in.ID
+		byID[in.ID] = in
+	}
 	selected := strings.Repeat("?, ", len(ids)-1) + "?"
+
 	updates, err := s.db.QueryContext(ctx, `
 		select incident_id, id, status, title, body, at_ms from incident_updates
 		where incident_id in (`+selected+`) order by at_ms desc, id desc`, ids...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer updates.Close()
 	for updates.Next() {
 		var incidentID int64
 		var u IncidentUpdate
 		if err := updates.Scan(&incidentID, &u.ID, &u.Status, &u.Title, &u.Body, &u.AtMs); err != nil {
-			return nil, err
+			return err
 		}
-		in := &incidents[position[incidentID]]
+		in := byID[incidentID]
 		in.Updates = append(in.Updates, u)
 	}
 	if err := updates.Err(); err != nil {
-		return nil, err
+		return err
 	}
 
 	links, err := s.db.QueryContext(ctx, `
 		select incident_id, monitor_id from incident_monitors
 		where incident_id in (`+selected+`) order by monitor_id`, ids...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer links.Close()
 	for links.Next() {
 		var incidentID, monitorID int64
 		if err := links.Scan(&incidentID, &monitorID); err != nil {
-			return nil, err
+			return err
 		}
-		in := &incidents[position[incidentID]]
+		in := byID[incidentID]
 		in.MonitorIDs = append(in.MonitorIDs, monitorID)
 	}
-	return incidents, links.Err()
+	return links.Err()
 }
 
-// PublishedIncidentsBetween returns a project's public incidents that started
-// in [fromMs, toMs), newest first.
-func (s *Store) PublishedIncidentsBetween(ctx context.Context, projectID, fromMs, toMs int64) ([]Incident, error) {
-	return s.incidents(ctx,
-		"i.project_id = ? and i.published = 1 and i.started_at_ms >= ? and i.started_at_ms < ?",
-		projectID, fromMs, toMs, maxIncidentsPerPage)
+// PublishedIncidentHistory returns the full calendar range without update bodies.
+func (s *Store) PublishedIncidentHistory(ctx context.Context, projectID, fromMs, toMs int64) ([]Incident, error) {
+	return s.incidentSummaries(ctx, "i.project_id = ? and i.published = 1"+incidentStartsBetween+newestIncidentsFirst,
+		projectID, fromMs, toMs)
+}
+
+// LoadIncidentDetails loads only the visible days. One day can exceed the usual query limit.
+func (s *Store) LoadIncidentDetails(ctx context.Context, incidents []*Incident) error {
+	for batch := range slices.Chunk(incidents, maxIncidentsPerPage) {
+		if err := s.loadIncidentDetails(ctx, batch); err != nil {
+			return err
+		}
+	}
+	return nil
 }

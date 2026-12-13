@@ -4,7 +4,7 @@
     <h1>status pages</h1>
     <button class="button" type="button" data-open-dialog="new-project">{{template "icon" "plus"}}new status page</button>
   </div>
-  <p class="muted">each status page shows the monitors you put on it, with its own categories, incidents and look. their order here is their order in the sidebar and on the public list.</p>
+  <p class="muted">choose which monitors each status page shows. each page has its own categories, incidents and appearance. the order here also sets the order in the sidebar and on the public homepage.</p>
 </header>
 {{if .Rows}}
 <div class="table-search" role="search" hidden>
@@ -13,13 +13,13 @@
     <div class="field">
       <label class="visually-hidden" for="filter-state">state</label>
       <select id="filter-state" data-table-filter="state">
-        <option value="">all states</option><option value="ok">all up</option><option value="down">problems</option><option value="none">waiting</option>
+        <option value="">all states</option><option value="ok">operational</option><option value="down">problems</option><option value="none">status unconfirmed</option>
       </select>
     </div>
     <div class="field">
       <label class="visually-hidden" for="filter-coverage">monitors</label>
       <select id="filter-coverage" data-table-filter="coverage">
-        <option value="">any count</option><option value="populated">with monitors</option><option value="empty">without monitors</option>
+        <option value="">any monitor count</option><option value="populated">with monitors</option><option value="empty">without monitors</option>
       </select>
     </div>
     {{template "table-filter-reset"}}
@@ -64,7 +64,6 @@
 {{end}}
 <dialog id="new-project" aria-labelledby="new-project-heading"{{if .Problems}} data-open-on-load{{end}}>
   <h2 id="new-project-heading">new status page</h2>
-  <p class="muted">a status page shows the monitors you put on it, with its own incidents and look.</p>
   <form class="form" method="post" action="/admin/projects">
     <div class="field">
       <label for="name">name</label>
@@ -74,7 +73,7 @@
     <div class="field">
       <label for="slug">address</label>
       <input id="slug" name="slug" value="{{.Slug}}" required maxlength="64" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" autocapitalize="none" spellcheck="false" aria-describedby="slug-hint{{if index .Problems "slug"}} slug-problem{{end}}"{{if index .Problems "slug"}} aria-invalid="true"{{end}}>
-      <p class="hint" id="slug-hint">the status page will live at /s/&lt;address&gt;.</p>
+      <p class="hint" id="slug-hint">this sets the path <code>/s/&lt;address&gt;</code>. use lowercase letters, digits and hyphens. start and end with a letter or digit.</p>
       {{with index .Problems "slug"}}<p class="problem" id="slug-problem">{{.}}</p>{{end}}
     </div>
     <div class="actions"><button class="button" type="submit">create status page</button><button class="button quiet" type="button" data-close-dialog>cancel</button></div>

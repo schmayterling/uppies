@@ -15,6 +15,8 @@ type AlertChannel struct {
 	ID   int64
 	Kind string // one of AlertChannelKinds
 	URL  string // the address to post to, or the recipient for the email kind
+
+	WebhookBody string // a private JSON template for plain webhooks, empty for the default
 }
 
 // CreateAlertChannel adds a channel and returns its id. Every monitor there
@@ -40,21 +42,21 @@ func (s *Store) CreateUnassignedAlertChannel(ctx context.Context, c AlertChannel
 func insertAlertChannel(ctx context.Context, q queries, c AlertChannel, nowMs int64) (int64, error) {
 	var id int64
 	err := q.QueryRowContext(ctx,
-		"insert into alert_channels (kind, url, created_at_ms) values (?, ?, ?) returning id",
-		c.Kind, c.URL, nowMs).Scan(&id)
+		"insert into alert_channels (kind, url, created_at_ms, webhook_body) values (?, ?, ?, ?) returning id",
+		c.Kind, c.URL, nowMs, c.WebhookBody).Scan(&id)
 	return id, err
 }
 
 func scanAlertChannel(row rowScanner) (AlertChannel, error) {
 	var c AlertChannel
-	err := row.Scan(&c.ID, &c.Kind, &c.URL)
+	err := row.Scan(&c.ID, &c.Kind, &c.URL, &c.WebhookBody)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AlertChannel{}, ErrNotFound
 	}
 	return c, err
 }
 
-const alertChannelByID = "select id, kind, url from alert_channels where id = ?"
+const alertChannelByID = "select id, kind, url, webhook_body from alert_channels where id = ?"
 
 func (s *Store) AlertChannel(ctx context.Context, id int64) (AlertChannel, error) {
 	return scanAlertChannel(s.db.QueryRowContext(ctx, alertChannelByID, id))
@@ -70,7 +72,8 @@ func (s *Store) EditAlertChannel(ctx context.Context, id int64, edit func(*Alert
 		if err := edit(&channel); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, "update alert_channels set kind = ?, url = ? where id = ?", channel.Kind, channel.URL, id)
+		res, err := tx.ExecContext(ctx, "update alert_channels set kind = ?, url = ?, webhook_body = ? where id = ?",
+			channel.Kind, channel.URL, channel.WebhookBody, id)
 		if err != nil {
 			return err
 		}
@@ -97,18 +100,18 @@ func (s *Store) channels(ctx context.Context, query string, args ...any) ([]Aler
 
 // AlertChannels lists every channel, oldest first.
 func (s *Store) AlertChannels(ctx context.Context) ([]AlertChannel, error) {
-	return s.channels(ctx, "select id, kind, url from alert_channels order by id")
+	return s.channels(ctx, "select id, kind, url, webhook_body from alert_channels order by id")
 }
 
 // AlertChannelsAfter lists the next alert channels in ID order.
 func (s *Store) AlertChannelsAfter(ctx context.Context, after int64, limit int) ([]AlertChannel, error) {
-	return s.channels(ctx, "select id, kind, url from alert_channels where id > ? order by id limit ?", after, limit)
+	return s.channels(ctx, "select id, kind, url, webhook_body from alert_channels where id > ? order by id limit ?", after, limit)
 }
 
 // MonitorChannels lists the channels a monitor alerts, oldest first.
 func (s *Store) MonitorChannels(ctx context.Context, monitorID int64) ([]AlertChannel, error) {
 	return s.channels(ctx, `
-		select c.id, c.kind, c.url from alert_channels c
+		select c.id, c.kind, c.url, c.webhook_body from alert_channels c
 		join monitor_channels mc on mc.channel_id = c.id
 		where mc.monitor_id = ? order by c.id`, monitorID)
 }

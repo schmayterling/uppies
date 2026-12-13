@@ -8,6 +8,8 @@
 @media (hover: hover) { .tabs a:hover { color: var(--ink); border-block-end-color: var(--border-strong); } }
 .tabs a[aria-current] { color: var(--ink); border-block-end-color: var(--ink); }
 .pane[hidden] { display: none; }
+/* a form row for another monitor kind (admin.js) */
+.srow[data-kinds][hidden] { display: none; }
 .pane > .group-title:first-child { margin-block-start: var(--space-4); }
 .group-title { margin: var(--space-5) 0 var(--space-2); color: var(--muted); font-size: var(--text-sm); font-weight: var(--weight-semibold); scroll-margin-block-start: var(--space-4); }
 .group-title h2 { color: inherit; font: inherit; }
@@ -32,6 +34,11 @@ label.srow { cursor: pointer; }
 .facts strong { color: var(--ink); }
 .update-row { display: grid; gap: var(--space-1); padding: var(--space-3); }
 .update-row .update-body { font-size: var(--text-ui); }
+/* an update's edit button sits at the end of its heading line. negative
+   margins make it take one line of text in the layout, so the heading keeps
+   its own height and stays at the top. the button still draws and clicks at
+   full size. */
+.update-head > .update-edit { align-self: center; margin-block: calc((1lh - var(--control-height)) / 2); margin-inline-start: auto; }
 /* the list of all monitors is arranged by dragging: a row inside or between
    categories, a category by its name. a category with no rows shows its note. */
 [data-order] [data-drag="row"] { cursor: grab; }

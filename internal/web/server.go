@@ -118,7 +118,7 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 		s.appCSS = append(s.appCSS, data...)
 	}
 	assets := make(map[string]string)
-	for _, name := range []string{"tokens.css", "app.css", "admin.js", "noscript.css"} {
+	for _, name := range []string{"tokens.css", "app.css", "admin.js", "noscript.css", "tz.js"} {
 		data := s.appCSS
 		if name != "app.css" {
 			data, err = staticFiles.ReadFile("static/" + name)
@@ -168,6 +168,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /theme.css", s.handleInstanceTheme)
 	mux.HandleFunc("GET /sign-in-background", s.handleSignInBackground)
 	mux.HandleFunc("GET /favicon.ico", s.handleInstanceFavicon)
+	mux.HandleFunc("GET /logo", s.handleInstanceLogo)
 	mux.HandleFunc("GET /s/{slug}", s.handleStatusPage)
 	mux.HandleFunc("GET /s/{slug}/history", s.handleHistory)
 	mux.HandleFunc("GET /s/{slug}/theme.css", s.handleTheme)
@@ -207,6 +208,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	admin("POST /admin/appearance", s.handleSaveAppearance)
 	admin("POST /admin/appearance/sign-in", s.handleSaveSignInPage)
 	admin("POST /admin/appearance/favicon", s.handleSaveFavicon)
+	admin("POST /admin/appearance/logo", s.handleSaveLogo)
 	admin("GET /admin/instance", s.handleInstance)
 	admin("POST /admin/instance", s.handleSaveInstance)
 	admin("GET /admin/users", s.handleUsers)
@@ -239,12 +241,14 @@ func (s *Server) Handler() (http.Handler, error) {
 	admin("GET /admin/projects/{id}/maintenance/{window}", s.handleMaintenanceWindow)
 	admin("POST /admin/projects/{id}/maintenance/{window}/end", s.handleEndMaintenance)
 	admin("POST /admin/projects/{id}/maintenance/{window}/updates", s.handleAddMaintenanceUpdate)
+	admin("POST /admin/projects/{id}/maintenance/{window}/updates/{update}/edit", s.handleEditMaintenanceUpdate)
 	admin("POST /admin/projects/{id}/maintenance/{window}/delete", s.handleDeleteMaintenance)
 	admin("GET /admin/projects/{id}/settings", s.handleSettings)
 	admin("POST /admin/projects/{id}/settings", s.handleUpdateSettings)
 	admin("POST /admin/projects/{id}/images", s.handleUpdateImages)
 	admin("GET /admin/alerts", s.handleAlerts)
 	admin("POST /admin/alerts", s.handleCreateChannel)
+	admin("POST /admin/alerts/{channel}/body", s.handleUpdateWebhookBody)
 	admin("POST /admin/alerts/{channel}/delete", s.handleDeleteChannel)
 	admin("POST /admin/alerts/{channel}/test", s.handleTestChannel)
 	admin("GET /admin/projects/{id}/monitors/new", s.handleNewMonitorOnPage)
@@ -259,6 +263,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	admin("POST /admin/projects/{id}/incidents", s.handleCreateIncident)
 	admin("GET /admin/incidents/{id}", s.handleIncident)
 	admin("POST /admin/incidents/{id}/updates", s.handleAddIncidentUpdate)
+	admin("POST /admin/incidents/{id}/updates/{update}/edit", s.handleEditIncidentUpdate)
 	admin("POST /admin/incidents/{id}/publish", s.handlePublishIncident)
 	admin("POST /admin/incidents/{id}/delete", s.handleDeleteIncident)
 
@@ -298,7 +303,7 @@ func limitBody(next http.Handler) http.Handler {
 			limit = maxUploadBytes
 		case r.URL.Path == "/admin/appearance/sign-in":
 			limit = maxBackgroundUploadBytes
-		case r.URL.Path == "/admin/appearance/favicon":
+		case r.URL.Path == "/admin/appearance/favicon", r.URL.Path == "/admin/appearance/logo":
 			limit = maxUploadBytes
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
@@ -329,21 +334,21 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, store.ErrNotFound):
 		s.render(w, r, http.StatusNotFound, "error.html", errorPage{
 			Chrome:  chrome{Title: "not found", Auth: true},
-			Heading: "nothing here.",
+			Heading: "page not found",
 			Message: "this page does not exist, or it was removed.",
 		})
 	case errors.As(err, &tooLarge):
 		s.render(w, r, http.StatusRequestEntityTooLarge, "error.html", errorPage{
 			Chrome:  chrome{Title: "too large", Auth: true},
 			Heading: "that form is too large.",
-			Message: "shorten the text and send it again.",
+			Message: "shorten the text or choose a smaller file, then try again.",
 		})
 	default:
 		s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 		s.render(w, r, http.StatusInternalServerError, "error.html", errorPage{
 			Chrome:  chrome{Title: "error", Auth: true},
 			Heading: "something broke on our side.",
-			Message: "the error was logged. try again in a moment.",
+			Message: "try again in a moment.",
 		})
 	}
 }
@@ -379,6 +384,15 @@ type chrome struct {
 	AuthBackground string
 	// AuthImage is the version of the uploaded background, or 0 when there is none.
 	AuthImage int64
+	// Logo is the version of the install's logo, or 0 when there is none. The
+	// install's name shows it in place of the status icon.
+	Logo int64
+	// Location is the zone the admin pages show times in.
+	Location *time.Location
+	// Zone names the zone a public page shows its times in. A page that sets
+	// it loads tz.js, which saves the browser's zone and reloads once when it
+	// differs.
+	Zone string
 	// Favicon is the address of the install's own favicon, empty when it has
 	// none, in which case the built-in one is linked. A status page with a
 	// favicon of its own links that one after it, and the later link wins.
@@ -418,13 +432,10 @@ type navProject struct {
 }
 
 var templateFuncs = template.FuncMap{
-	"utc": func(ms int64) string {
-		return time.UnixMilli(ms).UTC().Format("2006-01-02 15:04") + " utc"
-	},
 	// local shows a time in the given zone with its offset, which stays
 	// unambiguous where zone abbreviations do not.
 	"local": func(zone *time.Location, ms int64) string {
-		if zone == time.UTC {
+		if zone == nil || zone == time.UTC {
 			return time.UnixMilli(ms).UTC().Format("2006-01-02 15:04") + " utc"
 		}
 		return time.UnixMilli(ms).In(zone).Format("2006-01-02 15:04 -07:00")
@@ -456,4 +467,6 @@ var templateFuncs = template.FuncMap{
 	"seconds": func(ms int) int {
 		return ms / 1000
 	},
+	"markdown":   renderMarkdown,
+	"longUpdate": longUpdate,
 }

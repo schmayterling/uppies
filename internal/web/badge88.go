@@ -333,7 +333,7 @@ func lineSpec(name string, buckets []store.CheckBucket, firstSlotMs int64, state
 	}
 	value, unit := badgeValue(peak, true)
 	spec.Value, spec.Line = value+unit, badgeLine(samples[:], peak)
-	spec.Title = fmt.Sprintf("response time of %s over 24 hours, at most %s %s per half hour", name, value, unit)
+	spec.Title = fmt.Sprintf("highest half-hour average response time for %s over 24 hours: %s %s", name, value, unit)
 	return spec
 }
 

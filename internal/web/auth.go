@@ -202,6 +202,7 @@ func (s *Server) signInChrome(r *http.Request, title string) chrome {
 		return c
 	}
 	c.Brand, c.AuthLayout, c.AuthBackground = instance.Name, instance.LoginLayout, instance.LoginBackground
+	c.Logo = s.logoVersion(r.Context())
 	if c.AuthBackground != "image" {
 		return c
 	}
@@ -247,7 +248,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	page := credentialsPage{Chrome: s.signInChrome(r, "set up uppies"), Username: username}
 	switch {
 	case username == "" || len(username) > 64:
-		page.Problem = "choose a username of 1 to 64 characters."
+		page.Problem = "enter a username of up to 64 bytes."
 	case len(password) < minPasswordLen:
 		page.Problem = "choose a password of at least 10 characters."
 	}

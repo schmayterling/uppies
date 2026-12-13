@@ -282,7 +282,7 @@ func (s *Server) handleSaveLook(w http.ResponseWriter, r *http.Request) {
 	p.HideQuietDays = form.Get("hide_quiet_days") == "on"
 	p.CustomCSS = form.Get("custom_css")
 	if len(p.CustomCSS) > 20000 {
-		problems["custom_css"] = "keep the custom css to 20000 characters."
+		problems["custom_css"] = "use up to 20,000 bytes of custom css."
 	}
 	page.Project = p
 	if len(problems) > 0 {

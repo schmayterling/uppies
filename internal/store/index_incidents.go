@@ -1,6 +1,35 @@
 package store
 
-import "context"
+import (
+	"context"
+	"database/sql"
+)
+
+// ActiveIncidentCounts counts public incidents that affect each page's current status.
+func (s *Store) ActiveIncidentCounts(ctx context.Context, maintenance map[int64]MaintenanceCoverage) (map[int64]int, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		select i.project_id, i.source_monitor_id
+		from incidents i
+		left join page_monitors p on p.project_id = i.project_id and p.monitor_id = i.source_monitor_id
+		where i.published = 1 and i.resolved_at_ms is null and coalesce(p.exclude_from_status, 0) = 0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	counts := make(map[int64]int)
+	for rows.Next() {
+		var projectID int64
+		var source sql.NullInt64
+		if err := rows.Scan(&projectID, &source); err != nil {
+			return nil, err
+		}
+		if !source.Valid || !maintenance[projectID].Covers(source.Int64) {
+			counts[projectID]++
+		}
+	}
+	return counts, rows.Err()
+}
 
 // IncidentCursor marks a position in the published incident timeline. A zero
 // ID starts at the newest incident.
@@ -9,7 +38,8 @@ type IncidentCursor struct {
 	ID          int64
 }
 
-// PublishedIncidentSummary pairs a public incident's summary with its page.
+// PublishedIncidentSummary pairs a public incident, with its updates and
+// affected monitors, with its page.
 type PublishedIncidentSummary struct {
 	Incident
 	ProjectName     string
@@ -57,7 +87,14 @@ func (s *Store) publishedIncidentSummaries(ctx context.Context, before IncidentC
 		}
 		incidents = append(incidents, in)
 	}
-	return incidents, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	details := make([]*Incident, len(incidents))
+	for i := range incidents {
+		details[i] = &incidents[i].Incident
+	}
+	return incidents, s.loadIncidentDetails(ctx, details)
 }
 
 // VisitPublishedIncidentStartsBetween visits public incident starts in
