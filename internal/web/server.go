@@ -182,7 +182,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /push/{token}", s.handlePush)
 	mux.HandleFunc("POST /push/{token}", s.handlePush)
 	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/overview", http.StatusPermanentRedirect)
+		http.Redirect(w, r, "/overview", http.StatusMovedPermanently)
 	})
 	mux.HandleFunc("GET /admin/setup", s.handleSetupForm)
 	mux.HandleFunc("POST /admin/setup", s.handleSetup)

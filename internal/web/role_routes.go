@@ -81,9 +81,16 @@ func (s *Server) roleResourceAliases(next http.Handler, resources ...string) htt
 				if r.URL.RawQuery != "" {
 					target += "?" + r.URL.RawQuery
 				}
-				status := http.StatusSeeOther
+				status := http.StatusFound
 				if r.Method != http.MethodGet && r.Method != http.MethodHead {
 					status = http.StatusTemporaryRedirect
+				}
+				if legacyProjectsPath && prefix == "/admin" && role == store.RoleAdmin {
+					if r.Method == http.MethodGet || r.Method == http.MethodHead {
+						status = http.StatusMovedPermanently
+					} else {
+						status = http.StatusPermanentRedirect
+					}
 				}
 				http.Redirect(w, r, target, status)
 				return

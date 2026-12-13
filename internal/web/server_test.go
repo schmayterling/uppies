@@ -154,8 +154,8 @@ func TestAdminRoutesRefuseRequestsWithoutASession(t *testing.T) {
 	if resp, err := s.anonymous.Get(s.server.URL + "/admin"); err != nil {
 		t.Fatal(err)
 	} else {
-		if resp.StatusCode != http.StatusPermanentRedirect || resp.Header.Get("Location") != "/overview" {
-			t.Fatalf("legacy dashboard path: got %d to %q, want 308 to /overview", resp.StatusCode, resp.Header.Get("Location"))
+		if resp.StatusCode != http.StatusMovedPermanently || resp.Header.Get("Location") != "/overview" {
+			t.Fatalf("legacy dashboard path: got %d to %q, want 301 to /overview", resp.StatusCode, resp.Header.Get("Location"))
 		}
 		if err := resp.Body.Close(); err != nil {
 			t.Fatal(err)
@@ -165,6 +165,20 @@ func TestAdminRoutesRefuseRequestsWithoutASession(t *testing.T) {
 		t.Fatalf("an anonymous post created %d project(s)", n)
 	}
 
+	if resp, err := s.admin.Get(s.server.URL + "/admin/projects"); err != nil {
+		t.Fatal(err)
+	} else {
+		if resp.StatusCode != http.StatusMovedPermanently || resp.Header.Get("Location") != "/admin/status-pages" {
+			t.Fatalf("legacy project path: got %d to %q, want 301 to /admin/status-pages", resp.StatusCode, resp.Header.Get("Location"))
+		}
+		if err := resp.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if resp := s.post(t, s.admin, "/admin/projects", form, nil); resp.StatusCode != http.StatusPermanentRedirect ||
+		resp.Header.Get("Location") != "/admin/status-pages" {
+		t.Fatalf("legacy project write path: got %d to %q, want 308 to /admin/status-pages", resp.StatusCode, resp.Header.Get("Location"))
+	}
 	resp = s.post(t, s.admin, "/admin/status-pages", form, nil)
 	if resp.StatusCode != http.StatusSeeOther || s.projectCount(t) != 1 {
 		t.Fatalf("signed-in post: got %d and %d project(s), want 303 and 1", resp.StatusCode, s.projectCount(t))

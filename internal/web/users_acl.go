@@ -348,7 +348,7 @@ func (s *Server) handleProfile(w http.ResponseWriter, r *http.Request) {
 		if r.URL.RawQuery != "" {
 			location += "?" + r.URL.RawQuery
 		}
-		http.Redirect(w, r, location, http.StatusSeeOther)
+		http.Redirect(w, r, location, http.StatusFound)
 		return
 	}
 	s.render(w, r, http.StatusOK, "profile.html", page)

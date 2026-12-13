@@ -150,12 +150,12 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	cookie, cookieErr := r.Cookie(oidcStateCookie)
 	clearOIDCStateCookie(w, r)
 	if state == "" || cookieErr != nil || subtle.ConstantTimeCompare([]byte(state), []byte(cookie.Value)) != 1 {
-		http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusFound)
 		return
 	}
 	transaction, err := s.store.ConsumeOIDCTransaction(r.Context(), hashToken(state), s.now().UnixMilli())
 	if errors.Is(err, store.ErrNotFound) {
-		http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusFound)
 		return
 	}
 	if err != nil {
@@ -192,7 +192,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 			s.redirectOIDCFailure(w, r, transaction)
 			return
 		}
-		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "done", "oidc"), http.StatusSeeOther)
+		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "done", "oidc"), http.StatusFound)
 		return
 	}
 	userID, err := s.store.OIDCUser(r.Context(), principal.Issuer, principal.Subject)
@@ -212,23 +212,23 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, safeLocalRedirect(transaction.ReturnTo), http.StatusSeeOther)
+	http.Redirect(w, r, safeLocalRedirect(transaction.ReturnTo), http.StatusFound)
 }
 
 func (s *Server) redirectOIDCDomainFailure(w http.ResponseWriter, r *http.Request, transaction store.OIDCTransaction) {
 	if transaction.UserID != 0 {
-		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "oidc", "domain"), http.StatusSeeOther)
+		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "oidc", "domain"), http.StatusFound)
 		return
 	}
-	http.Redirect(w, r, "/admin/login?oidc=domain", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/login?oidc=domain", http.StatusFound)
 }
 
 func (s *Server) redirectOIDCFailure(w http.ResponseWriter, r *http.Request, transaction store.OIDCTransaction) {
 	if transaction.UserID != 0 {
-		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "oidc", "failed"), http.StatusSeeOther)
+		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "oidc", "failed"), http.StatusFound)
 		return
 	}
-	http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusFound)
 }
 
 func profileLocation(returnTo, key, value string) string {

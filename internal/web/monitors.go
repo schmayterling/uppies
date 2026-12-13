@@ -214,7 +214,7 @@ func (s *Server) handleNewMonitorForm(w http.ResponseWriter, r *http.Request) {
 
 // handleNewMonitorOnPage keeps the old address of the form working.
 func (s *Server) handleNewMonitorOnPage(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, rolePath(r, "/monitors/new")+"?page="+r.PathValue("id"), http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/monitors/new")+"?page="+r.PathValue("id"), http.StatusFound)
 }
 
 func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {

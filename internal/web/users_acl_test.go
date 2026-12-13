@@ -45,7 +45,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	if response, err := editor.Get(s.server.URL + "/admin/monitors"); err != nil {
 		t.Fatal(err)
 	} else {
-		if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/editor/monitors" {
+		if response.StatusCode != http.StatusFound || response.Header.Get("Location") != "/editor/monitors" {
 			t.Fatalf("editor monitors alias: got %d to %q", response.StatusCode, response.Header.Get("Location"))
 		}
 		if err := response.Body.Close(); err != nil {
@@ -64,7 +64,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != alias.location {
+		if response.StatusCode != http.StatusFound || response.Header.Get("Location") != alias.location {
 			t.Errorf("editor status-page alias %s: got %d to %q", alias.path, response.StatusCode, response.Header.Get("Location"))
 		}
 		if err := response.Body.Close(); err != nil {
@@ -74,7 +74,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	if response, err := editor.Get(s.server.URL + "/admin/profile"); err != nil {
 		t.Fatal(err)
 	} else {
-		if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/editor/profile" {
+		if response.StatusCode != http.StatusFound || response.Header.Get("Location") != "/editor/profile" {
 			t.Fatalf("editor profile alias: got %d to %q", response.StatusCode, response.Header.Get("Location"))
 		}
 		if err := response.Body.Close(); err != nil {
@@ -129,6 +129,10 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		"name": {"editor monitor"}, "kind": {"http"}, "target": {"https://example.test"},
 		"interval_s": {"60"}, "timeout_s": {"5"}, "retries": {"2"},
 		"retry_interval_s": {"20"}, "recovery_checks": {"2"},
+	}
+	if response := s.post(t, editor, "/admin/monitors", monitor, nil); response.StatusCode != http.StatusTemporaryRedirect ||
+		response.Header.Get("Location") != "/editor/monitors" {
+		t.Fatalf("editor monitor write alias: got %d to %q, want 307 to /editor/monitors", response.StatusCode, response.Header.Get("Location"))
 	}
 	if response := s.post(t, editor, "/editor/monitors", monitor, nil); response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("editor could not create monitor: got %d", response.StatusCode)
