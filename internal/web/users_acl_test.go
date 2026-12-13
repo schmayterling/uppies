@@ -55,6 +55,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	for _, alias := range []struct {
 		path, location string
 	}{
+		{"/admin/alerts", "/editor/alerts"},
 		{"/admin/status-pages", "/editor/status-pages"},
 		{"/admin/projects", "/editor/status-pages"},
 	} {
@@ -94,7 +95,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	for _, path := range []string{
 		"/overview", "/editor/monitors", "/editor/status-pages", "/editor/status-pages/" + int64Path(projectID),
 		"/editor/status-pages/" + int64Path(projectID) + "/editor", "/editor/status-pages/" + int64Path(projectID) + "/settings",
-		"/admin/alerts", "/admin/appearance",
+		"/editor/alerts", "/admin/appearance",
 	} {
 		if status, _ := s.get(t, editor, path); status != http.StatusOK {
 			t.Errorf("editor cannot read %s: got %d", path, status)
@@ -114,9 +115,14 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	if response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("editor could not create a status page: got %d", response.StatusCode)
 	}
-	response = s.post(t, editor, "/admin/alerts", url.Values{"kind": {"webhook"}, "url": {"https://hooks.example.test/secret"}}, nil)
+	response = s.post(t, editor, "/editor/alerts", url.Values{"kind": {"webhook"}, "url": {"https://hooks.example.test/secret"}}, nil)
 	if response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("editor could not create an alert channel: got %d", response.StatusCode)
+	}
+	if status, alertPage := s.get(t, editor, "/editor/alerts"); status != http.StatusOK ||
+		!strings.Contains(alertPage, `href="/editor/alerts?edit_body=1"`) ||
+		!strings.Contains(alertPage, `action="/editor/alerts/1/test"`) {
+		t.Fatalf("editor alert route/actions: status=%d page=%q", status, alertPage)
 	}
 	monitor := url.Values{
 		"name": {"editor monitor"}, "kind": {"http"}, "target": {"https://example.test"},
@@ -185,7 +191,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		t.Fatalf("viewer monitor detail is not read-only or exposes monitor configuration: status=%d page=%q", status, page)
 	}
 	for _, path := range []string{
-		"/viewer/status-pages", "/viewer/status-pages/" + int64Path(projectID), "/admin/alerts", "/admin/appearance",
+		"/viewer/status-pages", "/viewer/status-pages/" + int64Path(projectID), "/viewer/alerts", "/admin/appearance",
 	} {
 		if status, _ := s.get(t, viewer, path); status != http.StatusOK {
 			t.Errorf("viewer cannot read %s: got %d", path, status)
@@ -203,8 +209,8 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		strings.Contains(projectPage, `data-open-dialog="plan-maintenance"`) {
 		t.Error("viewer status-page detail contains editing controls")
 	}
-	_, alertPage := s.get(t, viewer, "/admin/alerts?edit_body=1")
-	if strings.Contains(alertPage, `action="/admin/alerts`) || strings.Contains(alertPage, "webhook_body") ||
+	_, alertPage := s.get(t, viewer, "/viewer/alerts?edit_body=1")
+	if strings.Contains(alertPage, `action="/viewer/alerts`) || strings.Contains(alertPage, "webhook_body") ||
 		strings.Contains(alertPage, "hooks.example.test") {
 		t.Error("viewer alert page contains editing controls or webhook body")
 	}
@@ -245,7 +251,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	if response := s.post(t, viewer, "/viewer/status-pages", url.Values{"name": {"Viewer page"}, "slug": {"viewer-page"}}, nil); response.StatusCode != http.StatusForbidden {
 		t.Fatalf("viewer created a status page: got %d, want 403", response.StatusCode)
 	}
-	if response := s.post(t, viewer, "/admin/alerts", url.Values{"kind": {"webhook"}, "url": {"https://hooks.example.test/viewer"}}, nil); response.StatusCode != http.StatusForbidden {
+	if response := s.post(t, viewer, "/viewer/alerts", url.Values{"kind": {"webhook"}, "url": {"https://hooks.example.test/viewer"}}, nil); response.StatusCode != http.StatusForbidden {
 		t.Fatalf("viewer created an alert channel: got %d, want 403", response.StatusCode)
 	}
 	if status, _ := s.get(t, viewer, "/admin/users"); status != http.StatusForbidden {

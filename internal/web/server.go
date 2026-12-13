@@ -273,11 +273,13 @@ func (s *Server) Handler() (http.Handler, error) {
 		monitorEditor("GET "+prefix+"/status-pages/{id}/incidents/new", s.handleNewIncidentForm)
 		monitorEditor("POST "+prefix+"/status-pages/{id}/incidents", s.handleCreateIncident)
 	}
-	monitorReader("GET /admin/alerts", s.handleAlerts)
-	monitorEditor("POST /admin/alerts", s.handleCreateChannel)
-	monitorEditor("POST /admin/alerts/{channel}/body", s.handleUpdateWebhookBody)
-	monitorEditor("POST /admin/alerts/{channel}/delete", s.handleDeleteChannel)
-	monitorEditor("POST /admin/alerts/{channel}/test", s.handleTestChannel)
+	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
+		monitorReader("GET "+prefix+"/alerts", s.handleAlerts)
+		monitorEditor("POST "+prefix+"/alerts", s.handleCreateChannel)
+		monitorEditor("POST "+prefix+"/alerts/{channel}/body", s.handleUpdateWebhookBody)
+		monitorEditor("POST "+prefix+"/alerts/{channel}/delete", s.handleDeleteChannel)
+		monitorEditor("POST "+prefix+"/alerts/{channel}/test", s.handleTestChannel)
+	}
 	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
 		monitorReader("GET "+prefix+"/monitors", s.handleMonitors)
 		monitorEditor("GET "+prefix+"/monitors/new", s.handleNewMonitorForm)
@@ -305,7 +307,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	}))
 	// Scheduled jobs are not browsers, and the token already proves who calls.
 	crossOrigin.AddInsecureBypassPattern("POST /push/{token}")
-	return crossOrigin.Handler(securityHeaders(limitBody(s.roleResourceAliases(mux, "monitors", "projects", "status-pages")))), nil
+	return crossOrigin.Handler(securityHeaders(limitBody(s.roleResourceAliases(mux, "monitors", "projects", "status-pages", "alerts")))), nil
 }
 
 func securityHeaders(next http.Handler) http.Handler {

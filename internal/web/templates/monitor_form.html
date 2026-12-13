@@ -193,7 +193,7 @@
   <h2 class="group-title">alerts</h2>
   <div class="group">
     <div class="srow" data-stack>
-      <div class="srow-copy" id="channels-label"><span>alert channels</span><small>choose where to send outage, recovery and certificate expiry alerts for this monitor. add channels under <a href="/admin/alerts">alerts</a>.</small></div>
+      <div class="srow-copy" id="channels-label"><span>alert channels</span><small>choose where to send outage, recovery and certificate expiry alerts for this monitor. add channels under <a href="{{.Chrome.RolePrefix}}/alerts">alerts</a>.</small></div>
       <div class="checks" role="group" aria-labelledby="channels-label">
         {{range .Channels}}<label class="check"><input type="checkbox" name="channel" value="{{.ID}}"{{if contains $.ChannelIDs .ID}} checked{{end}}> <span class="with-icon">{{template "icon" (channelIcon .Kind)}}{{.Kind}}</span> <span class="target">{{.URL}}</span></label>
         {{else}}<p class="meta">there are no alert channels yet.</p>{{end}}
