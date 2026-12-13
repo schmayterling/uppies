@@ -5,7 +5,7 @@
 {{if eq .Layout "compact"}}
 {{if .Projects}}
 <ul class="rows index-list">
-  {{range .Projects}}<li><a class="row-link" href="/s/{{.Slug}}"><span>{{.Name}}</span><span class="state state-{{.State}}">{{template "mark" .State}}{{.Word}}</span></a></li>{{end}}
+  {{range .Projects}}<li><a class="row-link" href="/s/{{.Slug}}"><span>{{.Name}}</span>{{template "state" .}}</a></li>{{end}}
 </ul>
 {{else}}{{template "index-empty" .}}{{end}}
 {{else}}

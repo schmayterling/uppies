@@ -27,25 +27,25 @@
   <p class="hint" role="status" data-search-status></p>
 </div>
 {{if ne .Chrome.Role "viewer"}}<form method="post" action="/admin/projects/order" data-order id="searched-table">{{else}}<div id="searched-table">{{end}}
-  <div class="panel table-scroll">
-  <table class="dense">
-    <thead><tr>{{if ne .Chrome.Role "viewer"}}<th scope="col" class="grip-cell"><span class="visually-hidden">drag to reorder</span></th>{{end}}<th scope="col">status page</th><th scope="col">state</th><th scope="col" class="number">monitors</th><th scope="col">address</th><th scope="col"><span class="visually-hidden">actions</span></th></tr></thead>
+  <div class="panel table-scroll monitor-table">
+  <table class="dense pages-rows">
+    <thead><tr><th scope="col" class="grip-cell"><span class="visually-hidden">{{if ne .Chrome.Role "viewer"}}drag to reorder{{end}}</span></th><th scope="col">status page</th><th scope="col">state</th><th scope="col" class="number">monitors</th><th scope="col">address</th><th scope="col"><span class="visually-hidden">actions</span></th></tr></thead>
     <tbody>
       {{range .Rows}}
       <tr{{if ne $.Chrome.Role "viewer"}} draggable="true" data-drag="row"{{end}} data-state="{{.State}}" data-coverage="{{if .Monitors}}populated{{else}}empty{{end}}" data-search-text="{{.Name}} {{.Tagline}} /s/{{.Slug}} {{.Domain}} {{.Word}}">
-        {{if ne $.Chrome.Role "viewer"}}<td class="grip-cell"><span class="order-grip" aria-hidden="true">{{template "icon" "grip"}}</span></td>{{end}}
+        <td class="grip-cell">{{if ne $.Chrome.Role "viewer"}}<span class="order-grip" aria-hidden="true">{{template "icon" "grip"}}</span>{{end}}</td>
         <th scope="row">
           {{if ne $.Chrome.Role "viewer"}}<input type="hidden" name="item" value="{{.ID}}">{{end}}
           <a class="with-icon" href="/admin/projects/{{.ID}}" title="{{.Name}}">{{if .LogoVersion}}<img class="nav-logo" src="/s/{{.Slug}}/images/logo?v={{.LogoVersion}}" alt="" width="12" height="12">{{else}}{{template "icon" "globe"}}{{end}}{{.Name}}</a>
           {{with .Tagline}}{{template "table-note" .}}{{end}}
         </th>
-        <td><span class="state state-{{.State}}">{{template "mark" .State}}{{.Word}}</span></td>
-        <td class="number">{{.Monitors}}</td>
-        <td>
+        <td class="condition">{{template "state" .}}</td>
+        <td class="number count">{{.Monitors}}<span class="compact-label"> monitor{{if ne .Monitors 1}}s{{end}}</span></td>
+        <td class="pages">
           <a class="quiet-link target" href="/s/{{.Slug}}" title="/s/{{.Slug}}"><span class="cell-text">/s/{{.Slug}}</span></a>
           {{with .Domain}}<span class="meta cell-note target" title="{{.}}">{{.}}</span>{{end}}
         </td>
-        <td>
+        <td class="page-actions">
           {{if ne $.Chrome.Role "viewer"}}
           <span class="row-actions">
             <a class="button quiet" href="/admin/projects/{{.ID}}/editor">editor</a>

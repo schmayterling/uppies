@@ -31,18 +31,17 @@
 <section aria-labelledby="monitors-heading">
   <h2 id="monitors-heading">monitors</h2>
   {{if .Rows}}
-  <div class="panel table-scroll">
-  <table class="dense">
+  <div class="panel table-scroll monitor-table">
+  <table class="dense overview-rows">
     <thead><tr><th scope="col">monitor</th><th scope="col">status pages</th><th scope="col">state</th><th scope="col">last {{len (index .Rows 0).Days}} days</th><th scope="col" class="number">uptime</th><th scope="col" class="number">response time</th></tr></thead>
     <tbody>
       {{range .Rows}}
       <tr>
         <th scope="row"><a class="with-icon" href="/admin/monitors/{{.ID}}" title="{{.Name}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a></th>
-        <td>{{if .Pages}}{{template "table-page-links" .Pages}}{{else}}<span class="meta">none</span>{{end}}</td>
-        <td><span class="state state-{{.State}}">{{template "mark" .State}}{{.Word}}</span></td>
-        <td><div class="strip mini" role="img" aria-label="uptime {{.Uptime}}">{{range .Days}}<span class="day day-{{.State}}" data-tip="{{.Label}}"></span>{{end}}</div></td>
-        <td class="number">{{.Uptime}}</td>
-        <td class="number">{{if and .LastCheckAtMs (eq .State "ok") (ne .Kind "push")}}{{.LastLatencyMs}} ms{{end}}</td>
+        <td class="pages">{{if .Pages}}{{template "table-page-links" .Pages}}{{else}}<span class="meta">none</span>{{end}}</td>
+        <td class="condition">{{template "state" .}}</td>
+        {{template "table-uptime" .}}
+        {{template "table-latency" .}}
       </tr>
       {{end}}
     </tbody>

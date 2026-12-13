@@ -3,10 +3,11 @@
 /* the public list as a page: one row or one card per status page */
 .index-rows, .index-cards { list-style: none; margin: var(--space-5) 0 0; padding: 0; }
 .index-rows > li + li { border-block-start: 1px solid var(--border); }
-.index-uptime { padding-block-end: var(--space-3); }
+.index-uptime { padding-block-end: var(--space-4); }
 .index-uptime .strip { block-size: var(--space-5); }
 .index-item { display: flex; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); color: var(--ink); text-decoration: none; }
-.index-rows .index-item { padding-inline: 0; }
+.index-rows .index-logo { align-self: start; }
+.index-rows .index-item { align-items: baseline; padding: var(--space-4) 0 var(--space-2); }
 @media (hover: hover) {
   .index-rows .index-item:hover { color: var(--ink); }
   .index-rows .index-item:hover .index-name { color: var(--accent); text-decoration: underline; }
@@ -17,7 +18,7 @@
 .index-copy { flex: 1; display: grid; gap: var(--space-0-5); min-inline-size: 0; }
 .index-name { font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
 .index-tagline { color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.index-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.index-count { color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .index-state { white-space: nowrap; }
 .index-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-8) * 3), 1fr)); gap: var(--space-3); }
 .index-cards .index-item { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "logo state" "copy copy" "count count"; align-content: start; block-size: 100%; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); }
@@ -31,6 +32,8 @@
 .index-cards .index-count { grid-area: count; }
 @media (max-width: 520px) {
   .index-rows .index-count { display: none; }
+  .index-rows .index-item { flex-wrap: wrap; column-gap: var(--space-2); }
+  .index-rows .index-copy { flex-basis: 14ch; }
 }
-.index-list .row-link { align-items: center; padding-block: var(--space-3); }
+.index-list .row-link { align-items: baseline; padding-block: var(--space-3); }
 @media (hover: hover) { .index-list .row-link:hover { color: var(--accent); } }

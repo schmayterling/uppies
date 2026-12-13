@@ -7,14 +7,14 @@
   align-items: flex-start;
   gap: var(--space-2);
   margin: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--row-padding);
   border: 1px solid color-mix(in oklab, var(--tone) 35%, var(--border));
   border-radius: var(--radius-control);
   background: color-mix(in oklab, var(--tone) 8%, var(--background));
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-.admonition > .icon { color: var(--tone); margin-block-start: var(--space-0-5); }
+.admonition > .icon { color: var(--tone); margin-block-start: calc((1lh - var(--icon-size)) / 2); }
 .admonition p { margin: 0 0 var(--space-1); }
 .admonition p:last-child { margin: 0; }
 .admonition-danger, .announcement-red { --tone: var(--status-danger); }
@@ -24,7 +24,8 @@
 .announcement-accent { --tone: var(--accent); }
 .page-announcement { display: block; border-inline-start: var(--focus-width) solid var(--tone); }
 /* an admonition keeps its distance from whatever it follows: a heading, a line of text or a row of facts */
-.content > .admonition, .content > form > .admonition, .settings > .admonition, .settings > form > .admonition { margin-block: var(--space-4); }
+:is(.content, .settings, .pane, .editor-controls) > .admonition,
+:is(.content, .settings) > form > .admonition { margin-block: var(--space-4); }
 .channel { display: flex; gap: var(--space-2); align-items: baseline; min-inline-size: 0; }
 .rows form { margin: 0; }
 

@@ -30,7 +30,8 @@
 .auth-brand > .logo { font-size: var(--text-title); }
 .auth-card .form { margin-block-start: var(--space-5); }
 /* the sign-in form is often used on a phone, so its fields and button are touch sized for every pointer */
-.auth-card input { min-block-size: var(--control-height-touch); font-size: var(--text-body); }
+.auth-card { --field-height: var(--control-height-touch); --field-font: var(--text-body); }
 .button.wide { inline-size: 100%; block-size: var(--control-height-touch); font-size: var(--text-body); }
 .auth-foot { margin: 0; }
+.auth-foot a { display: inline-flex; align-items: center; min-block-size: var(--control-height-touch); }
 .auth-card h1 { margin-block-end: var(--space-1); }

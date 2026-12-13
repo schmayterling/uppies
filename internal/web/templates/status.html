@@ -42,7 +42,7 @@
     <li class="component">
       <div class="component-head">
         <a class="component-name" href="/s/{{$.Project.Slug}}/monitors/{{.ID}}{{with $.TZ}}?tz={{.}}{{end}}">{{.Name}}</a>
-        <span class="state state-{{.State}}">{{template "mark" .State}}{{.Word}}</span>
+        {{template "state" .}}
       </div>
       {{if eq .Display "summary"}}
       <dl class="figures">

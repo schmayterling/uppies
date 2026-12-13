@@ -15,17 +15,17 @@
   <section aria-labelledby="checks-heading">
     <h2 id="checks-heading">latest checks</h2>
     {{if .Checks}}
-    <div class="panel table-scroll"><table class="dense">
+    <div class="panel table-scroll monitor-table"><table class="dense checks-rows">
       <thead><tr><th>time</th><th>result</th><th class="number">response time</th><th>error</th></tr></thead>
       <tbody>
         {{range .Checks}}
         <tr>
-          <td><time datetime="{{rfc3339 .AtMs}}">{{local $.Zone .AtMs}}</time></td>
-          <td>
+          <td class="checked"><time datetime="{{rfc3339 .AtMs}}">{{local $.Zone .AtMs}}</time></td>
+          <td class="condition">
             {{if .OK}}<span class="state state-ok">{{template "mark" "ok"}}ok</span>
             {{else}}<span class="state state-down">{{template "mark" "down"}}failed</span>{{end}}
           </td>
-          <td class="number">{{if .OK}}{{.LatencyMs}} ms{{end}}</td>
+          <td class="number latency">{{if .OK}}{{.LatencyMs}} ms{{end}}</td>
           <td class="meta">{{with .Error}}<span class="cell-text" title="{{.}}">{{.}}</span>{{end}}</td>
         </tr>
         {{end}}
@@ -107,15 +107,15 @@
         {{if index .Problems "socks_proxy"}}aria-invalid="true"{{end}}></div>
       {{with index .Problems "socks_proxy"}}<p class="problem srow-problem" id="socks-proxy-problem">{{.}}</p>{{end}}
     </div>
-    <div class="srow" data-kinds="http">
+    <div class="srow" data-kinds="http" data-stack>
       <label class="srow-copy" for="http_headers">
         <span>request headers</span>
-        <small id="http-headers-hint">enter a json object with header names and string values.</small>
+        <small id="http-headers-hint">enter headers as a json object. use double quotes for names and values.</small>
       </label>
-      <div class="srow-control"><textarea id="http_headers" name="http_headers" rows="3" maxlength="8192"
+      <textarea id="http_headers" name="http_headers" rows="3" maxlength="8192"
         placeholder='{"Origin":"https://example.com"}' autocapitalize="none" spellcheck="false"
         aria-describedby="http-headers-hint{{if index .Problems "http_headers"}} http-headers-problem{{end}}"
-        {{if index .Problems "http_headers"}}aria-invalid="true"{{end}}>{{.Monitor.HTTPHeaders}}</textarea></div>
+        {{if index .Problems "http_headers"}}aria-invalid="true"{{end}}>{{.Monitor.HTTPHeaders}}</textarea>
       {{with index .Problems "http_headers"}}<p class="problem srow-problem" id="http-headers-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow" data-kinds="http">
@@ -214,7 +214,7 @@
 <div class="pane" id="pane-badges" data-pane="badges">
   <h2 class="group-title">88x31 badge</h2>
   {{if .Badge.Path}}
-  <form method="get" action="/admin/monitors/{{.Monitor.ID}}#pane-badges" data-autosubmit>
+  <form method="get" action="/admin/monitors/{{.Monitor.ID}}#pane-badges" data-badge-builder>
     <div class="group">
       <div class="srow">
         <span class="srow-copy"><span>preview</span></span>
@@ -252,8 +252,11 @@
         <div class="srow-control"><input class="number-field" id="b_days" name="b_days" type="number" inputmode="numeric" min="1" max="365" value="{{.Badge.Days}}"></div>
       </div>
       <div class="srow" data-stack>
-        <span class="srow-copy"><span>code</span><small>paste this html where you want the badge to appear. the image updates as the monitor's status or history changes.</small></span>
-        <code class="target">&lt;img src="{{.Badge.URL}}" width="88" height="31" alt="{{.Monitor.Name}}"&gt;</code>
+        <div class="badge-code-head">
+          <label class="srow-copy" for="badge-code"><span>embed html</span><small>paste this into your page. the badge updates automatically.</small></label>
+          <button class="button quiet" type="button" data-copy-badge hidden>copy html</button>
+        </div>
+        <textarea id="badge-code" rows="3" readonly spellcheck="false">&lt;img src="{{embedAttr .Badge.URL}}" width="88" height="31" alt="{{embedAttr .Monitor.Name}}"&gt;</textarea>
       </div>
     </div>
     <div class="savebar"><button class="button" type="submit">update the preview</button></div>

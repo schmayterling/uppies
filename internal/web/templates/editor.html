@@ -33,10 +33,10 @@
             {{range .Rows}}{{$row := .}}
             <li class="editor-row" draggable="true" data-drag="row">
               <input type="hidden" name="item" value="m:{{.ID}}">
-              <span class="editor-grip" aria-hidden="true">{{template "icon" "grip"}}</span>
+              <span class="order-grip" aria-hidden="true">{{template "icon" "grip"}}</span>
               <span class="editor-name">
                 <a class="with-icon" href="/admin/monitors/{{.ID}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a>
-                <span class="meta"><span class="state state-{{.State}}">{{template "mark" .State}}{{.Word}}</span> · {{.Uptime}}</span>
+                <span class="meta">{{template "state" .}} · {{.Uptime}}</span>
               </span>
               <span class="editor-moves">
                 <button class="icon-button" type="submit" name="up" value="{{.ID}}" aria-label="move {{.Name}} up">{{template "icon" "chevron-up"}}</button>
@@ -86,39 +86,38 @@
           <div class="srow">
             <div class="srow-copy" id="theme-label"><span>theme</span></div>
             <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="theme-label">
-              {{range .Choices.Themes}}<label><input type="radio" name="theme" value="{{.}}"{{if eq . $.Project.Theme}} checked{{end}}><span>{{.}}</span></label>{{end}}
+              {{template "project-themes" .}}
             </div></div>
           </div>
           <div class="srow">
             <div class="srow-copy" id="accent-label"><span>accent colour</span></div>
             <div class="srow-control"><div class="swatches" role="radiogroup" aria-labelledby="accent-label">
-              {{range .Choices.Swatches}}<label class="swatch swatch-{{.}}"><input type="radio" name="accent_hue" value="{{.}}"{{if eq . $.Project.AccentHue}} checked{{end}}><span class="visually-hidden">hue {{.}}</span></label>{{end}}
-              {{if .CustomHue}}<label class="swatch swatch-custom"><input type="radio" name="accent_hue" value="{{.Project.AccentHue}}" checked><span class="visually-hidden">the custom hue {{.Project.AccentHue}}</span></label>{{end}}
+              {{template "project-swatches" .}}
             </div></div>
             {{with index .Problems "accent_hue"}}<p class="problem srow-problem">{{.}}</p>{{end}}
           </div>
           <div class="srow">
             <div class="srow-copy" id="surface-label"><span>background</span></div>
             <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="surface-label">
-              {{range .Choices.Surfaces}}<label><input type="radio" name="surface" value="{{.}}"{{if eq . $.Project.Surface}} checked{{end}}><span>{{.}}</span></label>{{end}}
+              {{template "project-surfaces" .}}
             </div></div>
           </div>
           <div class="srow">
             <div class="srow-copy" id="corners-label"><span>corners</span></div>
             <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="corners-label">
-              {{range .Choices.Corners}}<label><input type="radio" name="corners" value="{{.}}"{{if eq . $.Project.Corners}} checked{{end}}><span>{{.}}</span></label>{{end}}
+              {{template "project-corners" .}}
             </div></div>
           </div>
           <div class="srow" data-stack>
             <div class="srow-copy" id="font-label"><span>typeface</span></div>
             <div class="segmented" role="radiogroup" aria-labelledby="font-label">
-              {{range .Choices.Fonts}}<label><input type="radio" name="font" value="{{.}}"{{if eq . $.Project.Font}} checked{{end}}><span>{{.}}</span></label>{{end}}
+              {{template "project-fonts" .}}
             </div>
           </div>
           <div class="srow" data-stack>
             <div class="srow-copy" id="page-fill-label"><span>graph fill</span></div>
             <div class="segmented" role="radiogroup" aria-labelledby="page-fill-label">
-              {{range .Choices.GraphFills}}<label><input type="radio" name="graph_fill" value="{{.}}"{{if or (eq . $.Project.GraphFill) (and (eq . "default") (not $.Project.GraphFill))}} checked{{end}}><span>{{.}}</span></label>{{end}}
+              {{template "project-graphfills" .}}
             </div>
           </div>
           <label class="srow">
@@ -129,11 +128,7 @@
             <span class="srow-copy"><span>hide quiet days</span></span>
             <span class="srow-control"><input class="switch" type="checkbox" name="hide_quiet_days"{{if .Project.HideQuietDays}} checked{{end}}></span>
           </label>
-          <div class="srow" data-stack>
-            <label class="srow-copy" for="custom_css"><span>custom css</span><small>use css to change colours, sizes or spacing on this status page.</small></label>
-            <textarea id="custom_css" name="custom_css" rows="6" maxlength="20000" spellcheck="false"{{if index .Problems "custom_css"}} aria-invalid="true"{{end}}>{{.Project.CustomCSS}}</textarea>
-            {{with index .Problems "custom_css"}}<p class="problem srow-problem">{{.}}</p>{{end}}
-          </div>
+          {{template "project-custom-css" .}}
         </div>
         <div class="savebar"><button class="button" type="submit">save appearance</button></div>
       </form>

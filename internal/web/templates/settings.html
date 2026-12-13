@@ -90,40 +90,39 @@
     <div class="srow">
       <div class="srow-copy" id="theme-label"><span>theme</span><small>auto follows the visitor's device.</small></div>
       <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="theme-label">
-        {{range .Themes}}<label><input type="radio" name="theme" value="{{.}}"{{if eq . $.Project.Theme}} checked{{end}}><span>{{.}}</span></label>{{end}}
+        {{template "project-themes" .}}
       </div></div>
     </div>
     <div class="srow">
       <div class="srow-copy" id="accent-label"><span>accent colour</span><small>used for the name, links and focus rings.</small></div>
       <div class="srow-control"><div class="swatches" role="radiogroup" aria-labelledby="accent-label">
-        {{range .Swatches}}<label class="swatch swatch-{{.}}"><input type="radio" name="accent_hue" value="{{.}}"{{if eq . $.Project.AccentHue}} checked{{end}}><span class="visually-hidden">hue {{.}}</span></label>{{end}}
-        {{if .CustomHue}}<label class="swatch swatch-custom" title="your custom colour"><input type="radio" name="accent_hue" value="{{.Project.AccentHue}}" checked><svg viewBox="0 0 2 2" aria-hidden="true"><circle cx="1" cy="1" r="1" fill="oklch(0.62 0.1 {{.Project.AccentHue}})"/></svg><span class="visually-hidden">your custom colour</span></label>{{end}}
+        {{template "project-swatches" .}}
       </div></div>
       {{with index .Problems "accent_hue"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
       <div class="srow-copy" id="surface-label"><span>background</span><small>neutral is plain white or charcoal. paper is a warm off-white.</small></div>
       <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="surface-label">
-        {{range .Surfaces}}<label><input type="radio" name="surface" value="{{.}}"{{if eq . $.Project.Surface}} checked{{end}}><span>{{.}}</span></label>{{end}}
+        {{template "project-surfaces" .}}
       </div></div>
     </div>
     <div class="srow">
       <div class="srow-copy" id="corners-label"><span>corners</span><small>how round boxes and bars are.</small></div>
       <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="corners-label">
-        {{range .Corners}}<label><input type="radio" name="corners" value="{{.}}"{{if eq . $.Project.Corners}} checked{{end}}><span>{{.}}</span></label>{{end}}
+        {{template "project-corners" .}}
       </div></div>
     </div>
     <div class="srow">
       <div class="srow-copy" id="graph-fill-label"><span>graph fill</span><small>choose the fill under response time graphs. default uses the instance's graph fill.</small></div>
       <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="graph-fill-label">
-        {{range .GraphFills}}<label><input type="radio" name="graph_fill" value="{{.}}"{{if or (eq . $.Project.GraphFill) (and (eq . "default") (not $.Project.GraphFill))}} checked{{end}}><span>{{.}}</span></label>{{end}}
+        {{template "project-graphfills" .}}
       </div></div>
       {{with index .Problems "graph_fill"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
       <div class="srow-copy" id="font-label"><span>typeface</span></div>
       <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="font-label">
-        {{range .Fonts}}<label><input type="radio" name="font" value="{{.}}"{{if eq . $.Project.Font}} checked{{end}}><span>{{.}}</span></label>{{end}}
+        {{template "project-fonts" .}}
       </div></div>
     </div>
     <div class="srow">
@@ -166,11 +165,7 @@
       <div class="srow-control"><input class="number-field" id="accent_hue_custom" name="accent_hue_custom" type="number" inputmode="numeric" min="0" max="360" value="{{if .CustomHue}}{{.Project.AccentHue}}{{end}}"{{if index .Problems "accent_hue_custom"}} aria-invalid="true"{{end}}></div>
       {{with index .Problems "accent_hue_custom"}}<p class="problem srow-problem">{{.}}</p>{{end}}
     </div>
-    <div class="srow" data-stack>
-      <label class="srow-copy" for="custom_css"><span>custom css</span><small>use css to change colours, sizes or spacing on this status page.</small></label>
-      <textarea id="custom_css" name="custom_css" rows="6" maxlength="20000" spellcheck="false"{{if index .Problems "custom_css"}} aria-invalid="true"{{end}}>{{.Project.CustomCSS}}</textarea>
-      {{with index .Problems "custom_css"}}<p class="problem srow-problem">{{.}}</p>{{end}}
-    </div>
+    {{template "project-custom-css" .}}
   </div>
   <div class="savebar"><button class="button" type="submit">save settings</button><a class="button quiet" href="/s/{{.Project.Slug}}">{{template "icon" "external-link"}}view status page</a></div>
   </div>

@@ -1,6 +1,8 @@
 {{define "icon"}}<svg class="icon" aria-hidden="true"><use href="/static/icons.svg#{{.}}"/></svg>{{end}}
 {{define "sidebar-icon"}}<svg class="icon" aria-hidden="true"><use href="#{{.}}"/></svg>{{end}}
 
+{{define "state"}}<span class="state state-{{.State}}">{{template "mark" .State}}{{.Word}}</span>{{end}}
+
 {{define "mark"}}<svg class="mark mark-{{.}}" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">{{if eq . "ok"}}<circle cx="6" cy="6" r="5"/>{{else if eq . "warn"}}<path d="M6 1 11.5 11H.5Z"/>{{else if eq . "down"}}<rect x="1" y="1" width="10" height="10" rx="2"/>{{else}}<circle class="hollow" cx="6" cy="6" r="4"/>{{end}}</svg>{{end}}
 
 {{/* a round status icon. it takes the icon's name: check, warning, cross, dash, wrench or slash. */}}

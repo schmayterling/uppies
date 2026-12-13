@@ -1,0 +1,32 @@
+{{define "project-themes"}}
+  {{range .Choices.Themes}}<label><input type="radio" name="theme" value="{{.}}"{{if eq . $.Project.Theme}} checked{{end}}><span>{{.}}</span></label>{{end}}
+{{end}}
+
+{{define "project-swatches"}}
+  {{range .Choices.Swatches}}<label class="swatch swatch-{{.}}"><input type="radio" name="accent_hue" value="{{.}}"{{if eq . $.Project.AccentHue}} checked{{end}}><span class="visually-hidden">hue {{.}}</span></label>{{end}}
+  {{if .CustomHue}}<label class="swatch swatch-custom" title="your custom colour"><input type="radio" name="accent_hue" value="{{.Project.AccentHue}}" checked><svg viewBox="0 0 2 2" aria-hidden="true"><circle cx="1" cy="1" r="1" fill="oklch(0.62 0.1 {{.Project.AccentHue}})"/></svg><span class="visually-hidden">your custom colour</span></label>{{end}}
+{{end}}
+
+{{define "project-surfaces"}}
+  {{range .Choices.Surfaces}}<label><input type="radio" name="surface" value="{{.}}"{{if eq . $.Project.Surface}} checked{{end}}><span>{{.}}</span></label>{{end}}
+{{end}}
+
+{{define "project-corners"}}
+  {{range .Choices.Corners}}<label><input type="radio" name="corners" value="{{.}}"{{if eq . $.Project.Corners}} checked{{end}}><span>{{.}}</span></label>{{end}}
+{{end}}
+
+{{define "project-fonts"}}
+  {{range .Choices.Fonts}}<label><input type="radio" name="font" value="{{.}}"{{if eq . $.Project.Font}} checked{{end}}><span>{{.}}</span></label>{{end}}
+{{end}}
+
+{{define "project-graphfills"}}
+  {{range .Choices.GraphFills}}<label><input type="radio" name="graph_fill" value="{{.}}"{{if or (eq . $.Project.GraphFill) (and (eq . "default") (not $.Project.GraphFill))}} checked{{end}}><span>{{.}}</span></label>{{end}}
+{{end}}
+
+{{define "project-custom-css"}}
+<div class="srow" data-stack>
+  <label class="srow-copy" for="custom_css"><span>custom css</span><small>use css to change colours, sizes or spacing on this status page.</small></label>
+  <textarea id="custom_css" name="custom_css" rows="6" maxlength="20000" spellcheck="false"{{if index .Problems "custom_css"}} aria-invalid="true"{{end}}>{{.Project.CustomCSS}}</textarea>
+  {{with index .Problems "custom_css"}}<p class="problem srow-problem">{{.}}</p>{{end}}
+</div>
+{{end}}

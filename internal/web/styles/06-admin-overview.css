@@ -2,18 +2,18 @@
 /* overview */
 .panel { border: 1px solid var(--border); border-radius: var(--space-2); }
 .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: var(--space-4) 0 0; border: 1px solid var(--border); border-radius: var(--space-2); }
-.stat { padding: var(--space-3) var(--space-4); border-inline-start: 1px solid var(--border); }
+.stat { padding: var(--row-padding); border-inline-start: 1px solid var(--border); }
 .stat:first-child { border-inline-start: 0; }
-.stat dt { color: var(--muted); font-size: var(--text-sm); }
+.stats-overview .stat:first-child { background: var(--surface); border-start-start-radius: inherit; border-end-start-radius: inherit; }
+.stat dt { overflow-wrap: anywhere; color: var(--muted); font-size: var(--text-sm); }
 .stat dd { margin: var(--space-1) 0 0; }
 .stat-value { font-size: var(--text-title); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; line-height: var(--leading-display); }
 .list { list-style: none; margin: 0; padding: 0; }
 .list > li + li { border-block-start: 1px solid var(--border); }
-.list-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-4); padding: var(--space-2) var(--space-3); text-decoration: none; }
+.list-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-1) var(--space-4); padding: var(--row-padding); text-decoration: none; }
 @media (hover: hover) { a.list-row:hover { background: var(--surface); color: inherit; } }
-.list-row { flex-wrap: wrap; }
-.list-row .state { white-space: normal; align-items: baseline; overflow-wrap: anywhere; }
-.list-row .mark { translate: 0 var(--space-0-5); }
+:is(.list-row, .monitor-table) .state { white-space: normal; align-items: start; overflow-wrap: anywhere; }
+:is(.list-row, .monitor-table) .mark { margin-block-start: calc((1lh - var(--space-3)) / 2); }
 .list-note { overflow-wrap: anywhere; text-align: end; }
 .empty { margin: 0; padding: var(--space-5) var(--space-4); color: var(--muted); }
 .list form { margin: 0; }
@@ -29,24 +29,29 @@ table.dense tbody th a.with-icon {
   position: relative;
   display: inline-block;
   max-inline-size: min(26ch, 45vw);
+  vertical-align: top;
+  padding-block: max(0px, (var(--target-min) - 1lh) / 2);
   padding-inline-start: calc(var(--icon-size) + var(--space-1-5));
 }
 table.dense tbody th a.with-icon > :is(.icon, .nav-logo) {
   position: absolute;
   inset-inline-start: 0;
-  inset-block-start: 50%;
+  inset-block-start: max(0.5lh, var(--target-min) / 2);
   margin-block-start: 0;
   translate: 0 -50%;
 }
 table.dense tbody th a.with-icon + .cell-note { margin-block-start: calc(-1 * var(--space-0-5)); }
 table.dense .grip-cell { inline-size: var(--space-5); padding-inline-end: 0; }
-table.dense td.grip-cell .order-grip { display: grid; justify-content: start; margin: 0; }
+table.dense [data-drag] > :is(.grip-cell, th) { align-self: start; }
+table.dense [data-drag]:has(th .cell-note, th .monitor-tags) > :is(.grip-cell, th) { vertical-align: top; }
+.monitor-table .condition .state { vertical-align: top; }
+table.dense [data-drag] .order-grip { block-size: max(1lh, var(--target-min)); }
 table.dense td time { white-space: nowrap; }
 table.dense th, table.dense td { padding: var(--space-1-5) var(--space-3); vertical-align: middle; }
 table.dense tbody tr:last-child > * { border-block-end: 0; }
 @media (hover: hover) { table.dense tbody tr:hover { background: var(--surface); } }
-table.dense thead th, table.dense tbody th { font-weight: var(--weight-regular); }
-table.dense thead th { position: relative; }
+table.dense tbody th { font-weight: var(--weight-medium); }
+table.dense thead th { position: relative; padding-block: var(--space-2); background: var(--surface); font-weight: var(--weight-medium); }
 table.dense tbody th a, .quiet-link { display: inline-block; min-block-size: var(--target-min); align-content: center; text-decoration: none; }
 @media (hover: hover) { table.dense tbody th a:hover { text-decoration: underline; } }
 .quiet-link { min-inline-size: var(--target-min); color: var(--muted); }
@@ -67,12 +72,104 @@ table.dense tbody th a, .quiet-link { display: inline-block; min-block-size: var
   .has-script .sidebar:has(.sidebar-menu[aria-expanded="false"]) .sidebar-links { display: none; }
   .sidebar-links { padding-block: var(--space-2) var(--space-3); }
   .content { padding: var(--space-4); }
+  .list-row .list-note { margin-inline-start: auto; }
+}
+@media (max-width: 1024px) {
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat { border-inline-start: 0; border-block-start: 1px solid var(--border); }
-  .stats-overview .stat:first-child { grid-column: 1 / -1; border-block-start: 0; }
+  .stats-overview .stat { display: flex; flex-direction: column; justify-content: space-between; padding: var(--space-2) var(--space-3); }
+  .stats-overview .stat:first-child { grid-column: 1 / -1; flex-direction: row; align-items: center; border-block-start: 0; border-radius: var(--space-2) var(--space-2) 0 0; }
+  .stats-overview .stat:first-child dd { margin: 0; }
   .stats-overview .stat:nth-child(2n+3) { border-inline-start: 1px solid var(--border); }
 }
 
 .crumbs a { display: inline-block; min-block-size: var(--target-min); align-content: center; }
 .crumbs { margin-block-end: var(--space-2); }
 .title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+
+.compact-label { display: none; }
+.monitor-table { container-type: inline-size; }
+.monitor-table table.dense :is(th, td) { padding-block: var(--space-2); }
+.monitor-table table.dense td .cell-text { max-inline-size: 16ch; }
+
+@container (width > 76em) {
+  .monitor-table table.dense:is(.manage-rows, .pages-rows) thead th:not(.grip-cell) { padding-inline: var(--space-4); }
+  .monitor-table table.dense [data-drag] > :is(th, td) { padding: var(--row-padding); }
+  .monitor-table table.dense [data-drag] > .grip-cell { padding-inline-end: 0; }
+}
+@container (width <= 76em) {
+  .monitor-table table { display: block; }
+  .monitor-table thead { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); overflow: hidden; }
+  .monitor-table tbody { display: grid; column-gap: var(--space-2); }
+  .monitor-table tbody tr:not([hidden]) {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    padding: var(--row-padding);
+    border-block-end: 1px solid var(--border);
+  }
+  .monitor-table tbody tr:last-child { border-block-end: 0; }
+  .monitor-table table.dense tbody :is(th, td) { padding: 0; border: 0; min-inline-size: 0; }
+  .monitor-table table.dense tbody th a.with-icon,
+  .monitor-table table.dense .quiet-link,
+  .monitor-table table.dense tbody :is(.cell-text, .cell-note) { max-inline-size: 100%; }
+  .monitor-table tbody th { grid-area: name; }
+  .monitor-table table.dense tbody th a.with-icon,
+  .monitor-table table.dense .condition .cell-note { white-space: normal; overflow-wrap: anywhere; }
+  .monitor-table .condition { grid-area: state; text-align: end; }
+  .monitor-table .pages { grid-area: pages; }
+  .monitor-table .history { grid-area: history; }
+  .monitor-table .strip.mini { inline-size: 100%; }
+  .monitor-table .uptime { grid-area: uptime; }
+  .monitor-table .latency { grid-area: latency; }
+  .monitor-table .checked { grid-area: checked; }
+  .monitor-table table.dense .checked time { white-space: normal; }
+  .monitor-table tbody .grip-cell { grid-area: grip; inline-size: auto; }
+  .monitor-table :is(.checked, .latency, .pages, .count) { color: var(--muted); font-size: var(--text-sm); }
+  .monitor-table .compact-label { display: inline; }
+  .monitor-table .count { grid-area: count; }
+  .monitor-table .page-actions { grid-area: actions; }
+  .monitor-table .row-actions { flex-wrap: wrap; gap: var(--space-2); }
+  .monitor-table .checks-rows .meta { grid-area: error; }
+  .monitor-table .checks-rows td.meta .cell-text { white-space: normal; overflow-wrap: anywhere; }
+
+  :is(.overview-rows, .project-rows) tbody { grid-template-columns: minmax(0, 1fr) 8em; }
+  .overview-rows tbody tr { grid-template-areas: "name state" "pages latency" "history uptime"; }
+  .project-rows tbody tr { grid-template-areas: "name name" "state state" "checked latency" "history uptime"; }
+  :is(.manage-rows, .pages-rows) tbody { grid-template-columns: var(--space-6) minmax(0, 1fr) 8em; }
+  .manage-rows tbody tr { grid-template-areas: "grip name name" "grip state state" "grip pages pages" "grip checked latency"; }
+  .pages-rows tbody tr { grid-template-areas: "grip name state" "grip pages count" "grip actions actions"; }
+  .checks-rows tbody { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .checks-rows tbody tr { grid-template-areas: "checked state latency" "error error error"; }
+}
+
+@container (width < 40em) {
+  .monitor-table tbody tr:not([hidden]) { row-gap: var(--space-1); }
+  .monitor-table :is(.overview-rows, .pages-rows) :is(th, .condition) { align-self: start; }
+  .monitor-table :is(.manage-rows, .project-rows) .condition {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-2);
+    text-align: start;
+  }
+  .monitor-table .pages-rows .row-actions > a { flex: 1; }
+}
+
+@container (40em <= width <= 76em) {
+  .monitor-table tbody { column-gap: var(--space-4); }
+  .monitor-table .condition { text-align: start; }
+  .monitor-table table.dense tbody td.pages { padding-inline-start: calc(var(--text-sm) + var(--space-1-5)); }
+  :is(.overview-rows, .project-rows) tbody { grid-template-columns: minmax(0, 1fr) 10em minmax(0, 1fr) minmax(6em, max-content); }
+  .overview-rows tbody tr { grid-template-areas: "name state history uptime" "pages state history latency"; }
+  .project-rows tbody tr { grid-template-areas: "name state history uptime" "name state checked latency"; }
+  .manage-rows tbody { grid-template-columns: var(--space-6) minmax(0, 1fr) 10em 13em; }
+  .manage-rows tbody tr { grid-template-areas: "grip name state checked" "grip pages state latency"; }
+  .manage-rows .checked { text-align: end; }
+  .pages-rows tbody { grid-template-columns: var(--space-6) minmax(0, 1fr) 9em auto; }
+  .pages-rows tbody tr { grid-template-areas: "grip name state actions" "grip pages count actions"; }
+  .pages-rows .count { text-align: start; }
+  .checks-rows tbody { grid-template-columns: 13em 6em 6em minmax(0, 1fr); }
+  .checks-rows tbody tr { grid-template-areas: "checked state latency error"; }
+}

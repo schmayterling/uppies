@@ -10,8 +10,8 @@
 }
 .button:active, .icon-button:active, .swatch:active { scale: 0.96; }
 .nav-item:active { scale: 0.98; }
-input, select, textarea { transition: border-color var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out); }
-@media (hover: hover) { input:hover, select:hover, textarea:hover { border-color: var(--ink); } }
+input, select, textarea, .select-button { transition: border-color var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out); }
+@media (hover: hover) { :is(input, select, textarea, .select-button):enabled:hover:where(:not(:focus, :checked, [aria-invalid="true"], :user-invalid)) { border-color: var(--ink); } }
 table.dense tbody tr { transition: background-color var(--motion-fast) var(--ease-out); }
 
 /* a dialog rises into place and its backdrop fades in. closing reverses it. */

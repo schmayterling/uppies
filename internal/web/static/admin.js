@@ -70,7 +70,14 @@ function showPane(preferFlagged) {
     }
   }
 }
-document.addEventListener("DOMContentLoaded", () => showPane(true));
+document.addEventListener("DOMContentLoaded", () => {
+  // The anchors are for navigation without script. With tabs they scroll the tab bar out of view.
+  for (const pane of document.querySelectorAll("[data-pane]")) {
+    pane.removeAttribute("id");
+  }
+  showPane(true);
+  document.documentElement.classList.add("panes-ready");
+});
 window.addEventListener("hashchange", () => showPane(false));
 document.addEventListener("click", (event) => {
   const tab = event.target.closest("[data-tab]");
@@ -124,7 +131,7 @@ function showUnder(button, panel) {
   const below = window.innerHeight - at.bottom;
   const top = below < size.height + gap && at.top > below ? at.top - size.height - gap : at.bottom + gap;
   const left = Math.max(gap, Math.min(at.left, window.innerWidth - size.width - gap));
-  panel.style.insetBlockStart = Math.max(gap, top) + "px";
+  panel.style.insetBlockStart = Math.max(gap, Math.min(top, window.innerHeight - size.height - gap)) + "px";
   panel.style.insetInlineStart = left + "px";
 }
 
@@ -153,6 +160,7 @@ function openSelect(box) {
   }
   const button = box.querySelector(".select-button");
   const list = box.querySelector(".select-list");
+  button.focus({ preventScroll: true });
   list.style.minInlineSize = button.getBoundingClientRect().width + "px";
   showUnder(button, list);
   button.setAttribute("aria-expanded", "true");
@@ -724,13 +732,56 @@ document.addEventListener("dragend", () => {
   draggedItem = null;
 });
 
-// A form marked data-autosubmit is sent as soon as one of its fields changes.
-// It is for forms that only change what the page shows, such as the badge builder.
-document.addEventListener("change", (event) => {
-  const form = event.target.closest("form[data-autosubmit]");
-  if (form) {
-    form.requestSubmit();
+document.addEventListener("DOMContentLoaded", () => {
+  const form = document.querySelector("[data-badge-builder]");
+  if (!form) {
+    return;
   }
+  const code = form.querySelector("#badge-code");
+  const copy = form.querySelector("[data-copy-badge]");
+  copy.hidden = false;
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(code.value);
+      toast("html copied.");
+    } catch {
+      code.select();
+      toast("html selected. use your browser’s copy command.");
+    }
+  });
+
+  let pending;
+  form.addEventListener("change", () => form.requestSubmit());
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    pending?.abort();
+    pending = new AbortController();
+    const { signal } = pending;
+    const url = new URL(form.action);
+    url.search = new URLSearchParams(new FormData(form));
+    copy.disabled = true;
+    try {
+      const response = await fetch(url, { signal, redirect: "error" });
+      if (!response.ok) {
+        throw new Error("badge preview unavailable");
+      }
+      const page = new DOMParser().parseFromString(await response.text(), "text/html");
+      const next = page.querySelector("[data-badge-builder]");
+      const path = next.querySelector(".badge88").getAttribute("src");
+      code.value = next.querySelector("#badge-code").value;
+      for (const image of form.querySelectorAll(".badge88")) {
+        image.src = path;
+      }
+      history.replaceState(history.state, "", url);
+      copy.disabled = false;
+      form.removeAttribute("data-retry");
+    } catch {
+      if (!signal.aborted) {
+        form.setAttribute("data-retry", "");
+        toast("could not update the badge. check your session and retry.", true);
+      }
+    }
+  });
 });
 
 // Rows marked data-kinds apply to some monitor kinds only. The form shows the

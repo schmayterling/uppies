@@ -6,7 +6,7 @@
   <p class="meta"><a href="/s/{{.Project.Slug}}{{with .TZ}}?tz={{.}}{{end}}">view status page</a></p>
   <div class="title-row">
     <h1>{{.Monitor.Name}}</h1>
-    <span class="state state-{{.State}}">{{template "mark" .State}}{{.Word}}</span>
+    {{template "state" .}}
   </div>
   {{with .Category}}<p class="muted">{{.}}</p>{{end}}
 </header>

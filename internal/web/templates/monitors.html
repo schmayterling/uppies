@@ -43,25 +43,25 @@
   <p class="hint" role="status" data-search-status></p>
 </div>
 {{if ne .Chrome.Role "viewer"}}<form method="post" action="/admin/monitors/order" data-order id="searched-table">{{else}}<div id="searched-table">{{end}}
-  <div class="panel table-scroll">
-  <table class="dense">
-    <thead><tr>{{if ne .Chrome.Role "viewer"}}<th scope="col" class="grip-cell"><span class="visually-hidden">drag to reorder</span></th>{{end}}<th scope="col">monitor</th><th scope="col">state</th><th scope="col">status pages</th><th scope="col">last check</th><th scope="col" class="number">response time</th></tr></thead>
+  <div class="panel table-scroll monitor-table">
+  <table class="dense manage-rows">
+    <thead><tr><th scope="col" class="grip-cell"><span class="visually-hidden">{{if ne .Chrome.Role "viewer"}}drag to reorder{{end}}</span></th><th scope="col">monitor</th><th scope="col">state</th><th scope="col">status pages</th><th scope="col">last check</th><th scope="col" class="number">response time</th></tr></thead>
     <tbody>
       {{range .Rows}}
       <tr{{if ne $.Chrome.Role "viewer"}} draggable="true" data-drag="row"{{end}} data-state="{{if .Paused}}paused{{else}}{{.State}}{{end}}" data-kind="{{.Kind}}" data-page="{{range .Pages}} {{.ID}}{{else}}none{{end}}" data-tag="{{range .TagList}} {{.Key}}{{end}}" data-search-text="{{.Name}}{{if and (ne $.Chrome.Role "viewer") (ne .Kind "push") (ne .Kind "group")}} {{.Target}}{{end}} {{.Word}} {{.Tags}}{{range .Pages}} {{.Name}}{{end}}">
-        {{if ne $.Chrome.Role "viewer"}}<td class="grip-cell"><span class="order-grip" aria-hidden="true">{{template "icon" "grip"}}</span></td>{{end}}
+        <td class="grip-cell">{{if ne $.Chrome.Role "viewer"}}<span class="order-grip" aria-hidden="true">{{template "icon" "grip"}}</span>{{end}}</td>
         <th scope="row">
           {{if ne $.Chrome.Role "viewer"}}<input type="hidden" name="item" value="m:{{.ID}}">{{end}}<a class="with-icon" href="/admin/monitors/{{.ID}}" title="{{.Name}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a>
           {{if ne $.Chrome.Role "viewer"}}{{template "monitor-target-note" (pair .Monitor "")}}{{end}}
           {{if .TagList}}<ul class="meta monitor-tags" aria-label="tags">{{range .TagList}}<li title="{{.Name}}">{{.Name}}</li>{{end}}</ul>{{end}}
         </th>
-        <td>
-          <span class="state state-{{.State}}">{{template "mark" .State}}{{.Word}}</span>
+        <td class="condition">
+          {{template "state" .}}
           {{if and .LastError (eq .State "down") (ne $.Chrome.Role "viewer")}}{{template "table-note" .LastError}}{{end}}
         </td>
-        <td>{{if .Pages}}{{if eq $.Chrome.Role "admin"}}{{template "table-page-links" .Pages}}{{else}}{{range $i, $page := .Pages}}{{if $i}}, {{end}}{{$page.Name}}{{end}}{{end}}{{else}}<span class="muted">none</span>{{end}}</td>
-        <td>{{if .LastCheckAtMs}}<time datetime="{{rfc3339 .LastCheckAtMs}}">{{local $.Chrome.Location .LastCheckAtMs}}</time>{{else}}<span class="muted">not yet</span>{{end}}</td>
-        <td class="number">{{if and .LastCheckAtMs (eq .State "ok") (ne .Kind "push")}}{{.LastLatencyMs}} ms{{end}}</td>
+        <td class="pages">{{if .Pages}}{{template "table-page-links" .Pages}}{{else}}<span class="muted">none</span>{{end}}</td>
+        <td class="checked">{{if .LastCheckAtMs}}<time datetime="{{rfc3339 .LastCheckAtMs}}">{{local $.Chrome.Location .LastCheckAtMs}}</time>{{else}}<span class="muted">not yet</span>{{end}}</td>
+        {{template "table-latency" .}}
       </tr>
       {{end}}
     </tbody>

@@ -21,3 +21,12 @@
   {{- end -}}
   <span class="meta cell-note target" title="{{$label}}">{{$label}}</span>
 {{- end}}
+
+{{define "table-uptime"}}
+  <td class="history"><div class="strip mini" role="img" aria-label="uptime {{.Uptime}}">{{range .Days}}<span class="day day-{{.State}}" data-tip="{{.Label}}"></span>{{end}}</div></td>
+  <td class="number uptime">{{.Uptime}}</td>
+{{end}}
+
+{{define "table-latency"}}
+  <td class="number latency">{{if and .LastCheckAtMs (eq .State "ok") (ne .Kind "push")}}{{.LastLatencyMs}} ms{{end}}</td>
+{{end}}

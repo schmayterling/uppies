@@ -25,16 +25,10 @@ type settingsPage struct {
 	AnnouncementColors []string
 	Chrome             chrome
 	Project            store.Project
-	Themes             []string
+	Choices            editorChoices
 	Backfills          []string
-	Swatches           []int
 	// CustomHue is true when the accent is not one of the swatches.
 	CustomHue bool
-	Surfaces  []string
-	Corners   []string
-	// GraphFills are the graph fill choices, the first one meaning "as the instance says".
-	GraphFills []string
-	Fonts      []string
 	// Components are the monitors the status page shows, for their badges.
 	Components []store.PlacedMonitor
 	// Images maps each image kind the project has to its version.
@@ -45,13 +39,8 @@ type settingsPage struct {
 func (s *Server) settingsPage(r *http.Request) (settingsPage, error) {
 	page := settingsPage{
 		AnnouncementColors: announcementColors,
-		Themes:             themes,
+		Choices:            editorOptions,
 		Backfills:          backfills,
-		Swatches:           accentSwatches,
-		Surfaces:           surfaces,
-		Corners:            cornerStyles,
-		GraphFills:         scopedGraphFills,
-		Fonts:              fonts,
 	}
 	id, err := pathID(r)
 	if err != nil {

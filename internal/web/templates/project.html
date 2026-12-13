@@ -24,8 +24,8 @@
     {{end}}
   </div>
   {{if .Monitors}}
-  <div class="panel table-scroll">
-  <table class="dense">
+  <div class="panel table-scroll monitor-table">
+  <table class="dense project-rows">
     <thead><tr><th scope="col">monitor</th><th scope="col">state</th><th scope="col">last {{len (index .Monitors 0).Days}} days</th><th scope="col" class="number">uptime</th><th scope="col">last check</th><th scope="col" class="number">response time</th></tr></thead>
     <tbody>
       {{range .Monitors}}
@@ -34,15 +34,14 @@
           <a class="with-icon" href="/admin/monitors/{{.ID}}" title="{{.Name}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a>
           {{template "monitor-target-note" (pair .Monitor .Category)}}
         </th>
-        <td>
-          <span class="state state-{{.State}}">{{template "mark" .State}}{{.Word}}</span>
+        <td class="condition">
+          {{template "state" .}}
           {{if and .LastError (eq .State "down")}}{{template "table-note" .LastError}}{{end}}
           {{if .CertExpiresAtMs}}{{template "table-note" (printf "days until certificate expiry: %d" (daysUntil .CertExpiresAtMs))}}{{end}}
         </td>
-        <td><div class="strip mini" role="img" aria-label="uptime {{.Uptime}}">{{range .Days}}<span class="day day-{{.State}}" data-tip="{{.Label}}"></span>{{end}}</div></td>
-        <td class="number">{{.Uptime}}</td>
-        <td>{{if .LastCheckAtMs}}<time datetime="{{rfc3339 .LastCheckAtMs}}">{{local $.Zone .LastCheckAtMs}}</time>{{else}}<span class="muted">not yet</span>{{end}}</td>
-        <td class="number">{{if and .LastCheckAtMs (eq .State "ok") (ne .Kind "push")}}{{.LastLatencyMs}} ms{{end}}</td>
+        {{template "table-uptime" .}}
+        <td class="checked">{{if .LastCheckAtMs}}<time datetime="{{rfc3339 .LastCheckAtMs}}">{{local $.Zone .LastCheckAtMs}}</time>{{else}}<span class="muted">not yet</span>{{end}}</td>
+        {{template "table-latency" .}}
       </tr>
       {{end}}
     </tbody>

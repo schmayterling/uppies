@@ -433,6 +433,7 @@ type navProject struct {
 }
 
 var templateFuncs = template.FuncMap{
+	"embedAttr": template.HTMLEscapeString,
 	// local shows a time in the given zone with its offset, which stays
 	// unambiguous where zone abbreviations do not.
 	"local": func(zone *time.Location, ms int64) string {
