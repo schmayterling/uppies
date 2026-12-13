@@ -82,11 +82,12 @@ func emailDomainAllowed(email string, verified bool, allowedDomains string) (boo
 	if err != nil {
 		return false, err
 	}
-	if len(domains) == 0 || !verified {
+	if len(domains) == 0 || !verified || len(email) > 320 ||
+		strings.IndexFunc(email, func(r rune) bool { return r <= 0x20 || r == 0x7f }) >= 0 {
 		return false, nil
 	}
 	at := strings.LastIndexByte(email, '@')
-	if at <= 0 || at == len(email)-1 {
+	if at <= 0 || at > 64 || at == len(email)-1 || strings.Contains(email[:at], "@") {
 		return false, nil
 	}
 	domain, err := normalizeEmailDomain(email[at+1:])

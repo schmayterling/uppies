@@ -7,7 +7,78 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"pgregory.net/rapid"
 )
+
+func TestCreateOIDCUserLinksIdentityWithoutMergingLocalUsername(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	const email = "person@example.test"
+	if err := s.CreateUser(ctx, email, "local-password-hash", 1); err != nil {
+		t.Fatal(err)
+	}
+	localID, _, err := s.UserPasswordHash(ctx, email)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const issuer, subject = "https://accounts.example.test", "subject-oidc"
+	oidcID, err := s.CreateOIDCUser(ctx, email, issuer, subject, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oidcID == localID {
+		t.Fatalf("OIDC account was merged with local account %d", localID)
+	}
+	if got, err := s.OIDCUser(ctx, issuer, subject); err != nil || got != oidcID {
+		t.Fatalf("OIDC identity lookup: id=%d err=%v, want %d", got, err, oidcID)
+	}
+	if got, _, err := s.UserPasswordHash(ctx, email); err != nil || got != localID {
+		t.Fatalf("local account changed: id=%d err=%v, want %d", got, err, localID)
+	}
+	users, err := s.Users(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oidcUsername string
+	for _, user := range users {
+		if user.ID == oidcID {
+			oidcUsername = user.Username
+		}
+	}
+	if !strings.HasPrefix(oidcUsername, email+"~") || len(oidcUsername) > 64 {
+		t.Fatalf("collision username = %q, want a bounded email-based suffix", oidcUsername)
+	}
+
+	// A repeated callback for the same identity reuses the already-created user.
+	if got, err := s.CreateOIDCUser(ctx, email, issuer, subject, 3); err != nil || got != oidcID {
+		t.Fatalf("repeated provisioning: id=%d err=%v, want %d", got, err, oidcID)
+	}
+	if hash, err := s.PasswordHashByID(ctx, oidcID); err != nil || hash != OIDCPasswordDisabledHash {
+		t.Fatalf("OIDC-only password marker: hash=%q err=%v", hash, err)
+	}
+}
+
+func TestOIDCUsernameCandidateProperties(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		email := rapid.String().Draw(t, "email")
+		if email == "" {
+			email = "person@example.test"
+		}
+		attempt := rapid.IntRange(0, 100).Draw(t, "collision")
+		username := oidcUsernameCandidate(email,
+			"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			attempt)
+		if username == "" || len(username) > 64 || !utf8.ValidString(username) {
+			t.Fatalf("invalid OIDC username candidate %q (len %d)", username, len(username))
+		}
+		if attempt == 0 && len(email) <= 64 && username != email {
+			t.Fatalf("short email username changed: got %q, want %q", username, email)
+		}
+	})
+}
 
 func TestOIDCIdentityLinkLookupAndUnlink(t *testing.T) {
 	ctx := context.Background()

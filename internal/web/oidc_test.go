@@ -148,12 +148,14 @@ func TestOIDCLoginUsesLinkedIdentityAndOneTimeState(t *testing.T) {
 	}
 }
 
-func TestOIDCLoginDoesNotProvisionUnlinkedIdentities(t *testing.T) {
+func TestOIDCLoginProvisionsUnlinkedIdentityAsSeparateAccount(t *testing.T) {
 	provider := &fakeOIDCProvider{
-		identity: identity.Identity{Issuer: "https://idp.example.test", Subject: "unknown-user"},
-		code:     "auth-code",
+		identity: identity.Identity{
+			Issuer: "https://idp.example.test", Subject: "new-user",
+			Email: "newuser@example.test", EmailVerified: true,
+		},
+		code: "auth-code",
 	}
-	provider.identity.Email, provider.identity.EmailVerified = "unknown@example.test", true
 	s := newSiteWithOIDC(t, provider)
 	setOIDCAllowedDomains(t, s, "example.test")
 	browser := newOIDCBrowser(t)
@@ -168,14 +170,88 @@ func TestOIDCLoginDoesNotProvisionUnlinkedIdentities(t *testing.T) {
 	if err := callback.Body.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/login?oidc=unlinked" {
-		t.Fatalf("unlinked callback: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
+	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin" {
+		t.Fatalf("new identity callback: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
 	}
-	if _, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("unlinked login provisioned an account: %v", err)
+	userID, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject)
+	if err != nil {
+		t.Fatalf("new identity was not linked: %v", err)
 	}
-	if status, _ := s.get(t, browser, "/admin"); status != http.StatusSeeOther {
-		t.Fatalf("unlinked identity received an admin session: %d", status)
+	if localID, _, err := s.store.UserPasswordHash(context.Background(), "may"); err != nil || localID == userID {
+		t.Fatalf("new SSO account was merged with local account: local=%d sso=%d err=%v", localID, userID, err)
+	}
+	if ssoID, passwordHash, err := s.store.UserPasswordHash(context.Background(), provider.identity.Email); err != nil ||
+		ssoID != userID || passwordHash != store.OIDCPasswordDisabledHash {
+		t.Fatalf("new SSO user: id=%d hash=%q err=%v", ssoID, passwordHash, err)
+	}
+	if status, _ := s.get(t, browser, "/admin"); status != http.StatusOK {
+		t.Fatalf("new SSO identity did not receive a session: %d", status)
+	}
+	_, usersPage := s.get(t, browser, "/admin/users")
+	if !strings.Contains(usersPage, "this SSO-only account has no local password") ||
+		strings.Contains(usersPage, `action="/admin/users/password"`) {
+		t.Fatalf("SSO-only account displayed local password controls: %q", usersPage)
+	}
+	if resp := s.post(t, browser, "/admin/auth/oidc/unlink", url.Values{
+		"issuer":  {provider.identity.Issuer},
+		"subject": {provider.identity.Subject},
+	}, nil); resp.StatusCode != http.StatusSeeOther ||
+		resp.Header.Get("Location") != "/admin/users?oidc=last-login" {
+		t.Fatalf("SSO-only account could unlink its last login: got %d to %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if _, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject); err != nil {
+		t.Fatalf("SSO-only identity was unlinked: %v", err)
+	}
+	if resp := s.post(t, newOIDCBrowser(t), "/admin/login", url.Values{
+		"username": {provider.identity.Email}, "password": {"correct-horse-battery"},
+	}, nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("new SSO account accepted a local password: %d", resp.StatusCode)
+	}
+}
+
+func TestOIDCLoginDoesNotProvisionWhenEmailIsNotAllowed(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		domains  string
+		email    string
+		verified bool
+	}{
+		{name: "empty allowlist", email: "newuser@example.test", verified: true},
+		{name: "outside domain", domains: "example.test", email: "newuser@outside.test", verified: true},
+		{name: "unverified email", domains: "example.test", email: "newuser@example.test"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			provider := &fakeOIDCProvider{
+				identity: identity.Identity{
+					Issuer: "https://idp.example.test", Subject: "new-user",
+					Email: test.email, EmailVerified: test.verified,
+				},
+				code: "auth-code",
+			}
+			s := newSiteWithOIDC(t, provider)
+			setOIDCAllowedDomains(t, s, test.domains)
+			browser := newOIDCBrowser(t)
+			resp := s.post(t, browser, "/auth/oidc/start", url.Values{}, nil)
+			if resp.StatusCode != http.StatusSeeOther {
+				t.Fatalf("OIDC start: got %d", resp.StatusCode)
+			}
+			callback, err := browser.Get(s.server.URL + "/auth/oidc/callback?code=auth-code&state=" + url.QueryEscape(provider.state))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := callback.Body.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/login?oidc=domain" {
+				t.Fatalf("disallowed identity callback: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
+			}
+			if _, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("disallowed identity was provisioned: %v", err)
+			}
+			if _, _, err := s.store.UserPasswordHash(context.Background(), test.email); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("disallowed email created an account: %v", err)
+			}
+		})
 	}
 }
 

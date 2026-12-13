@@ -161,8 +161,12 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	userID, err := s.store.OIDCUser(r.Context(), principal.Issuer, principal.Subject)
 	if errors.Is(err, store.ErrNotFound) {
-		http.Redirect(w, r, "/admin/login?oidc=unlinked", http.StatusSeeOther)
-		return
+		userID, err = s.store.CreateOIDCUser(r.Context(), email,
+			principal.Issuer, principal.Subject, s.now().UnixMilli())
+		if errors.Is(err, store.ErrOIDCIdentityInUse) {
+			// A concurrent callback may have linked the same provider identity.
+			userID, err = s.store.OIDCUser(r.Context(), principal.Issuer, principal.Subject)
+		}
 	}
 	if err != nil {
 		s.fail(w, r, err)
@@ -221,6 +225,22 @@ func (s *Server) handleOIDCUnlink(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 		return
+	}
+	passwordHash, err := s.store.PasswordHashByID(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if passwordHash == store.OIDCPasswordDisabledHash {
+		identities, err := s.store.OIDCIdentities(r.Context(), userID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if len(identities) <= 1 {
+			http.Redirect(w, r, "/admin/users?oidc=last-login", http.StatusSeeOther)
+			return
+		}
 	}
 	issuer, subject := r.PostForm.Get("issuer"), r.PostForm.Get("subject")
 	if err := s.store.UnlinkOIDCIdentity(r.Context(), userID, issuer, subject); errors.Is(err, store.ErrNotFound) {

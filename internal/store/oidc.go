@@ -6,7 +6,13 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"strconv"
+	"unicode/utf8"
 )
+
+// OIDCPasswordDisabledHash marks an account that can authenticate only through
+// its linked OIDC identity.
+const OIDCPasswordDisabledHash = "!oidc-only!"
 
 // OIDCIdentity is an external OpenID Connect identity linked to a local user.
 type OIDCIdentity struct {
@@ -70,6 +76,79 @@ func (s *Store) LinkOIDCIdentity(ctx context.Context, userID int64, issuer, subj
 		}
 		return err
 	})
+}
+
+// CreateOIDCUser atomically provisions an OIDC-only account and links its first
+// identity. The email is used as the username when it fits;
+// a stable suffix keeps the account distinct when that username is taken.
+// If the identity was concurrently provisioned, its existing user ID is returned.
+func (s *Store) CreateOIDCUser(ctx context.Context, email, issuer, subject string, linkedAtMs int64) (int64, error) {
+	if email == "" || len(email) > 320 ||
+		issuer == "" || len(issuer) > 2048 || subject == "" || len(subject) > 255 {
+		return 0, errors.New("invalid OIDC user")
+	}
+	identityHash, issuerHash := oidcIdentityHash(issuer, subject), oidcIssuerHash(issuer)
+	var userID int64
+	err := s.write(ctx, func(tx *transaction) error {
+		err := tx.QueryRowContext(ctx,
+			"select user_id from oidc_identities where identity_hash = ?", identityHash).Scan(&userID)
+		switch {
+		case err == nil:
+			return nil
+		case !errors.Is(err, sql.ErrNoRows):
+			return err
+		}
+
+		for attempt := 0; attempt < 1000; attempt++ {
+			username := oidcUsernameCandidate(email, identityHash, attempt)
+			var exists bool
+			if err := tx.QueryRowContext(ctx,
+				"select exists (select 1 from users where username = ?)", username).Scan(&exists); err != nil {
+				return err
+			}
+			if exists {
+				continue
+			}
+			if err := tx.QueryRowContext(ctx, `
+				insert into users (username, password_hash, created_at_ms)
+				values (?, ?, ?) returning id`, username, OIDCPasswordDisabledHash, linkedAtMs).Scan(&userID); err != nil {
+				if isUnique(err) {
+					return ErrUsernameTaken
+				}
+				return err
+			}
+			_, err := tx.ExecContext(ctx, `
+				insert into oidc_identities (identity_hash, issuer_hash, issuer, subject, user_id, email, linked_at_ms)
+				values (?, ?, ?, ?, ?, ?, ?)`,
+				identityHash, issuerHash, issuer, subject, userID, email, linkedAtMs)
+			if isUnique(err) {
+				return ErrOIDCIdentityInUse
+			}
+			return err
+		}
+		return ErrUsernameTaken
+	})
+	return userID, err
+}
+
+func oidcUsernameCandidate(email, identityHash string, attempt int) string {
+	const maxUsernameBytes = 64
+	if attempt == 0 && len(email) <= maxUsernameBytes {
+		return email
+	}
+	suffix := "~" + identityHash[:10]
+	if attempt > 0 {
+		suffix += "-" + strconv.Itoa(attempt)
+	}
+	prefix := email
+	maxPrefixBytes := maxUsernameBytes - len(suffix)
+	if len(prefix) > maxPrefixBytes {
+		prefix = prefix[:maxPrefixBytes]
+		for !utf8.ValidString(prefix) {
+			prefix = prefix[:len(prefix)-1]
+		}
+	}
+	return prefix + suffix
 }
 
 // OIDCUser returns the local account linked to an issuer/subject pair.

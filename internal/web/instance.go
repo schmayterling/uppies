@@ -354,15 +354,16 @@ func (s *Server) handleSaveInstance(w http.ResponseWriter, r *http.Request) {
 }
 
 type usersPage struct {
-	Chrome         chrome
-	Users          []store.User
-	OIDCIdentities []store.OIDCIdentity
-	Me             int64
-	Username       string
-	Problems       map[string]string
-	Notice         string
-	OIDCEnabled    bool
-	OIDCProblem    string
+	Chrome           chrome
+	Users            []store.User
+	OIDCIdentities   []store.OIDCIdentity
+	Me               int64
+	Username         string
+	Problems         map[string]string
+	Notice           string
+	OIDCEnabled      bool
+	OIDCProblem      string
+	PasswordDisabled bool
 }
 
 func (s *Server) usersPage(r *http.Request) (usersPage, error) {
@@ -372,6 +373,11 @@ func (s *Server) usersPage(r *http.Request) (usersPage, error) {
 	if err != nil {
 		return page, err
 	}
+	passwordHash, err := s.store.PasswordHashByID(r.Context(), page.Me)
+	if err != nil {
+		return page, err
+	}
+	page.PasswordDisabled = passwordHash == store.OIDCPasswordDisabledHash
 	page.Users, err = s.store.Users(r.Context())
 	if err != nil {
 		return page, err
@@ -394,7 +400,9 @@ func (s *Server) usersPage(r *http.Request) (usersPage, error) {
 	case "failed":
 		page.OIDCProblem = "the identity could not be linked. it may already be linked to another account."
 	case "domain":
-		page.OIDCProblem = "the identity email is not verified at an allowed domain."
+		page.OIDCProblem = "SSO requires a configured allowed email domain and a verified address at that domain."
+	case "last-login":
+		page.OIDCProblem = "this SSO-only account must keep its identity linked to retain access."
 	}
 	return page, err
 }
@@ -462,6 +470,12 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	hash, err := s.store.PasswordHashByID(r.Context(), userID)
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if hash == store.OIDCPasswordDisabledHash {
+		s.renderUserProblems(w, r, "", map[string]string{
+			"current": "this SSO-only account has no local password.",
+		})
 		return
 	}
 	matches, err := verifyPassword(hash, r.PostForm.Get("current"))

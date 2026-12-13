@@ -79,6 +79,15 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 			if oidcUser != user {
 				t.Fatalf("OIDC identity owner = %d, want %d", oidcUser, user)
 			}
+			ssoUser, err := s.CreateOIDCUser(ctx, "sso@example.test",
+				"https://issuer.example.test", "subject-sso", now)
+			check(err)
+			if ssoUser == user {
+				t.Fatal("new OIDC identity was merged with a local-password account")
+			}
+			if hash, err := s.PasswordHashByID(ctx, ssoUser); err != nil || hash != OIDCPasswordDisabledHash {
+				t.Fatalf("OIDC-only password marker: hash=%q err=%v", hash, err)
+			}
 			check(s.SaveOIDCTransaction(ctx, strings.Repeat("b", 64), OIDCTransaction{
 				Nonce: "nonce", Verifier: strings.Repeat("v", 43), UserID: user,
 				ReturnTo: "/admin", ExpiresAt: now + 60_000,

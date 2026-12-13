@@ -232,12 +232,10 @@ func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 	}
 	page := credentialsPage{Chrome: s.signInChrome(r, "sign in"), OIDCEnabled: s.oidc != nil}
 	switch r.URL.Query().Get("oidc") {
-	case "unlinked":
-		page.Problem = "that identity is not linked to an Uppies account. sign in with your password and link it from Users."
 	case "failed":
 		page.Problem = "single sign-on could not be completed. try again or use your password."
 	case "domain":
-		page.Problem = "your identity email is not verified at an allowed domain. ask an administrator for access."
+		page.Problem = "SSO requires a configured allowed email domain and a verified address at that domain. ask an administrator for access."
 	}
 	s.render(w, r, http.StatusOK, "login.html", page)
 }
@@ -267,7 +265,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if unknownUser {
+	passwordDisabled := hash == store.OIDCPasswordDisabledHash
+	if unknownUser || passwordDisabled {
 		hash = decoyHash
 	}
 	matches, err := verifyPassword(hash, r.PostForm.Get("password"))
@@ -275,7 +274,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if unknownUser || !matches {
+	if unknownUser || passwordDisabled || !matches {
 		s.loginAttempts.recordAttempt(client, s.now())
 		page.Problem = "that username and password do not match."
 		s.render(w, r, http.StatusUnauthorized, "login.html", page)

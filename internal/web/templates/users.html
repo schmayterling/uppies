@@ -21,18 +21,22 @@
 
 {{if .OIDCEnabled}}
 <h2 class="group-title" id="sso-heading">single sign-on</h2>
-<p class="muted">Only an identity linked to this account can sign in with SSO.</p>
+<p class="muted">A verified email at an allowed domain can create a separate SSO-only account. Local accounts are not automatically linked by email.</p>
 <div class="group">
   {{if .OIDCIdentities}}
     {{range $index, $identity := .OIDCIdentities}}
     <div class="srow">
       <span class="srow-copy"><span id="oidc-identity-{{$index}}">{{$identity.Issuer}}</span>{{if $identity.Email}}<small>{{$identity.Email}}</small>{{end}}</span>
       <span class="srow-control">
+        {{if $.PasswordDisabled}}
+        <small>keep this identity linked to retain access.</small>
+        {{else}}
         <form method="post" action="/admin/auth/oidc/unlink" aria-labelledby="oidc-identity-{{$index}}">
           <input type="hidden" name="issuer" value="{{$identity.Issuer}}">
           <input type="hidden" name="subject" value="{{$identity.Subject}}">
           <button class="button quiet" type="submit">unlink</button>
         </form>
+        {{end}}
       </span>
     </div>
     {{end}}
@@ -50,6 +54,10 @@
 </div>
 {{end}}
 
+{{if .PasswordDisabled}}
+<h2 class="group-title">local password</h2>
+<p class="muted">this SSO-only account has no local password.</p>
+{{else}}
 <h2 class="group-title">your password</h2>
 <form method="post" action="/admin/users/password">
   <div class="group">
@@ -66,6 +74,7 @@
   </div>
   <div class="savebar"><button class="button" type="submit">change password</button></div>
 </form>
+{{end}}
 
 <dialog id="add-user" aria-labelledby="add-user-heading"{{if or (index .Problems "username") (index .Problems "password")}} data-open-on-load{{end}}>
   <h2 id="add-user-heading">add a user</h2>

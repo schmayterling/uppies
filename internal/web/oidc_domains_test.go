@@ -1,6 +1,9 @@
 package web
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestNormalizeOIDCAllowedDomains(t *testing.T) {
 	got, err := normalizeOIDCAllowedDomains(" Example.COM \nexample.com, café.example")
@@ -37,6 +40,9 @@ func TestEmailDomainAllowedRequiresVerifiedExactMatch(t *testing.T) {
 		{"unverified address", "person@example.com", "example.com", false, false},
 		{"empty list denies", "person@example.com", "", true, false},
 		{"malformed email", "not-an-email", "example.com", true, false},
+		{"multiple at signs", "person@other.test@example.com", "example.com", true, false},
+		{"whitespace in address", "person name@example.com", "example.com", true, false},
+		{"local part too long", strings.Repeat("a", 65) + "@example.com", "example.com", true, false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

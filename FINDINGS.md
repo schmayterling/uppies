@@ -105,10 +105,11 @@ Important locations:
 - Admins configure an exact email-domain allowlist under **Instance**. Empty
   means OIDC linking and sign-in are denied; a configured list requires a
   verified email and exact domain match, with no implicit subdomain matching.
-- Existing local users link an identity from **Users**. Login looks up the
-  `(issuer, subject)` mapping and rechecks the verified email domain each time;
-  it does not auto-link by email or auto-provision accounts. Only verified
-  email claims are retained for display.
+- Existing local users can link an identity from **Users**. A new verified
+  identity at an allowed domain provisions a separate SSO-only account named
+  after its email; matching local usernames/emails are not auto-linked. Login
+  looks up the `(issuer, subject)` mapping and rechecks the verified email
+  domain each time. Only verified email claims are retained for display.
 
 ## OIDC implementation and design choices
 

@@ -44,12 +44,14 @@ client and use `https://accounts.google.com` as the issuer. The issuer is
 discovered from OIDC metadata on the first sign-in attempt, so a temporary
 provider outage does not prevent Uppies or local-password sign-in from starting.
 
-Local username/password sign-in remains available. To use OIDC, first sign in
-locally, open **Instance**, and enter one or more exact email domains under
-**OIDC sign-in**. Only verified email addresses at those domains can link or
-sign in; an empty list blocks OIDC access. Then open **Users** and link each
-identity. Uppies does not automatically create accounts. Every Uppies user
-currently has admin access, so provision users deliberately.
+Local username/password sign-in remains available. Configure one or more exact
+email domains under **Instance → OIDC sign-in**. Only verified email addresses
+at those domains can sign in; an empty list blocks SSO. Existing local users
+can explicitly link an identity from **Users**. A new SSO identity at an
+allowed domain creates a separate SSO-only account named after its email; it
+is not automatically linked to a local account with the same email. Every
+Uppies user currently has admin access, so provision allowed domains
+deliberately.
 
 `UPPIES_OIDC_ALLOWED_DOMAINS` can set the same comma-separated or newline-
 separated list through the environment. A non-empty environment value
