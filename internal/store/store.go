@@ -523,8 +523,31 @@ create index maintenance_updates_window on maintenance_updates(window_id, id);
 `,
 	// Step 26 adds optional incident timeline titles.
 	`
-alter table incident_updates add column title text not null default '';
-`,
+	alter table incident_updates add column title text not null default '';
+	`,
+	// Step 27 stores OIDC-linked identities and one-time login transactions.
+	`
+	create table oidc_identities (
+		identity_hash text primary key check (length(identity_hash) = 64),
+		issuer_hash text not null check (length(issuer_hash) = 64),
+		issuer text not null check (length(issuer) between 1 and 2048),
+		subject text not null check (length(subject) between 1 and 255),
+		user_id integer not null references users(id) on delete cascade,
+		email text not null default '' check (length(email) <= 320),
+		linked_at_ms integer not null,
+		unique (user_id, issuer_hash)
+	) strict;
+
+	create table oidc_transactions (
+		state_hash text primary key check (length(state_hash) = 64),
+		nonce text not null check (length(nonce) between 1 and 128),
+		verifier text not null check (length(verifier) between 43 and 128),
+		user_id integer references users(id) on delete cascade,
+		return_to text not null check (length(return_to) between 1 and 2048),
+		expires_at_ms integer not null
+	) strict;
+	create index oidc_transactions_expires on oidc_transactions(expires_at_ms);
+	`,
 }
 
 // Open opens the database file at path, creating and migrating it as needed.

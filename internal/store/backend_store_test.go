@@ -73,6 +73,19 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 			if sessionUser != user {
 				t.Fatalf("session owner = %d, want %d", sessionUser, user)
 			}
+			check(s.LinkOIDCIdentity(ctx, user, "https://issuer.example.test", "subject-1", "", now))
+			oidcUser, err := s.OIDCUser(ctx, "https://issuer.example.test", "subject-1")
+			check(err)
+			if oidcUser != user {
+				t.Fatalf("OIDC identity owner = %d, want %d", oidcUser, user)
+			}
+			check(s.SaveOIDCTransaction(ctx, strings.Repeat("b", 64), OIDCTransaction{
+				Nonce: "nonce", Verifier: strings.Repeat("v", 43), UserID: user,
+				ReturnTo: "/admin", ExpiresAt: now + 60_000,
+			}, now))
+			if _, err := s.ConsumeOIDCTransaction(ctx, strings.Repeat("b", 64), now); err != nil {
+				t.Fatalf("consume OIDC transaction: %v", err)
+			}
 			const permission = "monitors:read"
 			digest := strings.Repeat("a", 64)
 			check(s.CreateAPIToken(ctx, user, "smoke", digest, now, now+60_000, []string{permission}))

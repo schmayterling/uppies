@@ -1,0 +1,127 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestOIDCIdentityLinkLookupAndUnlink(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	if err := s.CreateUser(ctx, "first", "hash", 1); err != nil {
+		t.Fatal(err)
+	}
+	userID, _, err := s.UserPasswordHash(ctx, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateUser(ctx, "second", "hash", 1); err != nil {
+		t.Fatal(err)
+	}
+	otherID, _, err := s.UserPasswordHash(ctx, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const issuer = "https://accounts.example.test"
+	if err := s.LinkOIDCIdentity(ctx, userID, issuer, "subject-1", "first@example.test", 10); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.OIDCUser(ctx, issuer, "subject-1"); err != nil || got != userID {
+		t.Fatalf("OIDC account lookup: user=%d err=%v, want %d", got, err, userID)
+	}
+	if err := s.LinkOIDCIdentity(ctx, userID, issuer, "subject-1", "updated@example.test", 20); err != nil {
+		t.Fatalf("re-linking the same identity: %v", err)
+	}
+	if err := s.LinkOIDCIdentity(ctx, otherID, issuer, "subject-1", "", 20); !errors.Is(err, ErrOIDCIdentityInUse) {
+		t.Fatalf("identity linked to another user: %v", err)
+	}
+	if err := s.LinkOIDCIdentity(ctx, userID, issuer, "subject-2", "", 20); !errors.Is(err, ErrOIDCIdentityInUse) {
+		t.Fatalf("second identity from the same issuer: %v", err)
+	}
+
+	identities, err := s.OIDCIdentities(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(identities) != 1 || identities[0].Issuer != issuer ||
+		identities[0].Subject != "subject-1" || identities[0].Email != "updated@example.test" ||
+		identities[0].LinkedAtMs != 10 {
+		t.Fatalf("linked identities: %+v", identities)
+	}
+	if err := s.UnlinkOIDCIdentity(ctx, otherID, issuer, "subject-1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unlink another user's identity: %v", err)
+	}
+	if err := s.UnlinkOIDCIdentity(ctx, userID, issuer, "subject-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.OIDCUser(ctx, issuer, "subject-1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("identity after unlink: %v", err)
+	}
+}
+
+func TestOIDCTransactionsAreSingleUseAndExpire(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	record := OIDCTransaction{
+		Nonce: "nonce", Verifier: strings.Repeat("v", 43),
+		ReturnTo: "/admin", ExpiresAt: 2_000,
+	}
+	if err := s.SaveOIDCTransaction(ctx, strings.Repeat("a", 64), record, 1_000); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ConsumeOIDCTransaction(ctx, strings.Repeat("a", 64), 1_999)
+	if err != nil || got != record {
+		t.Fatalf("consumed transaction: got %+v err=%v, want %+v", got, err, record)
+	}
+	if _, err := s.ConsumeOIDCTransaction(ctx, strings.Repeat("a", 64), 1_999); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("replayed transaction: %v", err)
+	}
+
+	record.ExpiresAt = 2_000
+	if err := s.SaveOIDCTransaction(ctx, strings.Repeat("b", 64), record, 1_000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ConsumeOIDCTransaction(ctx, strings.Repeat("b", 64), 2_000); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expired transaction: %v", err)
+	}
+}
+
+func TestOIDCMigrationKeepsExistingUsersAndSessions(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "uppies.db")
+	old, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.ExecContext(ctx, strings.Join(migrations[:len(migrations)-1], "\n")+
+		"\npragma user_version = 26;\n"+
+		"insert into users (id, username, password_hash, created_at_ms) values (7, 'existing', 'hash', 1);\n"+
+		"insert into sessions (token_hash, user_id, expires_at_ms) values ('old-session', 7, 5000);"); err != nil {
+		_ = old.Close()
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if userID, _, err := s.UserPasswordHash(ctx, "existing"); err != nil || userID != 7 {
+		t.Fatalf("existing user after OIDC migration: id=%d err=%v", userID, err)
+	}
+	if userID, err := s.SessionUser(ctx, "old-session", 4_999); err != nil || userID != 7 {
+		t.Fatalf("existing session after OIDC migration: id=%d err=%v", userID, err)
+	}
+}
