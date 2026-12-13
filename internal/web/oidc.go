@@ -136,6 +136,15 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		s.redirectOIDCFailure(w, r, transaction.UserID)
 		return
 	}
+	allowed, err := s.oidcEmailAllowed(r.Context(), principal.Email, principal.EmailVerified)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !allowed {
+		s.redirectOIDCDomainFailure(w, r, transaction.UserID)
+		return
+	}
 	email := ""
 	if principal.EmailVerified && len(principal.Email) <= 320 {
 		email = principal.Email
@@ -164,6 +173,14 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, safeLocalRedirect(transaction.ReturnTo), http.StatusSeeOther)
+}
+
+func (s *Server) redirectOIDCDomainFailure(w http.ResponseWriter, r *http.Request, userID int64) {
+	if userID != 0 {
+		http.Redirect(w, r, "/admin/users?oidc=domain", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/admin/login?oidc=domain", http.StatusSeeOther)
 }
 
 func (s *Server) redirectOIDCFailure(w http.ResponseWriter, r *http.Request, userID int64) {

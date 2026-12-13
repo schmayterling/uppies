@@ -1348,8 +1348,18 @@ func TestInstancePagesAndUsers(t *testing.T) {
 		"name": {"acme ops"}, "public_list": {"on"}, "nav_links": {"docs | https://docs.example.com/"},
 		"list_announcement": {"Planned work <today>.\nAn update will follow."}, "list_announcement_color": {"amber"},
 		"list_footer_text": {"Reach the <ops> team"}, "list_show_powered_by": {"on", "off"},
+		"oidc_allowed_domains": {"Example.com\nexample.com, ops.example.net"},
 	}, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("save homepage branding: got %d, want 303", resp.StatusCode)
+	}
+	if settings, err := s.store.Instance(ctx); err != nil ||
+		settings.OIDCAllowedDomains != "example.com\nops.example.net" {
+		t.Fatalf("normalized OIDC allowed domains: settings=%+v err=%v", settings, err)
+	}
+	if resp := s.post(t, s.admin, "/admin/instance", url.Values{
+		"name": {"acme ops"}, "oidc_allowed_domains": {"*.example.com"},
+	}, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("wildcard OIDC domain: got %d, want 422", resp.StatusCode)
 	}
 	if resp := s.post(t, s.admin, "/admin/instance", url.Values{
 		"name": {"acme ops"}, "public_list": {"on"}, "list_footer_text": {strings.Repeat("a", 501)},

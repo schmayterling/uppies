@@ -236,6 +236,8 @@ func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 		page.Problem = "that identity is not linked to an Uppies account. sign in with your password and link it from Users."
 	case "failed":
 		page.Problem = "single sign-on could not be completed. try again or use your password."
+	case "domain":
+		page.Problem = "your identity email is not verified at an allowed domain. ask an administrator for access."
 	}
 	s.render(w, r, http.StatusOK, "login.html", page)
 }

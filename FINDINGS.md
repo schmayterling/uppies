@@ -101,9 +101,13 @@ Important locations:
   database transaction, nonce verification, TLS-only provider endpoints (HTTP
   loopback is allowed for development), a ten-second provider HTTP timeout, and
   ten authorization starts per client address per five minutes.
+- Admins configure an exact email-domain allowlist under **Instance**. Empty
+  means OIDC linking and sign-in are denied; a configured list requires a
+  verified email and exact domain match, with no implicit subdomain matching.
 - Existing local users link an identity from **Users**. Login looks up the
-  exact verified `(issuer, subject)` mapping; it does not auto-link by email or
-  auto-provision accounts. Only verified email claims are retained for display.
+  `(issuer, subject)` mapping and rechecks the verified email domain each time;
+  it does not auto-link by email or auto-provision accounts. Only verified
+  email claims are retained for display.
 
 ## OIDC implementation and design choices
 

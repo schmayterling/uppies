@@ -328,6 +328,14 @@ func (s *Server) handleSaveInstance(w http.ResponseWriter, r *http.Request) {
 			page.Problems["nav_links"] = problem
 		}
 	}
+	if r.PostForm.Has("oidc_allowed_domains") {
+		domains, err := normalizeOIDCAllowedDomains(r.PostForm.Get("oidc_allowed_domains"))
+		if err != nil {
+			page.Problems["oidc_allowed_domains"] = err.Error()
+		} else {
+			page.Instance.OIDCAllowedDomains = domains
+		}
+	}
 	if len(page.Problems) > 0 {
 		s.renderInstance(w, r, http.StatusUnprocessableEntity, page)
 		return
@@ -376,8 +384,11 @@ func (s *Server) usersPage(r *http.Request) (usersPage, error) {
 		"oidc-unlinked": "the identity was unlinked.",
 	}
 	page.Notice = notices[r.URL.Query().Get("done")]
-	if r.URL.Query().Get("oidc") == "failed" {
+	switch r.URL.Query().Get("oidc") {
+	case "failed":
 		page.OIDCProblem = "the identity could not be linked. it may already be linked to another account."
+	case "domain":
+		page.OIDCProblem = "the identity email is not verified at an allowed domain."
 	}
 	return page, err
 }

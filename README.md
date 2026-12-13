@@ -44,10 +44,11 @@ discovered from OIDC metadata on the first sign-in attempt, so a temporary
 provider outage does not prevent Uppies or local-password sign-in from starting.
 
 Local username/password sign-in remains available. To use OIDC, first sign in
-locally, open **Users**, and link the identity. Later OIDC sign-ins are accepted
-only for linked identities; Uppies does not automatically create accounts or
-grant admin access to arbitrary provider users. Every Uppies user currently has
-admin access, so provision users deliberately.
+locally, open **Instance**, and enter one or more exact email domains under
+**OIDC sign-in**. Only verified email addresses at those domains can link or
+sign in; an empty list blocks OIDC access. Then open **Users** and link each
+identity. Uppies does not automatically create accounts. Every Uppies user
+currently has admin access, so provision users deliberately.
 
 [API reference](API.md) · [Roadmap](ROADMAP.md)
 

@@ -60,6 +60,18 @@ func newOIDCBrowser(t *testing.T) *http.Client {
 	return &http.Client{Jar: jar, CheckRedirect: noRedirect}
 }
 
+func setOIDCAllowedDomains(t *testing.T, s *site, domains string) {
+	t.Helper()
+	settings, err := s.store.Instance(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.OIDCAllowedDomains = domains
+	if err := s.store.SaveInstance(context.Background(), settings); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestOIDCLoginUsesLinkedIdentityAndOneTimeState(t *testing.T) {
 	provider := &fakeOIDCProvider{
 		identity: identity.Identity{
@@ -69,6 +81,7 @@ func TestOIDCLoginUsesLinkedIdentityAndOneTimeState(t *testing.T) {
 		code: "auth-code",
 	}
 	s := newSiteWithOIDC(t, provider)
+	setOIDCAllowedDomains(t, s, "example.test")
 	userID, _, err := s.store.UserPasswordHash(context.Background(), "may")
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +153,9 @@ func TestOIDCLoginDoesNotProvisionUnlinkedIdentities(t *testing.T) {
 		identity: identity.Identity{Issuer: "https://idp.example.test", Subject: "unknown-user"},
 		code:     "auth-code",
 	}
+	provider.identity.Email, provider.identity.EmailVerified = "unknown@example.test", true
 	s := newSiteWithOIDC(t, provider)
+	setOIDCAllowedDomains(t, s, "example.test")
 	browser := newOIDCBrowser(t)
 	resp := s.post(t, browser, "/auth/oidc/start", url.Values{}, nil)
 	if resp.StatusCode != http.StatusSeeOther {
@@ -190,6 +205,7 @@ func TestOIDCLinkRequiresLocalSessionAndCanBeRemoved(t *testing.T) {
 		code: "auth-code",
 	}
 	s := newSiteWithOIDC(t, provider)
+	setOIDCAllowedDomains(t, s, "example.test")
 	if resp := s.post(t, s.anonymous, "/admin/auth/oidc/link", url.Values{}, nil); resp.StatusCode != http.StatusSeeOther ||
 		resp.Header.Get("Location") != "/admin/login" {
 		t.Fatalf("anonymous identity link: got %d to %q", resp.StatusCode, resp.Header.Get("Location"))
@@ -225,6 +241,87 @@ func TestOIDCLinkRequiresLocalSessionAndCanBeRemoved(t *testing.T) {
 	}
 	if _, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unlinked identity lookup: %v", err)
+	}
+}
+
+func TestOIDCLinkRequiresVerifiedEmailAtAnAllowedDomain(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		email    string
+		verified bool
+	}{
+		{name: "outside domain", email: "may@outside.test", verified: true},
+		{name: "unverified email", email: "may@example.test", verified: false},
+		{name: "missing email"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			provider := &fakeOIDCProvider{
+				identity: identity.Identity{
+					Issuer: "https://idp.example.test", Subject: "candidate",
+					Email: test.email, EmailVerified: test.verified,
+				},
+				code: "auth-code",
+			}
+			s := newSiteWithOIDC(t, provider)
+			setOIDCAllowedDomains(t, s, "example.test")
+
+			resp := s.post(t, s.admin, "/admin/auth/oidc/link", url.Values{}, nil)
+			if resp.StatusCode != http.StatusSeeOther {
+				t.Fatalf("identity link start: got %d", resp.StatusCode)
+			}
+			callback, err := s.admin.Get(s.server.URL + "/auth/oidc/callback?code=auth-code&state=" + url.QueryEscape(provider.state))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := callback.Body.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/users?oidc=domain" {
+				t.Fatalf("disallowed identity link: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
+			}
+			if _, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("disallowed identity was linked: %v", err)
+			}
+		})
+	}
+}
+
+func TestOIDCLoginRechecksTheCurrentVerifiedEmailDomain(t *testing.T) {
+	provider := &fakeOIDCProvider{
+		identity: identity.Identity{
+			Issuer: "https://idp.example.test", Subject: "may",
+			Email: "may@example.test", EmailVerified: true,
+		},
+		code: "auth-code",
+	}
+	s := newSiteWithOIDC(t, provider)
+	setOIDCAllowedDomains(t, s, "example.test")
+	userID, _, err := s.store.UserPasswordHash(context.Background(), "may")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.LinkOIDCIdentity(context.Background(), userID,
+		provider.identity.Issuer, provider.identity.Subject, provider.identity.Email, 1); err != nil {
+		t.Fatal(err)
+	}
+	provider.identity.Email = "may@outside.test"
+	browser := newOIDCBrowser(t)
+	resp := s.post(t, browser, "/auth/oidc/start", url.Values{}, nil)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("OIDC start: got %d", resp.StatusCode)
+	}
+	callback, err := browser.Get(s.server.URL + "/auth/oidc/callback?code=auth-code&state=" + url.QueryEscape(provider.state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := callback.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/login?oidc=domain" {
+		t.Fatalf("login outside current allowed domain: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
+	}
+	if status, _ := s.get(t, browser, "/admin"); status != http.StatusSeeOther {
+		t.Fatalf("disallowed domain received an admin session: %d", status)
 	}
 }
 
