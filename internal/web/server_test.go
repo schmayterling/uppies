@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"uppies/internal/health"
+	"uppies/internal/identity"
 	"uppies/internal/store"
 )
 
@@ -36,12 +37,16 @@ type site struct {
 func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func newSite(t *testing.T) *site {
+	return newSiteWithOIDC(t, nil)
+}
+
+func newSiteWithOIDC(t *testing.T, oidc identity.Provider) *site {
 	t.Helper()
 	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "uppies.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)), func() {}, nil)
+	srv, err := NewWithOptions(st, slog.New(slog.NewTextHandler(io.Discard, nil)), func() {}, nil, Options{OIDC: oidc})
 	if err != nil {
 		t.Fatal(err)
 	}

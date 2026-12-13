@@ -7,6 +7,7 @@
 <p class="muted">everyone here can manage every status page. there are no roles yet.</p>
 {{with .Notice}}{{template "success" .}}{{end}}
 {{with index .Problems "delete"}}{{template "error" .}}{{end}}
+{{with .OIDCProblem}}{{template "error" .}}{{end}}
 
 <h2 class="group-title">accounts</h2>
 <div class="group">
@@ -17,6 +18,37 @@
   </div>
   {{end}}
 </div>
+
+{{if .OIDCEnabled}}
+<h2 class="group-title" id="sso-heading">single sign-on</h2>
+<p class="muted">Only an identity linked to this account can sign in with SSO.</p>
+<div class="group">
+  {{if .OIDCIdentities}}
+    {{range $index, $identity := .OIDCIdentities}}
+    <div class="srow">
+      <span class="srow-copy"><span id="oidc-identity-{{$index}}">{{$identity.Issuer}}</span>{{if $identity.Email}}<small>{{$identity.Email}}</small>{{end}}</span>
+      <span class="srow-control">
+        <form method="post" action="/admin/auth/oidc/unlink" aria-labelledby="oidc-identity-{{$index}}">
+          <input type="hidden" name="issuer" value="{{$identity.Issuer}}">
+          <input type="hidden" name="subject" value="{{$identity.Subject}}">
+          <button class="button quiet" type="submit">unlink</button>
+        </form>
+      </span>
+    </div>
+    {{end}}
+  {{else}}
+    <div class="srow"><span class="srow-copy">no linked identities</span></div>
+  {{end}}
+  <div class="srow">
+    <span class="srow-copy"><span>link an identity</span><small>authenticate with your configured OIDC provider.</small></span>
+    <span class="srow-control">
+      <form method="post" action="/admin/auth/oidc/link" aria-labelledby="sso-heading">
+        <button class="button" type="submit">link identity</button>
+      </form>
+    </span>
+  </div>
+</div>
+{{end}}
 
 <h2 class="group-title">your password</h2>
 <form method="post" action="/admin/users/password">

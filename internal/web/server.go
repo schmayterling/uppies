@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"uppies/internal/alert"
+	"uppies/internal/identity"
 	"uppies/internal/store"
 )
 
@@ -39,24 +40,38 @@ type Server struct {
 	// monitorsChanged tells the check engine that monitors were added, edited or removed.
 	monitorsChanged func()
 	// mailer sends test emails. It is nil when no SMTP server is configured.
-	mailer    *alert.Mailer
-	pages     map[string]*template.Template
-	appCSS    []byte
-	logins    *loginLimiter
-	now       func() time.Time
-	startedAt time.Time
+	mailer        *alert.Mailer
+	pages         map[string]*template.Template
+	appCSS        []byte
+	loginAttempts *attemptLimiter
+	oidcStarts    *attemptLimiter
+	oidc          identity.Provider
+	now           func() time.Time
+	startedAt     time.Time
+}
+
+// Options contains optional web-server integrations.
+type Options struct {
+	OIDC identity.Provider
 }
 
 // New builds the server. monitorsChanged is called after every monitor
 // change. mailer may be nil.
 func New(st *store.Store, log *slog.Logger, monitorsChanged func(), mailer *alert.Mailer) (*Server, error) {
+	return NewWithOptions(st, log, monitorsChanged, mailer, Options{})
+}
+
+// NewWithOptions builds the server with optional integrations.
+func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), mailer *alert.Mailer, options Options) (*Server, error) {
 	s := &Server{
 		store:           st,
 		log:             log,
 		monitorsChanged: monitorsChanged,
 		mailer:          mailer,
+		oidc:            options.OIDC,
 		pages:           make(map[string]*template.Template),
-		logins:          newLoginLimiter(),
+		loginAttempts:   newAttemptLimiter(maxLoginFailures),
+		oidcStarts:      newAttemptLimiter(maxOIDCStarts),
 		now:             time.Now,
 		startedAt:       time.Now(),
 	}
@@ -150,6 +165,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /admin/setup", s.handleSetup)
 	mux.HandleFunc("GET /admin/login", s.handleLoginForm)
 	mux.HandleFunc("POST /admin/login", s.handleLogin)
+	mux.HandleFunc("POST /auth/oidc/start", s.handleOIDCStart)
+	mux.HandleFunc("GET /auth/oidc/callback", s.handleOIDCCallback)
 
 	admin := func(pattern string, handler http.HandlerFunc) {
 		mux.Handle(pattern, s.requireAdmin(handler))
@@ -166,6 +183,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	admin("POST /admin/users", s.handleCreateUser)
 	admin("POST /admin/users/password", s.handleChangePassword)
 	admin("POST /admin/users/{id}/delete", s.handleDeleteUser)
+	admin("POST /admin/auth/oidc/link", s.handleOIDCLinkStart)
+	admin("POST /admin/auth/oidc/unlink", s.handleOIDCUnlink)
 	admin("GET /admin/api-tokens", s.handleAPITokens)
 	admin("POST /admin/api-tokens", s.handleCreateAPIToken)
 	admin("GET /admin/api-tokens/{id}", s.handleAPIToken)

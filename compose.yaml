@@ -4,6 +4,10 @@ services:
     command: ["-addr", ":8080", "-db-backend", "tursopg"]
     environment:
       UPPIES_DATABASE_URL: postgres://postgres@tursopg:5432/postgres?sslmode=disable
+      UPPIES_OIDC_ISSUER: ${UPPIES_OIDC_ISSUER:-}
+      UPPIES_OIDC_CLIENT_ID: ${UPPIES_OIDC_CLIENT_ID:-}
+      UPPIES_OIDC_CLIENT_SECRET: ${UPPIES_OIDC_CLIENT_SECRET:-}
+      UPPIES_OIDC_REDIRECT_URL: ${UPPIES_OIDC_REDIRECT_URL:-}
     depends_on:
       tursopg:
         condition: service_healthy

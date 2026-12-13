@@ -1,6 +1,11 @@
 services:
   uppies:
     image: ${UPPIES_IMAGE:-ghcr.io/schmayterling/uppies:latest}
+    environment:
+      UPPIES_OIDC_ISSUER: ${UPPIES_OIDC_ISSUER:-}
+      UPPIES_OIDC_CLIENT_ID: ${UPPIES_OIDC_CLIENT_ID:-}
+      UPPIES_OIDC_CLIENT_SECRET: ${UPPIES_OIDC_CLIENT_SECRET:-}
+      UPPIES_OIDC_REDIRECT_URL: ${UPPIES_OIDC_REDIRECT_URL:-}
     restart: unless-stopped
     stop_grace_period: 15s
     ports:

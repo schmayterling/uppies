@@ -17,6 +17,7 @@ import (
 	"uppies/internal/alert"
 	"uppies/internal/demo"
 	"uppies/internal/engine"
+	"uppies/internal/identity"
 	"uppies/internal/store"
 	"uppies/internal/web"
 )
@@ -37,13 +38,19 @@ func main() {
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	oidcConfig := identity.Config{
+		IssuerURL:    os.Getenv("UPPIES_OIDC_ISSUER"),
+		ClientID:     os.Getenv("UPPIES_OIDC_CLIENT_ID"),
+		ClientSecret: os.Getenv("UPPIES_OIDC_CLIENT_SECRET"),
+		RedirectURL:  os.Getenv("UPPIES_OIDC_REDIRECT_URL"),
+	}
 	mailer, err := newMailer(*smtpAddr, *smtpFrom)
 	if err != nil {
 		log.Error("uppies cannot start", "error", err)
 		os.Exit(2)
 	}
 	dsn := os.Getenv("UPPIES_DATABASE_URL")
-	if err := run(*addr, store.Backend(*dbBackend), *dbPath, dsn, *heartbeatURL, *demoData, mailer, log); err != nil {
+	if err := run(*addr, store.Backend(*dbBackend), *dbPath, dsn, *heartbeatURL, *demoData, oidcConfig, mailer, log); err != nil {
 		log.Error("uppies stopped", "error", err)
 		os.Exit(1)
 	}
@@ -72,9 +79,18 @@ func newMailer(addr, from string) (*alert.Mailer, error) {
 	}, nil
 }
 
-func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, demoData bool, mailer *alert.Mailer, log *slog.Logger) (err error) {
+func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, demoData bool, oidcConfig identity.Config, mailer *alert.Mailer, log *slog.Logger) (err error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	var oidcProvider identity.Provider
+	if oidcConfig.IssuerURL != "" || oidcConfig.ClientID != "" ||
+		oidcConfig.ClientSecret != "" || oidcConfig.RedirectURL != "" {
+		oidcProvider, err = identity.NewProvider(oidcConfig)
+		if err != nil {
+			return fmt.Errorf("configure OIDC: %w", err)
+		}
+	}
 
 	st, err := store.OpenBackend(ctx, backend, dbPath, dsn)
 	if err != nil {
@@ -96,7 +112,7 @@ func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, d
 	}
 
 	checks := engine.New(st, log, mailer)
-	site, err := web.New(st, log, checks.Reload, mailer)
+	site, err := web.NewWithOptions(st, log, checks.Reload, mailer, web.Options{OIDC: oidcProvider})
 	if err != nil {
 		return err
 	}

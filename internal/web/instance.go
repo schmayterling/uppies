@@ -340,24 +340,45 @@ func (s *Server) handleSaveInstance(w http.ResponseWriter, r *http.Request) {
 }
 
 type usersPage struct {
-	Chrome   chrome
-	Users    []store.User
-	Me       int64
-	Username string
-	Problems map[string]string
-	Notice   string
+	Chrome         chrome
+	Users          []store.User
+	OIDCIdentities []store.OIDCIdentity
+	Me             int64
+	Username       string
+	Problems       map[string]string
+	Notice         string
+	OIDCEnabled    bool
+	OIDCProblem    string
 }
 
 func (s *Server) usersPage(r *http.Request) (usersPage, error) {
-	page := usersPage{Chrome: s.adminChrome(r, "users")}
+	page := usersPage{Chrome: s.adminChrome(r, "users"), OIDCEnabled: s.oidc != nil}
 	var err error
 	page.Me, _, _, err = s.sessionUser(r)
 	if err != nil {
 		return page, err
 	}
 	page.Users, err = s.store.Users(r.Context())
-	notices := map[string]string{"added": "the account was added.", "removed": "the account was removed.", "password": "your password was changed. other devices were signed out."}
+	if err != nil {
+		return page, err
+	}
+	if page.OIDCEnabled {
+		page.OIDCIdentities, err = s.store.OIDCIdentities(r.Context(), page.Me)
+		if err != nil {
+			return page, err
+		}
+	}
+	notices := map[string]string{
+		"added":         "the account was added.",
+		"removed":       "the account was removed.",
+		"password":      "your password was changed. other devices were signed out.",
+		"oidc":          "the identity was linked.",
+		"oidc-unlinked": "the identity was unlinked.",
+	}
 	page.Notice = notices[r.URL.Query().Get("done")]
+	if r.URL.Query().Get("oidc") == "failed" {
+		page.OIDCProblem = "the identity could not be linked. it may already be linked to another account."
+	}
 	return page, err
 }
 
