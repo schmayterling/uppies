@@ -207,8 +207,6 @@ func (s *Server) Handler() (http.Handler, error) {
 	}
 	signedIn("POST /admin/logout", s.handleLogout)
 	signedIn("GET /overview", s.handleDashboard)
-	signedIn("GET /admin/appearance", s.handleAppearance)
-	signedIn("POST /admin/appearance/preferences", s.handleSaveUserAppearance)
 	admin("POST /admin/appearance/site", s.handleSaveSiteAppearance)
 	admin("POST /admin/appearance/sign-in", s.handleSaveSignInPage)
 	admin("POST /admin/appearance/favicon", s.handleSaveFavicon)
@@ -272,6 +270,8 @@ func (s *Server) Handler() (http.Handler, error) {
 		monitorEditor("GET "+prefix+"/status-pages/{id}/monitors/new", s.handleNewMonitorOnPage)
 		monitorEditor("GET "+prefix+"/status-pages/{id}/incidents/new", s.handleNewIncidentForm)
 		monitorEditor("POST "+prefix+"/status-pages/{id}/incidents", s.handleCreateIncident)
+		signedIn("GET "+prefix+"/appearance", s.handleAppearance)
+		signedIn("POST "+prefix+"/appearance/preferences", s.handleSaveUserAppearance)
 	}
 	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
 		monitorReader("GET "+prefix+"/alerts", s.handleAlerts)
@@ -307,7 +307,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	}))
 	// Scheduled jobs are not browsers, and the token already proves who calls.
 	crossOrigin.AddInsecureBypassPattern("POST /push/{token}")
-	return crossOrigin.Handler(securityHeaders(limitBody(s.roleResourceAliases(mux, "monitors", "projects", "status-pages", "alerts")))), nil
+	return crossOrigin.Handler(securityHeaders(limitBody(s.roleResourceAliases(mux, "monitors", "projects", "status-pages", "alerts", "appearance")))), nil
 }
 
 func securityHeaders(next http.Handler) http.Handler {

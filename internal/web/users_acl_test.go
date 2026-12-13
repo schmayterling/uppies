@@ -56,6 +56,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		path, location string
 	}{
 		{"/admin/alerts", "/editor/alerts"},
+		{"/admin/appearance", "/editor/appearance"},
 		{"/admin/status-pages", "/editor/status-pages"},
 		{"/admin/projects", "/editor/status-pages"},
 	} {
@@ -95,7 +96,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	for _, path := range []string{
 		"/overview", "/editor/monitors", "/editor/status-pages", "/editor/status-pages/" + int64Path(projectID),
 		"/editor/status-pages/" + int64Path(projectID) + "/editor", "/editor/status-pages/" + int64Path(projectID) + "/settings",
-		"/editor/alerts", "/admin/appearance",
+		"/editor/alerts", "/editor/appearance",
 	} {
 		if status, _ := s.get(t, editor, path); status != http.StatusOK {
 			t.Errorf("editor cannot read %s: got %d", path, status)
@@ -191,7 +192,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		t.Fatalf("viewer monitor detail is not read-only or exposes monitor configuration: status=%d page=%q", status, page)
 	}
 	for _, path := range []string{
-		"/viewer/status-pages", "/viewer/status-pages/" + int64Path(projectID), "/viewer/alerts", "/admin/appearance",
+		"/viewer/status-pages", "/viewer/status-pages/" + int64Path(projectID), "/viewer/alerts", "/viewer/appearance",
 	} {
 		if status, _ := s.get(t, viewer, path); status != http.StatusOK {
 			t.Errorf("viewer cannot read %s: got %d", path, status)
@@ -214,18 +215,21 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		strings.Contains(alertPage, "hooks.example.test") {
 		t.Error("viewer alert page contains editing controls or webhook body")
 	}
-	_, appearancePage := s.get(t, viewer, "/admin/appearance")
+	_, appearancePage := s.get(t, viewer, "/viewer/appearance")
 	if strings.Contains(appearancePage, `action="/admin/appearance/site"`) ||
 		!strings.Contains(appearancePage, `name="accent_hue"`) ||
 		strings.Contains(appearancePage, `name="favicon"`) {
 		t.Error("viewer appearance page exposes shared instance settings")
 	}
-	if response := s.post(t, editor, "/admin/appearance/preferences", url.Values{
+	if !strings.Contains(appearancePage, `action="/viewer/appearance/preferences"`) {
+		t.Error("viewer appearance form does not use its role-specific route")
+	}
+	if response := s.post(t, editor, "/editor/appearance/preferences", url.Values{
 		"theme": {"dark"}, "accent_hue": {"25"},
 	}, nil); response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("editor could not save personal appearance: got %d", response.StatusCode)
 	}
-	if response := s.post(t, viewer, "/admin/appearance/preferences", url.Values{
+	if response := s.post(t, viewer, "/viewer/appearance/preferences", url.Values{
 		"theme": {"light"}, "accent_hue": {"330"},
 	}, nil); response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("viewer could not save personal appearance: got %d", response.StatusCode)

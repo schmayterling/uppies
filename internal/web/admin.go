@@ -73,12 +73,13 @@ type dashboardPage struct {
 // itself still renders.
 func (s *Server) adminChrome(r *http.Request, title string) chrome {
 	sections := map[string]string{
-		"/overview": "overview", "/admin/alerts": "alerts", "/admin/appearance": "appearance", "/admin/instance": "instance", "/admin/users": "users", "/admin/profile": "profile",
+		"/overview": "overview", "/admin/instance": "instance", "/admin/users": "users", "/admin/profile": "profile",
 	}
 	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
 		sections[prefix+"/monitors"] = "monitors"
 		sections[prefix+"/status-pages"] = "projects"
 		sections[prefix+"/alerts"] = "alerts"
+		sections[prefix+"/appearance"] = "appearance"
 	}
 	c := chrome{Title: title, Admin: true, Nav: nav{Section: sections[r.URL.Path]}, Favicon: s.faviconAddress(r.Context())}
 	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
@@ -90,6 +91,9 @@ func (s *Server) adminChrome(r *http.Request, title string) chrome {
 		}
 		if strings.HasPrefix(r.URL.Path, prefix+"/alerts/") {
 			c.Nav.Section = "alerts"
+		}
+		if strings.HasPrefix(r.URL.Path, prefix+"/appearance/") {
+			c.Nav.Section = "appearance"
 		}
 	}
 	if strings.HasPrefix(r.URL.Path, "/admin/profile") ||
