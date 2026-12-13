@@ -1,7 +1,7 @@
 {{define "main"}}
 <div class="title-row">
   <h1>overview</h1>
-  <a class="button" href="/admin/projects#new-project">{{template "icon" "plus"}}new status page</a>
+  {{if ne .Chrome.Role "viewer"}}<a class="button" href="/admin/projects#new-project">{{template "icon" "plus"}}new status page</a>{{end}}
 </div>
 
 {{if .Rows}}
@@ -49,9 +49,9 @@
   </table>
   </div>
   {{else if .HasProjects}}
-  <p class="panel empty">no monitors yet. <a href="/admin/monitors/new">create a monitor</a> to start checking.</p>
+   <p class="panel empty">no monitors yet. {{if ne .Chrome.Role "viewer"}}<a href="/admin/monitors/new">create a monitor</a> to start checking.{{end}}</p>
   {{else}}
-  <p class="panel empty">nothing is monitored yet. <a href="/admin/monitors/new">add a monitor</a>, then <a href="/admin/projects#new-project">create a status page</a> to show it on.</p>
+  <p class="panel empty">nothing is monitored yet. {{if ne .Chrome.Role "viewer"}}<a href="/admin/monitors/new">add a monitor</a>, then <a href="/admin/projects#new-project">create a status page</a> to show it on.{{end}}</p>
   {{end}}
 </section>
 

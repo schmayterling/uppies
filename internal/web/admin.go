@@ -76,6 +76,9 @@ func (s *Server) adminChrome(r *http.Request, title string) chrome {
 		"/admin": "overview", "/admin/monitors": "monitors", "/admin/alerts": "alerts", "/admin/projects": "projects", "/admin/appearance": "appearance", "/admin/instance": "instance", "/admin/users": "users", "/admin/profile": "profile",
 	}
 	c := chrome{Title: title, Admin: true, Nav: nav{Section: sections[r.URL.Path]}, Favicon: s.faviconAddress(r.Context())}
+	if strings.HasPrefix(r.URL.Path, "/admin/projects/") {
+		c.Nav.Section = "projects"
+	}
 	if userID, _, ok, err := s.sessionUser(r); err != nil {
 		s.log.Error("load signed-in user for navigation", "path", r.URL.Path, "error", err)
 	} else if ok {

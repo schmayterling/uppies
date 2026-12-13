@@ -2,10 +2,12 @@
 <nav class="crumbs meta" aria-label="breadcrumb"><a href="/admin">overview</a> / <a href="/admin/projects/{{.Project.ID}}">{{.Project.Name}}</a> / <a href="/admin/projects/{{.Project.ID}}/maintenance">maintenance</a></nav>
 <div class="title-row">
   <h1>{{.Window.Title}}</h1>
+  {{if ne .Chrome.Role "viewer"}}
   <span class="actions">
     {{if .Window.Running}}<form method="post" action="/admin/projects/{{.Project.ID}}/maintenance/{{.Window.ID}}/end"><button class="button" type="submit">end maintenance</button></form>{{end}}
     <button class="button quiet" type="button" data-open-dialog="delete-maintenance">{{template "icon" "trash"}}delete maintenance window</button>
   </span>
+  {{end}}
 </div>
 <ul class="facts">
   <li><strong>{{if .Ended}}ended{{else if .Window.Running}}under way{{else}}scheduled{{end}}</strong></li>
@@ -16,13 +18,15 @@
 <section aria-labelledby="updates-heading">
   <div class="title-row">
     <h2 id="updates-heading">updates</h2>
+    {{if ne .Chrome.Role "viewer"}}
     <button class="button quiet" type="button" data-open-dialog="add-maintenance-update">{{template "icon" "plus"}}add update</button>
+    {{end}}
   </div>
   {{if .Window.Updates}}
   <div class="incident"><ol class="updates">
     {{range .Window.Updates}}<li>
       <p class="update-head"><time class="meta" datetime="{{rfc3339 .AtMs}}">{{local $.Zone .AtMs}}</time>
-        <button class="icon-button update-edit" type="button" data-open-dialog="edit-maintenance-update-{{.ID}}" aria-label="edit the update from {{local $.Zone .AtMs}}" title="edit">{{template "icon" "pencil"}}</button></p>
+        {{if ne $.Chrome.Role "viewer"}}<button class="icon-button update-edit" type="button" data-open-dialog="edit-maintenance-update-{{.ID}}" aria-label="edit the update from {{local $.Zone .AtMs}}" title="edit">{{template "icon" "pencil"}}</button>{{end}}</p>
       {{template "update-body" .Body}}
     </li>{{end}}
   </ol></div>
@@ -35,6 +39,7 @@
   {{end}}
 </section>
 
+{{if ne .Chrome.Role "viewer"}}
 {{range .Window.Updates}}
 {{$editing := eq .ID $.Editing}}
 <dialog id="edit-maintenance-update-{{.ID}}" aria-labelledby="edit-maintenance-update-{{.ID}}-heading"{{if $editing}} data-open-on-load{{end}}>
@@ -72,4 +77,5 @@
     <button class="button danger" type="submit">delete maintenance window</button><button class="button quiet" type="button" data-close-dialog>cancel</button>
   </form>
 </dialog>
+{{end}}
 {{end}}

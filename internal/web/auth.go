@@ -147,30 +147,6 @@ func (s *Server) requireMonitorReader(next http.HandlerFunc) http.Handler {
 	return s.requireRoles(next, store.RoleAdmin, store.RoleEditor, store.RoleViewer)
 }
 
-func (s *Server) requireRoleAwareDashboard(next http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		userID, _, ok, err := s.sessionUser(r)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if !ok {
-			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
-			return
-		}
-		user, err := s.store.UserByID(r.Context(), userID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if user.Role != store.RoleAdmin {
-			http.Redirect(w, r, "/admin/monitors", http.StatusSeeOther)
-			return
-		}
-		next(w, r)
-	})
-}
-
 func (s *Server) startSession(ctx context.Context, w http.ResponseWriter, r *http.Request, userID int64) error {
 	token := rand.Text()
 	now := s.now()

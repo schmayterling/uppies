@@ -47,7 +47,7 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if id := r.URL.Query().Get("edit_body"); id != "" {
+	if id := r.URL.Query().Get("edit_body"); id != "" && page.Chrome.Role != store.RoleViewer {
 		channel, err := findAlertChannel(id, page.Channels)
 		if err != nil || channel.Kind != "webhook" {
 			s.fail(w, r, store.ErrNotFound)

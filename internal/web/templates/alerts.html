@@ -5,27 +5,27 @@
 {{with .Notice}}{{if $.NoticeFailed}}{{template "error" .}}{{else}}{{template "success" .}}{{end}}{{end}}
 <div class="title-row group-title">
   <h2>channels</h2>
-  {{if .FormChannel.ID}}
+  {{if and (ne .Chrome.Role "viewer") .FormChannel.ID}}
   <a class="button quiet" href="/admin/alerts">back to alerts</a>
-  {{else}}
+  {{else if ne .Chrome.Role "viewer"}}
   <button class="button quiet" type="button" data-open-dialog="add-channel">{{template "icon" "plus"}}add channel</button>
   {{end}}
 </div>
 <div class="group">
   {{range .Channels}}
   <div class="srow">
-    <span class="srow-copy"><span class="with-icon">{{template "icon" (channelIcon .Kind)}}{{.Kind}}</span><small class="target">{{.URL}}</small></span>
-    <span class="srow-control">
+    <span class="srow-copy"><span class="with-icon">{{template "icon" (channelIcon .Kind)}}{{.Kind}}</span>{{if ne $.Chrome.Role "viewer"}}<small class="target">{{.URL}}</small>{{else}}<small class="muted">destination hidden</small>{{end}}</span>
+    {{if ne $.Chrome.Role "viewer"}}<span class="srow-control">
       {{if eq .Kind "webhook"}}<a class="button quiet" href="/admin/alerts?edit_body={{.ID}}">edit body</a>{{end}}
       <form method="post" action="/admin/alerts/{{.ID}}/test"><button class="button quiet" type="submit">send test</button></form>
       <form method="post" action="/admin/alerts/{{.ID}}/delete"><button class="button quiet" type="submit">delete channel</button></form>
-    </span>
+    </span>{{end}}
   </div>
   {{else}}
   <p class="empty">no alert channels yet.</p>
   {{end}}
 </div>
-<p class="hint">uppies adds new channels to all existing monitors. a new monitor starts with all channels selected.</p>
+{{if ne .Chrome.Role "viewer"}}<p class="hint">uppies adds new channels to all existing monitors. a new monitor starts with all channels selected.</p>
 <dialog id="add-channel" aria-labelledby="add-channel-heading"{{if or .FormChannel.ID .Problems}} data-open-on-load{{end}}>
   <h2 id="add-channel-heading">{{if .FormChannel.ID}}edit webhook body{{else}}add an alert channel{{end}}</h2>
   <form class="form" method="post" action="/admin/alerts{{if .FormChannel.ID}}/{{.FormChannel.ID}}/body{{end}}">
@@ -70,5 +70,6 @@
     </div>
   </form>
 </dialog>
+{{end}}
 </div>
 {{end}}

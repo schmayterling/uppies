@@ -51,7 +51,7 @@
       <tr{{if ne $.Chrome.Role "viewer"}} draggable="true" data-drag="row"{{end}} data-state="{{if .Paused}}paused{{else}}{{.State}}{{end}}" data-kind="{{.Kind}}" data-page="{{range .Pages}} {{.ID}}{{else}}none{{end}}" data-tag="{{range .TagList}} {{.Key}}{{end}}" data-search-text="{{.Name}}{{if and (ne $.Chrome.Role "viewer") (ne .Kind "push") (ne .Kind "group")}} {{.Target}}{{end}} {{.Word}} {{.Tags}}{{range .Pages}} {{.Name}}{{end}}">
         {{if ne $.Chrome.Role "viewer"}}<td class="grip-cell"><span class="order-grip" aria-hidden="true">{{template "icon" "grip"}}</span></td>{{end}}
         <th scope="row">
-          {{if ne $.Chrome.Role "viewer"}}<input type="hidden" name="item" value="m:{{.ID}}"><a class="with-icon" href="/admin/monitors/{{.ID}}" title="{{.Name}}">{{else}}<span class="with-icon">{{end}}{{template "icon" (kindIcon .Kind)}}{{.Name}}{{if ne $.Chrome.Role "viewer"}}</a>{{else}}</span>{{end}}
+          {{if ne $.Chrome.Role "viewer"}}<input type="hidden" name="item" value="m:{{.ID}}">{{end}}<a class="with-icon" href="/admin/monitors/{{.ID}}" title="{{.Name}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a>
           {{if ne $.Chrome.Role "viewer"}}{{template "monitor-target-note" (pair .Monitor "")}}{{end}}
           {{if .TagList}}<ul class="meta monitor-tags" aria-label="tags">{{range .TagList}}<li title="{{.Name}}">{{.Name}}</li>{{end}}</ul>{{end}}
         </th>

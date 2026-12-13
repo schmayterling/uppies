@@ -1,0 +1,11 @@
+{{define "main"}}
+<nav class="crumbs meta" aria-label="breadcrumb"><a href="/admin">overview</a> / <a href="/admin/monitors">monitors</a> / {{.Monitor.Name}}</nav>
+<header class="page-head">
+  <div class="title-row">
+    <h1>{{.Monitor.Name}}</h1>
+    <span class="state state-{{.State}}">{{template "mark" .State}}{{.Word}}</span>
+  </div>
+  {{if .Pages}}<p class="muted">shown on {{range $i, $page := .Pages}}{{if $i}}, {{end}}<a href="/admin/projects/{{$page.ID}}">{{$page.Name}}</a>{{end}}.</p>{{end}}
+</header>
+{{template "monitor-detail" (pair .Detail .Lookback)}}
+{{end}}

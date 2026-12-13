@@ -313,6 +313,28 @@ func (s *Server) handleEditMonitorForm(w http.ResponseWriter, r *http.Request) {
 	s.renderMonitorForm(w, r, http.StatusOK, page)
 }
 
+// handleMonitorAccess gives viewers a status-only monitor detail, while
+// administrators and editors keep the full monitor editor.
+func (s *Server) handleMonitorAccess(w http.ResponseWriter, r *http.Request) {
+	chrome := s.adminChrome(r, "monitor")
+	if chrome.Role != store.RoleViewer {
+		s.handleEditMonitorForm(w, r)
+		return
+	}
+	monitor, err := s.pathMonitor(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	page := monitorFormPage{Chrome: chrome, Monitor: monitor}
+	if err := s.monitorOverview(r, &page); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.render(w, r, http.StatusOK, "monitor_view.html", page)
+}
+
 func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 	current, err := s.pathMonitor(r)
 	if err != nil {
