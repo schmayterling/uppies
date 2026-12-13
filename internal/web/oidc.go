@@ -48,7 +48,37 @@ func (s *Server) handleOIDCLinkStart(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 		return
 	}
-	s.startOIDCFlow(w, r, userID, "/admin/users")
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	client := clientAddress(r)
+	now := s.now()
+	if s.loginAttempts.blocked(client, now) {
+		w.Header().Set("Retry-After", "300")
+		http.Redirect(w, r, "/admin/profile?oidc=limited", http.StatusSeeOther)
+		return
+	}
+	passwordHash, err := s.store.PasswordHashByID(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if passwordHash == store.OIDCPasswordDisabledHash {
+		http.Redirect(w, r, "/admin/profile?oidc=password", http.StatusSeeOther)
+		return
+	}
+	matches, err := verifyPassword(passwordHash, r.PostForm.Get("current"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !matches {
+		s.loginAttempts.recordAttempt(client, now)
+		http.Redirect(w, r, "/admin/profile?oidc=password", http.StatusSeeOther)
+		return
+	}
+	s.startOIDCFlow(w, r, userID, "/admin/profile")
 }
 
 func (s *Server) startOIDCFlow(w http.ResponseWriter, r *http.Request, userID int64, returnTo string) {
@@ -76,7 +106,7 @@ func (s *Server) startOIDCFlow(w http.ResponseWriter, r *http.Request, userID in
 		s.fail(w, r, err)
 		return
 	}
-	authorizationURL, err := s.oidc.AuthorizationURL(r.Context(), state, nonce, verifier)
+	authorizationURL, err := s.oidc.AuthorizationURL(r.Context(), state, nonce, verifier, userID != 0)
 	if err != nil {
 		s.log.Error("start OIDC authorization", "error", err)
 		http.Error(w, "single sign-on is temporarily unavailable", http.StatusServiceUnavailable)
@@ -131,7 +161,8 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		s.redirectOIDCFailure(w, r, transaction.UserID)
 		return
 	}
-	principal, err := s.oidc.Authenticate(r.Context(), r.URL.Query().Get("code"), transaction.Verifier, transaction.Nonce)
+	principal, err := s.oidc.Authenticate(r.Context(), r.URL.Query().Get("code"), transaction.Verifier,
+		transaction.Nonce, transaction.UserID != 0)
 	if err != nil || principal.Issuer != s.oidc.Issuer() || principal.Subject == "" || len(principal.Subject) > 255 {
 		s.redirectOIDCFailure(w, r, transaction.UserID)
 		return
@@ -156,7 +187,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 			s.redirectOIDCFailure(w, r, transaction.UserID)
 			return
 		}
-		http.Redirect(w, r, "/admin/users?done=oidc", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/profile?done=oidc", http.StatusSeeOther)
 		return
 	}
 	userID, err := s.store.OIDCUser(r.Context(), principal.Issuer, principal.Subject)
@@ -181,7 +212,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) redirectOIDCDomainFailure(w http.ResponseWriter, r *http.Request, userID int64) {
 	if userID != 0 {
-		http.Redirect(w, r, "/admin/users?oidc=domain", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/profile?oidc=domain", http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/admin/login?oidc=domain", http.StatusSeeOther)
@@ -189,7 +220,7 @@ func (s *Server) redirectOIDCDomainFailure(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) redirectOIDCFailure(w http.ResponseWriter, r *http.Request, userID int64) {
 	if userID != 0 {
-		http.Redirect(w, r, "/admin/users?oidc=failed", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/profile?oidc=failed", http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusSeeOther)
@@ -238,19 +269,19 @@ func (s *Server) handleOIDCUnlink(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(identities) <= 1 {
-			http.Redirect(w, r, "/admin/users?oidc=last-login", http.StatusSeeOther)
+			http.Redirect(w, r, "/admin/profile?oidc=last-login", http.StatusSeeOther)
 			return
 		}
 	}
 	issuer, subject := r.PostForm.Get("issuer"), r.PostForm.Get("subject")
 	if err := s.store.UnlinkOIDCIdentity(r.Context(), userID, issuer, subject); errors.Is(err, store.ErrNotFound) {
-		http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/profile", http.StatusSeeOther)
 		return
 	} else if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/users?done=oidc-unlinked", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/profile?done=deleted", http.StatusSeeOther)
 }
 
 func safeLocalRedirect(target string) string {

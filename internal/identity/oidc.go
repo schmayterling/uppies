@@ -34,8 +34,8 @@ type Identity struct {
 
 // Provider starts an authorization-code flow and validates its response.
 type Provider interface {
-	AuthorizationURL(ctx context.Context, state, nonce, verifier string) (string, error)
-	Authenticate(ctx context.Context, code, verifier, nonce string) (Identity, error)
+	AuthorizationURL(ctx context.Context, state, nonce, verifier string, reauthenticate bool) (string, error)
+	Authenticate(ctx context.Context, code, verifier, nonce string, reauthenticate bool) (Identity, error)
 	Issuer() string
 }
 
@@ -102,19 +102,25 @@ func secureURL(u *url.URL) bool {
 func (c *client) Issuer() string { return c.config.IssuerURL }
 
 // AuthorizationURL creates an authorization URL with PKCE and an OIDC nonce.
-func (c *client) AuthorizationURL(ctx context.Context, state, nonce, verifier string) (string, error) {
+func (c *client) AuthorizationURL(ctx context.Context, state, nonce, verifier string, reauthenticate bool) (string, error) {
 	oauth, _, err := c.ensure(ctx)
 	if err != nil {
 		return "", err
 	}
-	return oauth.AuthCodeURL(
-		state,
+	options := []oauth2.AuthCodeOption{
 		oauth2.S256ChallengeOption(verifier),
 		oidc.Nonce(nonce),
-	), nil
+	}
+	if reauthenticate {
+		options = append(options,
+			oauth2.SetAuthURLParam("prompt", "login"),
+			oauth2.SetAuthURLParam("max_age", "0"),
+		)
+	}
+	return oauth.AuthCodeURL(state, options...), nil
 }
 
-func (c *client) Authenticate(ctx context.Context, code, verifier, nonce string) (Identity, error) {
+func (c *client) Authenticate(ctx context.Context, code, verifier, nonce string, reauthenticate bool) (Identity, error) {
 	ctx = oidc.ClientContext(ctx, c.httpClient)
 	oauth, tokenVerifier, err := c.ensure(ctx)
 	if err != nil {
@@ -139,9 +145,16 @@ func (c *client) Authenticate(ctx context.Context, code, verifier, nonce string)
 	var claims struct {
 		Email         string `json:"email"`
 		EmailVerified bool   `json:"email_verified"`
+		AuthTime      int64  `json:"auth_time"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		return Identity{}, fmt.Errorf("read OIDC ID token claims: %w", err)
+	}
+	if reauthenticate {
+		now := time.Now().Unix()
+		if claims.AuthTime <= 0 || claims.AuthTime > now+30 || now-claims.AuthTime > int64((5*time.Minute).Seconds()) {
+			return Identity{}, errors.New("OIDC provider did not confirm a recent authentication")
+		}
 	}
 	return Identity{
 		Issuer:        idToken.Issuer,

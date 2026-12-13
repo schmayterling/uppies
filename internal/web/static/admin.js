@@ -37,6 +37,13 @@ document.addEventListener("click", (event) => {
 document.addEventListener("DOMContentLoaded", () => {
   for (const dialog of document.querySelectorAll("dialog[data-open-on-load]")) {
     dialog.showModal();
+    dialog.querySelector('[aria-invalid="true"]')?.focus();
+  }
+  for (const field of document.querySelectorAll('main [aria-invalid="true"]')) {
+    if (!field.closest("dialog") && !field.closest("[hidden]")) {
+      field.focus();
+      break;
+    }
   }
 });
 

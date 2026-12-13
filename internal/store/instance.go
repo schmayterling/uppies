@@ -168,10 +168,29 @@ func (s *Store) SaveInstance(ctx context.Context, settings InstanceSettings) err
 	})
 }
 
-// User is an admin account.
+const (
+	RoleAdmin  = "admin"
+	RoleEditor = "editor"
+	RoleViewer = "viewer"
+)
+
+func UserRoles() []string { return []string{RoleAdmin, RoleEditor, RoleViewer} }
+
+func ValidUserRole(role string) bool {
+	switch role {
+	case RoleAdmin, RoleEditor, RoleViewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// User is an account that can sign in to Uppies.
 type User struct {
 	ID          int64
 	Username    string
+	Email       string
+	Role        string
 	CreatedAtMs int64
 }
 
@@ -181,9 +200,9 @@ var ErrUsernameTaken = errors.New("username already in use")
 // ErrLastUser is returned when deleting the only account, which would lock everyone out.
 var ErrLastUser = errors.New("the last account cannot be deleted")
 
-// Users lists the admin accounts, oldest first.
+// Users lists accounts, oldest first.
 func (s *Store) Users(ctx context.Context) ([]User, error) {
-	rows, err := s.db.QueryContext(ctx, "select id, username, created_at_ms from users order by id")
+	rows, err := s.db.QueryContext(ctx, "select id, username, email, role, created_at_ms from users order by id")
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +210,7 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 	var users []User
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ID, &u.Username, &u.CreatedAtMs); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAtMs); err != nil {
 			return nil, err
 		}
 		users = append(users, u)
@@ -199,14 +218,73 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 	return users, rows.Err()
 }
 
-// CreateUser adds an admin account, or returns ErrUsernameTaken.
+// CreateUser adds an administrator account, or returns ErrUsernameTaken.
 func (s *Store) CreateUser(ctx context.Context, username, passwordHash string, nowMs int64) error {
+	return s.CreateUserWithRole(ctx, username, "", RoleAdmin, passwordHash, nowMs)
+}
+
+// CreateUserWithRole adds an account, or returns ErrUsernameTaken.
+func (s *Store) CreateUserWithRole(ctx context.Context, username, email, role, passwordHash string, nowMs int64) error {
+	if !ValidUserRole(role) {
+		return errors.New("invalid user role")
+	}
 	_, err := s.db.ExecContext(ctx,
-		"insert into users (username, password_hash, created_at_ms) values (?, ?, ?)", username, passwordHash, nowMs)
+		"insert into users (username, email, role, password_hash, created_at_ms) values (?, ?, ?, ?, ?)",
+		username, email, role, passwordHash, nowMs)
 	if isUnique(err) {
 		return ErrUsernameTaken
 	}
 	return err
+}
+
+// UserByID returns one account or ErrNotFound.
+func (s *Store) UserByID(ctx context.Context, id int64) (User, error) {
+	var u User
+	err := s.db.QueryRowContext(ctx,
+		"select id, username, email, role, created_at_ms from users where id = ?", id).
+		Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAtMs)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	return u, err
+}
+
+// UpdateUser replaces an account's username, contact email, and role.
+func (s *Store) UpdateUser(ctx context.Context, id int64, username, email, role string) error {
+	if !ValidUserRole(role) {
+		return errors.New("invalid user role")
+	}
+	return s.updateUserFields(ctx, id, username, email, role, true)
+}
+
+// UpdateUserProfile replaces an account's own username. Contact email stays
+// administrator-managed because it is a password-reset destination.
+func (s *Store) UpdateUserProfile(ctx context.Context, id int64, username string) error {
+	return s.updateUserFields(ctx, id, username, "", "", false)
+}
+
+func (s *Store) updateUserFields(ctx context.Context, id int64, username, email, role string, updateEmail bool) error {
+	return s.write(ctx, func(tx *transaction) error {
+		var result sql.Result
+		var err error
+		if !updateEmail {
+			result, err = tx.ExecContext(ctx, "update users set username = ? where id = ?", username, id)
+		} else {
+			result, err = tx.ExecContext(ctx,
+				"update users set username = ?, email = ?, role = ? where id = ?", username, email, role, id)
+		}
+		if isUnique(err) {
+			return ErrUsernameTaken
+		}
+		if err != nil {
+			return err
+		}
+		if err := requireOneRow(result); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "delete from password_resets where user_id = ?", id)
+		return err
+	})
 }
 
 // DeleteUser removes an account and its sessions. It returns ErrLastUser
@@ -240,6 +318,10 @@ func (s *Store) SetPassword(ctx context.Context, userID int64, passwordHash, kee
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "delete from sessions where user_id = ? and token_hash <> ?", userID, keepTokenHash)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "delete from password_resets where user_id = ?", userID)
 		return err
 	})
 }

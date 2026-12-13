@@ -110,8 +110,8 @@ func (s *Store) CreateOIDCUser(ctx context.Context, email, issuer, subject strin
 				continue
 			}
 			if err := tx.QueryRowContext(ctx, `
-				insert into users (username, password_hash, created_at_ms)
-				values (?, ?, ?) returning id`, username, OIDCPasswordDisabledHash, linkedAtMs).Scan(&userID); err != nil {
+				insert into users (username, email, role, password_hash, created_at_ms)
+				values (?, ?, ?, ?, ?) returning id`, username, email, RoleViewer, OIDCPasswordDisabledHash, linkedAtMs).Scan(&userID); err != nil {
 				if isUnique(err) {
 					return ErrUsernameTaken
 				}

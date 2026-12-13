@@ -1,0 +1,455 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"uppies/internal/alert"
+	"uppies/internal/store"
+)
+
+type usersPage struct {
+	Chrome        chrome
+	Users         []store.User
+	Roles         []string
+	Me            int64
+	FormMode      string
+	FormID        int64
+	FormUsername  string
+	FormEmail     string
+	FormRole      string
+	Problems      map[string]string
+	Notice        string
+	Problem       string
+	CanEmailReset bool
+}
+
+func (s *Server) usersPage(r *http.Request) (usersPage, error) {
+	page := usersPage{
+		Chrome:        s.adminChrome(r, "users"),
+		Roles:         store.UserRoles(),
+		CanEmailReset: s.mailer != nil && s.publicURL != "",
+	}
+	me, _, ok, err := s.sessionUser(r)
+	if err != nil {
+		return page, err
+	}
+	if !ok {
+		return page, store.ErrNotFound
+	}
+	page.Me = me
+	users, err := s.store.Users(r.Context())
+	if err != nil {
+		return page, err
+	}
+	page.Users = users
+	switch r.URL.Query().Get("done") {
+	case "added":
+		page.Notice = "the account was added."
+	case "updated":
+		page.Notice = "the account was updated."
+	case "password":
+		page.Notice = "the password was changed and the other sessions were signed out."
+	case "reset":
+		page.Notice = "a one-time password reset link was emailed."
+	case "removed":
+		page.Notice = "the account was removed."
+	}
+	switch r.URL.Query().Get("reset") {
+	case "unavailable":
+		page.Problem = "add an email address and configure SMTP plus UPPIES_PUBLIC_URL before sending a reset link."
+	case "failed":
+		page.Problem = "the reset email could not be sent. check the SMTP configuration and try again."
+	}
+	return page, nil
+}
+
+func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
+	page, err := s.usersPage(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "users.html", page)
+}
+
+func (s *Server) renderUsersProblem(w http.ResponseWriter, r *http.Request, mode string, id int64, username, email, role string, problems map[string]string) {
+	page, err := s.usersPage(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	page.FormMode, page.FormID = mode, id
+	page.FormUsername, page.FormEmail, page.FormRole = username, email, role
+	page.Problems = problems
+	s.render(w, r, http.StatusUnprocessableEntity, "users.html", page)
+}
+
+func userFieldsProblems(username, email string) map[string]string {
+	problems := make(map[string]string)
+	if username == "" || utf8.RuneCountInString(username) > 64 {
+		problems["username"] = "choose a username of 1 to 64 characters."
+	}
+	if utf8.RuneCountInString(email) > 320 || (email != "" && alert.ValidateEmail(email) != nil) {
+		problems["email"] = "enter a valid email address, or leave it blank."
+	}
+	return problems
+}
+
+func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	username := strings.TrimSpace(r.PostForm.Get("username"))
+	email := strings.TrimSpace(r.PostForm.Get("email"))
+	role := r.PostForm.Get("role")
+	if role == "" {
+		role = store.RoleEditor
+	}
+	password := r.PostForm.Get("password")
+	problems := userFieldsProblems(username, email)
+	if !store.ValidUserRole(role) {
+		problems["role"] = "choose admin, editor, or viewer."
+	}
+	if len(password) < minPasswordLen {
+		problems["password"] = "choose a password of at least 10 characters."
+	}
+	if len(problems) == 0 {
+		err := s.store.CreateUserWithRole(r.Context(), username, email, role, hashPassword(password), s.now().UnixMilli())
+		if errors.Is(err, store.ErrUsernameTaken) {
+			problems["username"] = "another account already has this username."
+		} else if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	if len(problems) != 0 {
+		s.renderUsersProblem(w, r, "create", 0, username, email, role, problems)
+		return
+	}
+	http.Redirect(w, r, "/admin/users?done=added", http.StatusSeeOther)
+}
+
+func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	me, _, ok, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !ok {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	username := strings.TrimSpace(r.PostForm.Get("username"))
+	email := strings.TrimSpace(r.PostForm.Get("email"))
+	role := r.PostForm.Get("role")
+	problems := userFieldsProblems(username, email)
+	if !store.ValidUserRole(role) {
+		problems["role"] = "choose admin, editor, or viewer."
+	}
+	if len(problems) == 0 {
+		err := s.store.UpdateUser(r.Context(), id, username, email, role)
+		if errors.Is(err, store.ErrUsernameTaken) {
+			problems["username"] = "another account already has this username."
+		} else if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	if len(problems) != 0 {
+		s.renderUsersProblem(w, r, "edit", id, username, email, role, problems)
+		return
+	}
+	if id == me && role != store.RoleAdmin {
+		http.Redirect(w, r, "/admin/profile?done=profile", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/admin/users?done=updated", http.StatusSeeOther)
+}
+
+func (s *Server) handleAdminSetPassword(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	password, confirmation := r.PostForm.Get("password"), r.PostForm.Get("confirmation")
+	problems := make(map[string]string)
+	if len(password) < minPasswordLen {
+		problems["password"] = "choose a password of at least 10 characters."
+	}
+	if password != confirmation {
+		problems["confirmation"] = "the passwords do not match."
+	}
+	if len(problems) != 0 {
+		s.renderUsersProblem(w, r, "password", id, "", "", "", problems)
+		return
+	}
+	if err := s.store.SetUserPassword(r.Context(), id, hashPassword(password)); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/users?done=password", http.StatusSeeOther)
+}
+
+func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	user, err := s.store.UserByID(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if r.PostForm.Get("confirmation") != user.Username {
+		s.renderUsersProblem(w, r, "delete", id, "", "", "", map[string]string{
+			"delete": "type the account's exact username to confirm deletion.",
+		})
+		return
+	}
+	me, _, _, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.store.DeleteUser(r.Context(), id); errors.Is(err, store.ErrLastUser) {
+		s.renderUsersProblem(w, r, "delete", id, "", "", "", map[string]string{
+			"delete": "the last account cannot be removed.",
+		})
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if id == me {
+		s.expireSessionCookie(w, r)
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/admin/users?done=removed", http.StatusSeeOther)
+}
+
+type profilePage struct {
+	Chrome           chrome
+	User             store.User
+	OIDCEnabled      bool
+	OIDCIdentities   []store.OIDCIdentity
+	PasswordDisabled bool
+	Problems         map[string]string
+	Notice           string
+	OIDCProblem      string
+}
+
+func (s *Server) profilePage(r *http.Request) (profilePage, error) {
+	userID, _, ok, err := s.sessionUser(r)
+	if err != nil {
+		return profilePage{}, err
+	}
+	if !ok {
+		return profilePage{}, store.ErrNotFound
+	}
+	page := profilePage{Chrome: s.adminChrome(r, "profile"), OIDCEnabled: s.oidc != nil}
+	page.User, err = s.store.UserByID(r.Context(), userID)
+	if err != nil {
+		return page, err
+	}
+	passwordHash, err := s.store.PasswordHashByID(r.Context(), userID)
+	if err != nil {
+		return page, err
+	}
+	page.PasswordDisabled = passwordHash == store.OIDCPasswordDisabledHash
+	if page.OIDCEnabled {
+		page.OIDCIdentities, err = s.store.OIDCIdentities(r.Context(), userID)
+		if err != nil {
+			return page, err
+		}
+	}
+	switch r.URL.Query().Get("done") {
+	case "profile":
+		page.Notice = "your profile was updated."
+	case "password":
+		page.Notice = "your password was changed. other sessions were signed out."
+	case "oidc":
+		page.Notice = "the identity was linked."
+	case "deleted":
+		page.Notice = "your identity was unlinked."
+	case "removed":
+		page.Notice = "your account was removed."
+	}
+	switch r.URL.Query().Get("oidc") {
+	case "failed":
+		page.OIDCProblem = "the identity could not be linked. it may already be linked to another account."
+	case "domain":
+		page.OIDCProblem = "SSO requires a configured allowed email domain and a verified address at that domain."
+	case "last-login":
+		page.OIDCProblem = "this SSO-only account must keep its identity linked to retain access."
+	case "password":
+		page.OIDCProblem = "enter your current Uppies password before linking an identity."
+	case "limited":
+		page.OIDCProblem = "too many password checks. wait five minutes before trying again."
+	}
+	return page, nil
+}
+
+func (s *Server) handleProfile(w http.ResponseWriter, r *http.Request) {
+	page, err := s.profilePage(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "profile.html", page)
+}
+
+func (s *Server) renderProfileProblems(w http.ResponseWriter, r *http.Request, problems map[string]string) {
+	page, err := s.profilePage(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	page.Problems = problems
+	s.render(w, r, http.StatusUnprocessableEntity, "profile.html", page)
+}
+
+func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	userID, _, ok, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !ok {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	username := strings.TrimSpace(r.PostForm.Get("username"))
+	problems := userFieldsProblems(username, "")
+	if len(problems) != 0 {
+		s.renderProfileProblems(w, r, problems)
+		return
+	}
+	if err := s.store.UpdateUserProfile(r.Context(), userID, username); errors.Is(err, store.ErrUsernameTaken) {
+		s.renderProfileProblems(w, r, map[string]string{"username": "another account already has this username."})
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/profile?done=profile", http.StatusSeeOther)
+}
+
+func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	userID, tokenHash, ok, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !ok {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	hash, err := s.store.PasswordHashByID(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	problems := make(map[string]string)
+	switch {
+	case hash == store.OIDCPasswordDisabledHash:
+		problems["current"] = "this SSO-only account has no local password."
+	default:
+		matches, err := verifyPassword(hash, r.PostForm.Get("current"))
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if !matches {
+			problems["current"] = "that is not your current password."
+		}
+	}
+	password, confirmation := r.PostForm.Get("new"), r.PostForm.Get("confirmation")
+	if len(password) < minPasswordLen {
+		problems["new"] = "choose a password of at least 10 characters."
+	}
+	if password != confirmation {
+		problems["confirmation"] = "the passwords do not match."
+	}
+	if len(problems) != 0 {
+		s.renderProfileProblems(w, r, problems)
+		return
+	}
+	if err := s.store.SetPassword(r.Context(), userID, hashPassword(password), tokenHash); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/profile?done=password", http.StatusSeeOther)
+}
+
+func (s *Server) handleDeleteOwnUser(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	userID, _, ok, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !ok {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	user, err := s.store.UserByID(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if r.PostForm.Get("confirmation") != user.Username {
+		s.renderProfileProblems(w, r, map[string]string{"delete": "type your exact username to confirm deletion."})
+		return
+	}
+	if err := s.store.DeleteUser(r.Context(), userID); errors.Is(err, store.ErrLastUser) {
+		s.renderProfileProblems(w, r, map[string]string{"delete": "the last account cannot be removed."})
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.expireSessionCookie(w, r)
+	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+}
+
+func (s *Server) expireSessionCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+	})
+}

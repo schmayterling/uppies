@@ -1,0 +1,135 @@
+package web
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"uppies/internal/store"
+)
+
+const passwordResetLifetime = 30 * time.Minute
+
+func normalizePublicURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		(u.Path != "" && u.Path != "/") {
+		return "", errors.New("use an absolute origin URL without a path, query, or fragment")
+	}
+	if u.Scheme != "https" {
+		host := strings.ToLower(u.Hostname())
+		if u.Scheme != "http" || (host != "localhost" && host != "127.0.0.1" && host != "::1") {
+			return "", errors.New("use HTTPS (HTTP is allowed only for localhost)")
+		}
+	}
+	u.Path = ""
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+func randomPasswordResetToken() (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+type resetPasswordPage struct {
+	Chrome   chrome
+	Token    string
+	Problems map[string]string
+	Problem  string
+}
+
+func (s *Server) handleResetPasswordForm(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	s.render(w, r, http.StatusOK, "reset_password.html", resetPasswordPage{
+		Chrome: s.signInChrome(r, "reset password"),
+		Token:  r.URL.Query().Get("token"),
+	})
+}
+
+func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	page := resetPasswordPage{
+		Chrome: s.signInChrome(r, "reset password"),
+		Token:  r.PostForm.Get("token"),
+	}
+	password := r.PostForm.Get("password")
+	confirmation := r.PostForm.Get("confirmation")
+	switch {
+	case len(page.Token) != 43:
+		page.Problem = "this reset link is invalid or has expired. ask an administrator for a new one."
+	case len(password) < minPasswordLen:
+		page.Problems = map[string]string{"password": "choose a password of at least 10 characters."}
+	case password != confirmation:
+		page.Problems = map[string]string{"confirmation": "the passwords do not match."}
+	default:
+		err := s.store.ConsumePasswordReset(r.Context(), hashToken(page.Token), hashPassword(password), s.now().UnixMilli())
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			page.Problem = "this reset link is invalid or has expired. ask an administrator for a new one."
+		case err != nil:
+			s.fail(w, r, err)
+			return
+		default:
+			http.Redirect(w, r, "/admin/login?reset=done", http.StatusSeeOther)
+			return
+		}
+	}
+	s.render(w, r, http.StatusUnprocessableEntity, "reset_password.html", page)
+}
+
+func (s *Server) handleSendPasswordReset(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	user, err := s.store.UserByID(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if user.Email == "" || s.mailer == nil || s.publicURL == "" {
+		http.Redirect(w, r, "/admin/users?reset=unavailable", http.StatusSeeOther)
+		return
+	}
+	token, err := randomPasswordResetToken()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	expires := s.now().Add(passwordResetLifetime)
+	tokenHash := hashToken(token)
+	if err := s.store.CreatePasswordReset(r.Context(), user.ID, tokenHash, expires.UnixMilli(), s.now().UnixMilli()); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	resetURL := s.publicURL + "/admin/reset-password?token=" + url.QueryEscape(token)
+	if err := s.mailer.SendPasswordReset(r.Context(), user.Email, user.Username, resetURL, expires); err != nil {
+		_ = s.store.DeletePasswordReset(r.Context(), tokenHash)
+		s.log.Error("send password reset email", "user_id", user.ID, "error", err)
+		http.Redirect(w, r, "/admin/users?reset=failed", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/admin/users?done=reset", http.StatusSeeOther)
+}

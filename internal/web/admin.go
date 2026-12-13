@@ -73,9 +73,18 @@ type dashboardPage struct {
 // itself still renders.
 func (s *Server) adminChrome(r *http.Request, title string) chrome {
 	sections := map[string]string{
-		"/admin": "overview", "/admin/monitors": "monitors", "/admin/alerts": "alerts", "/admin/projects": "projects", "/admin/appearance": "appearance", "/admin/instance": "instance", "/admin/users": "users",
+		"/admin": "overview", "/admin/monitors": "monitors", "/admin/alerts": "alerts", "/admin/projects": "projects", "/admin/appearance": "appearance", "/admin/instance": "instance", "/admin/users": "users", "/admin/profile": "profile",
 	}
 	c := chrome{Title: title, Admin: true, Nav: nav{Section: sections[r.URL.Path]}, Favicon: s.faviconAddress(r.Context())}
+	if userID, _, ok, err := s.sessionUser(r); err != nil {
+		s.log.Error("load signed-in user for navigation", "path", r.URL.Path, "error", err)
+	} else if ok {
+		if user, err := s.store.UserByID(r.Context(), userID); err != nil {
+			s.log.Error("load role for navigation", "path", r.URL.Path, "error", err)
+		} else {
+			c.Role = user.Role
+		}
+	}
 	if instance, err := s.store.Instance(r.Context()); err != nil {
 		s.log.Error("load instance settings", "path", r.URL.Path, "error", err)
 	} else {

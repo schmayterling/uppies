@@ -40,7 +40,7 @@ type Server struct {
 	log   *slog.Logger
 	// monitorsChanged tells the check engine that monitors were added, edited or removed.
 	monitorsChanged func()
-	// mailer sends test emails. It is nil when no SMTP server is configured.
+	// mailer sends alert and password-reset emails. It is nil when SMTP is not configured.
 	mailer                     *alert.Mailer
 	pages                      map[string]*template.Template
 	appCSS                     []byte
@@ -48,6 +48,7 @@ type Server struct {
 	oidcStarts                 *attemptLimiter
 	oidc                       identity.Provider
 	oidcAllowedDomainsOverride string
+	publicURL                  string
 	now                        func() time.Time
 	startedAt                  time.Time
 }
@@ -56,6 +57,7 @@ type Server struct {
 type Options struct {
 	OIDC               identity.Provider
 	OIDCAllowedDomains string
+	PublicURL          string
 }
 
 // New builds the server. monitorsChanged is called after every monitor
@@ -74,6 +76,10 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 			return nil, fmt.Errorf("invalid OIDC allowed domains: %w", err)
 		}
 	}
+	publicURL, err := normalizePublicURL(options.PublicURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid public URL: %w", err)
+	}
 	s := &Server{
 		store:                      st,
 		log:                        log,
@@ -81,6 +87,7 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 		mailer:                     mailer,
 		oidc:                       options.OIDC,
 		oidcAllowedDomainsOverride: allowedDomainsOverride,
+		publicURL:                  publicURL,
 		pages:                      make(map[string]*template.Template),
 		loginAttempts:              newAttemptLimiter(maxLoginFailures),
 		oidcStarts:                 newAttemptLimiter(maxOIDCStarts),
@@ -88,8 +95,8 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 		startedAt:                  time.Now(),
 	}
 	names := []string{
-		"index.html", "index_incidents_archive.html", "status.html", "error.html", "setup.html", "login.html", "dashboard.html",
-		"project.html", "monitor_form.html", "incident_new.html", "incident.html", "settings.html", "history.html", "monitor.html", "alerts.html", "monitors.html", "maintenance.html", "maintenance_history.html", "editor.html", "projects.html", "appearance.html", "instance.html", "users.html", "api_tokens.html",
+		"index.html", "index_incidents_archive.html", "status.html", "error.html", "setup.html", "login.html", "reset_password.html", "dashboard.html",
+		"project.html", "monitor_form.html", "incident_new.html", "incident.html", "settings.html", "history.html", "monitor.html", "alerts.html", "monitors.html", "maintenance.html", "maintenance_history.html", "editor.html", "projects.html", "appearance.html", "instance.html", "users.html", "profile.html", "api_tokens.html",
 	}
 	icons, err := staticFiles.ReadFile("static/icons.svg")
 	if err != nil {
@@ -145,7 +152,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 
-	// Public entry points. Everything else below requires a signed-in admin.
+	// Public entry points.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -177,14 +184,25 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /admin/setup", s.handleSetup)
 	mux.HandleFunc("GET /admin/login", s.handleLoginForm)
 	mux.HandleFunc("POST /admin/login", s.handleLogin)
+	mux.HandleFunc("GET /admin/reset-password", s.handleResetPasswordForm)
+	mux.HandleFunc("POST /admin/reset-password", s.handleResetPassword)
 	mux.HandleFunc("POST /auth/oidc/start", s.handleOIDCStart)
 	mux.HandleFunc("GET /auth/oidc/callback", s.handleOIDCCallback)
 
 	admin := func(pattern string, handler http.HandlerFunc) {
 		mux.Handle(pattern, s.requireAdmin(handler))
 	}
-	admin("POST /admin/logout", s.handleLogout)
-	admin("GET /admin", s.handleDashboard)
+	signedIn := func(pattern string, handler http.HandlerFunc) {
+		mux.Handle(pattern, s.requireSignedIn(handler))
+	}
+	monitorReader := func(pattern string, handler http.HandlerFunc) {
+		mux.Handle(pattern, s.requireMonitorReader(handler))
+	}
+	monitorEditor := func(pattern string, handler http.HandlerFunc) {
+		mux.Handle(pattern, s.requireMonitorEditor(handler))
+	}
+	signedIn("POST /admin/logout", s.handleLogout)
+	mux.Handle("GET /admin", s.requireRoleAwareDashboard(s.handleDashboard))
 	admin("GET /admin/appearance", s.handleAppearance)
 	admin("POST /admin/appearance", s.handleSaveAppearance)
 	admin("POST /admin/appearance/sign-in", s.handleSaveSignInPage)
@@ -193,10 +211,16 @@ func (s *Server) Handler() (http.Handler, error) {
 	admin("POST /admin/instance", s.handleSaveInstance)
 	admin("GET /admin/users", s.handleUsers)
 	admin("POST /admin/users", s.handleCreateUser)
-	admin("POST /admin/users/password", s.handleChangePassword)
+	admin("POST /admin/users/{id}", s.handleUpdateUser)
 	admin("POST /admin/users/{id}/delete", s.handleDeleteUser)
-	admin("POST /admin/auth/oidc/link", s.handleOIDCLinkStart)
-	admin("POST /admin/auth/oidc/unlink", s.handleOIDCUnlink)
+	admin("POST /admin/users/{id}/password", s.handleAdminSetPassword)
+	admin("POST /admin/users/{id}/reset", s.handleSendPasswordReset)
+	signedIn("GET /admin/profile", s.handleProfile)
+	signedIn("POST /admin/profile", s.handleUpdateProfile)
+	signedIn("POST /admin/profile/password", s.handleChangePassword)
+	signedIn("POST /admin/profile/delete", s.handleDeleteOwnUser)
+	signedIn("POST /admin/auth/oidc/link", s.handleOIDCLinkStart)
+	signedIn("POST /admin/auth/oidc/unlink", s.handleOIDCUnlink)
 	admin("GET /admin/api-tokens", s.handleAPITokens)
 	admin("POST /admin/api-tokens", s.handleCreateAPIToken)
 	admin("GET /admin/api-tokens/{id}", s.handleAPIToken)
@@ -224,13 +248,13 @@ func (s *Server) Handler() (http.Handler, error) {
 	admin("POST /admin/alerts/{channel}/delete", s.handleDeleteChannel)
 	admin("POST /admin/alerts/{channel}/test", s.handleTestChannel)
 	admin("GET /admin/projects/{id}/monitors/new", s.handleNewMonitorOnPage)
-	admin("GET /admin/monitors", s.handleMonitors)
-	admin("GET /admin/monitors/new", s.handleNewMonitorForm)
-	admin("POST /admin/monitors", s.handleCreateMonitor)
-	admin("POST /admin/monitors/order", s.handleOrderMonitors)
-	admin("GET /admin/monitors/{id}", s.handleEditMonitorForm)
-	admin("POST /admin/monitors/{id}", s.handleUpdateMonitor)
-	admin("POST /admin/monitors/{id}/delete", s.handleDeleteMonitor)
+	monitorReader("GET /admin/monitors", s.handleMonitors)
+	monitorEditor("GET /admin/monitors/new", s.handleNewMonitorForm)
+	monitorEditor("POST /admin/monitors", s.handleCreateMonitor)
+	monitorEditor("POST /admin/monitors/order", s.handleOrderMonitors)
+	monitorEditor("GET /admin/monitors/{id}", s.handleEditMonitorForm)
+	monitorEditor("POST /admin/monitors/{id}", s.handleUpdateMonitor)
+	monitorEditor("POST /admin/monitors/{id}/delete", s.handleDeleteMonitor)
 	admin("GET /admin/projects/{id}/incidents/new", s.handleNewIncidentForm)
 	admin("POST /admin/projects/{id}/incidents", s.handleCreateIncident)
 	admin("GET /admin/incidents/{id}", s.handleIncident)
@@ -337,6 +361,7 @@ func pathID(r *http.Request) (int64, error) {
 type chrome struct {
 	Title string
 	Admin bool // show the admin navigation
+	Role  string
 	// Auth marks the pages that centre one card on the screen: sign-in, setup,
 	// the public list and errors.
 	Auth bool

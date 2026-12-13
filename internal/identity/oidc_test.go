@@ -25,6 +25,7 @@ func TestOIDCProviderDiscoversExchangesAndValidatesIdentity(t *testing.T) {
 		tokenNonce    = "expected-nonce"
 		tokenAudience = "client-id"
 		codeVerifier  string
+		authTime      = time.Now().Unix()
 	)
 	mux := http.NewServeMux()
 	server := httptest.NewServer(mux)
@@ -60,7 +61,7 @@ func TestOIDCProviderDiscoversExchangesAndValidatesIdentity(t *testing.T) {
 		idToken, err := signIDToken(key, map[string]any{
 			"iss": server.URL, "sub": "subject-123", "aud": tokenAudience,
 			"exp": time.Now().Add(5 * time.Minute).Unix(),
-			"iat": time.Now().Unix(), "nonce": tokenNonce,
+			"iat": time.Now().Unix(), "auth_time": authTime, "nonce": tokenNonce,
 			"email": "user@example.test", "email_verified": true,
 		})
 		if err != nil {
@@ -86,7 +87,7 @@ func TestOIDCProviderDiscoversExchangesAndValidatesIdentity(t *testing.T) {
 		nonce    = "expected-nonce"
 		verifier = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"
 	)
-	rawAuthURL, err := client.AuthorizationURL(t.Context(), state, nonce, verifier)
+	rawAuthURL, err := client.AuthorizationURL(t.Context(), state, nonce, verifier, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,11 +99,12 @@ func TestOIDCProviderDiscoversExchangesAndValidatesIdentity(t *testing.T) {
 	if authURL.Query().Get("state") != state ||
 		authURL.Query().Get("nonce") != nonce ||
 		authURL.Query().Get("code_challenge") != base64.RawURLEncoding.EncodeToString(challenge[:]) ||
-		authURL.Query().Get("code_challenge_method") != "S256" {
-		t.Fatalf("authorization URL did not include state, nonce, and PKCE: %s", authURL)
+		authURL.Query().Get("code_challenge_method") != "S256" ||
+		authURL.Query().Get("prompt") != "login" || authURL.Query().Get("max_age") != "0" {
+		t.Fatalf("authorization URL did not require fresh authentication with state, nonce, and PKCE: %s", authURL)
 	}
 
-	got, err := client.Authenticate(t.Context(), "auth-code", verifier, nonce)
+	got, err := client.Authenticate(t.Context(), "auth-code", verifier, nonce, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,13 +117,18 @@ func TestOIDCProviderDiscoversExchangesAndValidatesIdentity(t *testing.T) {
 	}
 
 	tokenNonce = "wrong-nonce"
-	if _, err := client.Authenticate(t.Context(), "auth-code", verifier, nonce); err == nil {
+	if _, err := client.Authenticate(t.Context(), "auth-code", verifier, nonce, true); err == nil {
 		t.Fatal("ID token with a mismatched nonce was accepted")
 	}
 	tokenNonce = nonce
 	tokenAudience = "another-client"
-	if _, err := client.Authenticate(t.Context(), "auth-code", verifier, nonce); err == nil {
+	if _, err := client.Authenticate(t.Context(), "auth-code", verifier, nonce, true); err == nil {
 		t.Fatal("ID token with a mismatched audience was accepted")
+	}
+	tokenAudience = "client-id"
+	authTime = time.Now().Add(-6 * time.Minute).Unix()
+	if _, err := client.Authenticate(t.Context(), "auth-code", verifier, nonce, true); err == nil {
+		t.Fatal("linking accepted an ID token without recent authentication")
 	}
 }
 
@@ -221,7 +228,7 @@ func TestUnavailableIssuerDoesNotBlockLocalStartup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("provider configuration should not require issuer availability: %v", err)
 	}
-	if _, err := provider.AuthorizationURL(t.Context(), "state", "nonce", strings.Repeat("v", 43)); err == nil {
+	if _, err := provider.AuthorizationURL(t.Context(), "state", "nonce", strings.Repeat("v", 43), false); err == nil {
 		t.Fatal("unavailable issuer produced an authorization URL")
 	}
 }

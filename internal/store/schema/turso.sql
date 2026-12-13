@@ -148,6 +148,8 @@ create index if not exists events_incident on events(incident_id);
 create table if not exists users (
 	id integer primary key,
 	username text not null unique check (length(username) between 1 and 64),
+	email text not null default '' check (length(email) <= 320),
+	role text not null default 'admin' check (role in ('admin', 'editor', 'viewer')),
 	password_hash text not null,
 	created_at_ms integer not null
 ) strict;
@@ -159,6 +161,14 @@ create table if not exists sessions (
 ) strict;
 
 create index if not exists sessions_user on sessions(user_id);
+
+create table if not exists password_resets (
+	token_hash text not null primary key check (length(token_hash) = 64),
+	user_id integer not null references users(id) on delete cascade,
+	expires_at_ms integer not null
+) strict;
+
+create index if not exists password_resets_user on password_resets(user_id);
 
 create table if not exists oidc_identities (
 	identity_hash text not null primary key check (length(identity_hash) = 64),

@@ -2,6 +2,7 @@
 <h1 id="sign-in-heading">sign in</h1>
 <p class="muted">to manage your monitors and status pages.</p>
 <form class="form" method="post" action="/admin/login" aria-labelledby="sign-in-heading">
+  {{with .Notice}}{{template "success" .}}{{end}}
   {{with .Problem}}{{template "error" .}}{{end}}
   <div class="field">
     <label for="username">username</label>

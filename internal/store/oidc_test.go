@@ -32,6 +32,10 @@ func TestCreateOIDCUserLinksIdentityWithoutMergingLocalUsername(t *testing.T) {
 	if oidcID == localID {
 		t.Fatalf("OIDC account was merged with local account %d", localID)
 	}
+	oidcUser, err := s.UserByID(ctx, oidcID)
+	if err != nil || oidcUser.Role != RoleViewer || oidcUser.Email != email {
+		t.Fatalf("new OIDC account = %+v, err=%v; want viewer with verified email", oidcUser, err)
+	}
 	if got, err := s.OIDCUser(ctx, issuer, subject); err != nil || got != oidcID {
 		t.Fatalf("OIDC identity lookup: id=%d err=%v, want %d", got, err, oidcID)
 	}
@@ -169,7 +173,7 @@ func TestOIDCMigrationKeepsExistingUsersAndSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := old.ExecContext(ctx, strings.Join(migrations[:len(migrations)-1], "\n")+
+	if _, err := old.ExecContext(ctx, strings.Join(migrations[:len(migrations)-2], "\n")+
 		"\npragma user_version = 26;\n"+
 		"insert into users (id, username, password_hash, created_at_ms) values (7, 'existing', 'hash', 1);\n"+
 		"insert into sessions (token_hash, user_id, expires_at_ms) values ('old-session', 7, 5000);"); err != nil {
@@ -191,6 +195,10 @@ func TestOIDCMigrationKeepsExistingUsersAndSessions(t *testing.T) {
 	})
 	if userID, _, err := s.UserPasswordHash(ctx, "existing"); err != nil || userID != 7 {
 		t.Fatalf("existing user after OIDC migration: id=%d err=%v", userID, err)
+	}
+	existing, err := s.UserByID(ctx, 7)
+	if err != nil || existing.Role != RoleAdmin || existing.Email != "" {
+		t.Fatalf("existing account role after upgrade = %+v err=%v; want admin", existing, err)
 	}
 	if userID, err := s.SessionUser(ctx, "old-session", 4_999); err != nil || userID != 7 {
 		t.Fatalf("existing session after OIDC migration: id=%d err=%v", userID, err)

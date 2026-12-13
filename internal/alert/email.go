@@ -65,7 +65,36 @@ func (m *Mailer) message(to string, e Event) []byte {
 	return []byte(b.String())
 }
 
+// SendPasswordReset sends an administrator-requested password reset link.
+func (m *Mailer) SendPasswordReset(ctx context.Context, to, username, resetURL string, expiresAt time.Time) error {
+	if m == nil {
+		return ErrNoMailer
+	}
+	if err := ValidateEmail(to); err != nil {
+		return err
+	}
+	oneLine := strings.NewReplacer("\r", " ", "\n", " ")
+	var b strings.Builder
+	fmt.Fprintf(&b, "From: %s\r\n", oneLine.Replace(m.From))
+	fmt.Fprintf(&b, "To: %s\r\n", oneLine.Replace(to))
+	b.WriteString("Subject: Password reset for Uppies\r\n")
+	fmt.Fprintf(&b, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
+	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n")
+	fmt.Fprintf(&b, "A password reset was requested by an Uppies administrator for %s.\r\n\r\n", oneLine.Replace(username))
+	fmt.Fprintf(&b, "Use this one-time link to choose a new password:\r\n%s\r\n\r\n", resetURL)
+	fmt.Fprintf(&b, "The link expires at %s. If you did not expect this message, you can ignore it.\r\n",
+		expiresAt.UTC().Format(time.RFC1123Z))
+	return m.deliver(ctx, to, []byte(b.String()))
+}
+
 func (m *Mailer) send(ctx context.Context, to string, e Event) (err error) {
+	if err := ValidateEmail(to); err != nil {
+		return err
+	}
+	return m.deliver(ctx, to, m.message(to, e))
+}
+
+func (m *Mailer) deliver(ctx context.Context, to string, message []byte) (err error) {
 	host, _, err := net.SplitHostPort(m.Addr)
 	if err != nil {
 		return fmt.Errorf("smtp address %q: %w", m.Addr, err)
@@ -112,7 +141,7 @@ func (m *Mailer) send(ctx context.Context, to string, e Event) (err error) {
 	if err != nil {
 		return err
 	}
-	if _, err := body.Write(m.message(to, e)); err != nil {
+	if _, err := body.Write(message); err != nil {
 		return err
 	}
 	if err := body.Close(); err != nil {

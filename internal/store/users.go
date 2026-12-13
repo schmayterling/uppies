@@ -6,21 +6,21 @@ import (
 	"errors"
 )
 
-// HasUsers reports whether an admin account exists.
+// HasUsers reports whether a user account exists.
 func (s *Store) HasUsers(ctx context.Context) (bool, error) {
 	var exists bool
 	err := s.db.QueryRowContext(ctx, "select exists (select 1 from users)").Scan(&exists)
 	return exists, err
 }
 
-// CreateFirstUser creates the admin account. It returns false and creates
+// CreateFirstUser creates the initial admin account. It returns false and creates
 // nothing when an account already exists.
 func (s *Store) CreateFirstUser(ctx context.Context, username, passwordHash string, nowMs int64) (bool, error) {
 	var created bool
 	err := s.write(ctx, func(tx *transaction) error {
 		res, err := tx.ExecContext(ctx, `
-			insert into users (username, password_hash, created_at_ms)
-			select ?, ?, ? where not exists (select 1 from users)`, username, passwordHash, nowMs)
+			insert into users (username, password_hash, created_at_ms, role)
+			select ?, ?, ?, 'admin' where not exists (select 1 from users)`, username, passwordHash, nowMs)
 		if err != nil {
 			return err
 		}

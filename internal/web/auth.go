@@ -99,16 +99,72 @@ func (s *Server) sessionUser(r *http.Request) (userID int64, tokenHash string, o
 	return userID, tokenHash, err == nil, err
 }
 
-// requireAdmin lets signed-in requests through and sends the rest to sign in.
-func (s *Server) requireAdmin(next http.HandlerFunc) http.Handler {
+// requireRoles admits signed-in users with one of the listed roles.
+func (s *Server) requireRoles(next http.HandlerFunc, roles ...string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ok, err := s.signedIn(r)
+		userID, _, ok, err := s.sessionUser(r)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
 		if !ok {
 			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+			return
+		}
+		user, err := s.store.UserByID(r.Context(), userID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		for _, role := range roles {
+			if user.Role == role {
+				next(w, r)
+				return
+			}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		s.render(w, r, http.StatusForbidden, "error.html", errorPage{
+			Chrome:  s.adminChrome(r, "not allowed"),
+			Heading: "you do not have access to this page.",
+			Message: "ask an administrator if you need access.",
+		})
+	})
+}
+
+func (s *Server) requireAdmin(next http.HandlerFunc) http.Handler {
+	return s.requireRoles(next, store.RoleAdmin)
+}
+
+func (s *Server) requireSignedIn(next http.HandlerFunc) http.Handler {
+	return s.requireRoles(next, store.RoleAdmin, store.RoleEditor, store.RoleViewer)
+}
+
+func (s *Server) requireMonitorEditor(next http.HandlerFunc) http.Handler {
+	return s.requireRoles(next, store.RoleAdmin, store.RoleEditor)
+}
+
+func (s *Server) requireMonitorReader(next http.HandlerFunc) http.Handler {
+	return s.requireRoles(next, store.RoleAdmin, store.RoleEditor, store.RoleViewer)
+}
+
+func (s *Server) requireRoleAwareDashboard(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		userID, _, ok, err := s.sessionUser(r)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if !ok {
+			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+			return
+		}
+		user, err := s.store.UserByID(r.Context(), userID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if user.Role != store.RoleAdmin {
+			http.Redirect(w, r, "/admin/monitors", http.StatusSeeOther)
 			return
 		}
 		next(w, r)
@@ -164,6 +220,7 @@ type credentialsPage struct {
 	Chrome      chrome
 	Username    string
 	Problem     string
+	Notice      string
 	OIDCEnabled bool
 }
 
@@ -237,6 +294,9 @@ func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 	case "domain":
 		page.Problem = "SSO requires a configured allowed email domain and a verified address at that domain. ask an administrator for access."
 	}
+	if r.URL.Query().Get("reset") == "done" {
+		page.Notice = "your password was reset. sign in with your new password."
+	}
 	s.render(w, r, http.StatusOK, "login.html", page)
 }
 
@@ -294,6 +354,6 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	s.expireSessionCookie(w, r)
 	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 }

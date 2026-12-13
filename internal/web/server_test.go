@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"uppies/internal/alert"
 	"uppies/internal/health"
 	"uppies/internal/identity"
 	"uppies/internal/store"
@@ -45,12 +46,16 @@ func newSiteWithOIDC(t *testing.T, oidc identity.Provider) *site {
 }
 
 func newSiteWithOptions(t *testing.T, options Options) *site {
+	return newSiteWithMailer(t, options, nil)
+}
+
+func newSiteWithMailer(t *testing.T, options Options, mailer *alert.Mailer) *site {
 	t.Helper()
 	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "uppies.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := NewWithOptions(st, slog.New(slog.NewTextHandler(io.Discard, nil)), func() {}, nil, options)
+	srv, err := NewWithOptions(st, slog.New(slog.NewTextHandler(io.Discard, nil)), func() {}, mailer, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1333,7 +1338,7 @@ func TestInstancePagesAndUsers(t *testing.T) {
 	_, instance := s.get(t, s.admin, "/admin/instance")
 	for _, want := range []string{
 		"server uptime", "server timezone", "sqlite · schema", "<span>status pages</span><small>1</small>",
-		"<span>monitors</span><small>0 total, 0 paused</small>", "<span>admin accounts</span><small>1</small>",
+		"<span>monitors</span><small>0 total, 0 paused</small>", "<span>accounts</span><small>1</small>",
 	} {
 		if !strings.Contains(instance, want) {
 			t.Errorf("instance details are missing %q", want)
@@ -1453,7 +1458,7 @@ func TestInstancePagesAndUsers(t *testing.T) {
 		t.Error("the homepage setting must not control the credit on a status page")
 	}
 
-	// Users: add one, refuse a short password, refuse removing yourself, change the password.
+	// Users: add an editor, require explicit deletion confirmation, and change the password.
 	if resp := s.post(t, s.admin, "/admin/users", url.Values{"username": {"sam"}, "password": {"short"}}, nil); resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("a short password: got %d, want 422", resp.StatusCode)
 	}
@@ -1465,14 +1470,15 @@ func TestInstancePagesAndUsers(t *testing.T) {
 		t.Fatalf("users: got %d err=%v, want 2", len(users), err)
 	}
 	if resp := s.post(t, s.admin, fmt.Sprintf("/admin/users/%d/delete", users[0].ID), nil, nil); resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("removing your own account: got %d, want 422", resp.StatusCode)
+		t.Errorf("deleting without confirmation: got %d, want 422", resp.StatusCode)
 	}
 	wrong := url.Values{"current": {"not-my-password"}, "new": {"another-long-password"}}
-	if resp := s.post(t, s.admin, "/admin/users/password", wrong, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+	wrong.Set("confirmation", "another-long-password")
+	if resp := s.post(t, s.admin, "/admin/profile/password", wrong, nil); resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("a wrong current password: got %d, want 422", resp.StatusCode)
 	}
-	right := url.Values{"current": {"correct-horse-battery"}, "new": {"another-long-password"}}
-	if resp := s.post(t, s.admin, "/admin/users/password", right, nil); resp.StatusCode != http.StatusSeeOther {
+	right := url.Values{"current": {"correct-horse-battery"}, "new": {"another-long-password"}, "confirmation": {"another-long-password"}}
+	if resp := s.post(t, s.admin, "/admin/profile/password", right, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("change password: got %d, want 303", resp.StatusCode)
 	}
 	if status, _ := s.get(t, s.admin, "/admin"); status != http.StatusOK {
@@ -1482,7 +1488,8 @@ func TestInstancePagesAndUsers(t *testing.T) {
 	if resp := s.post(t, s.anonymous, "/admin/login", login, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Errorf("signing in with the new password: got %d, want 303", resp.StatusCode)
 	}
-	if resp := s.post(t, s.admin, fmt.Sprintf("/admin/users/%d/delete", users[1].ID), nil, nil); resp.StatusCode != http.StatusSeeOther {
+	if resp := s.post(t, s.admin, fmt.Sprintf("/admin/users/%d/delete", users[1].ID),
+		url.Values{"confirmation": {users[1].Username}}, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Errorf("removing another account: got %d, want 303", resp.StatusCode)
 	}
 }

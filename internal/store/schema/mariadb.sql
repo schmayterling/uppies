@@ -153,6 +153,8 @@ create table if not exists events (
 create table if not exists users (
 	id bigint auto_increment primary key,
 	username varchar(65) not null unique check (char_length(username) between 1 and 64),
+	email varchar(320) not null default '',
+	role varchar(16) not null default 'admin',
 	password_hash longtext not null,
 	created_at_ms bigint not null
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
@@ -163,6 +165,14 @@ create table if not exists sessions (
 	expires_at_ms bigint not null,
 	key sessions_user (user_id),
 	foreign key (user_id) references users(id) on delete cascade
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
+
+create table if not exists password_resets (
+	token_hash char(64) not null primary key,
+	user_id bigint not null,
+	expires_at_ms bigint not null,
+	key password_resets_user (user_id),
+	constraint password_reset_user foreign key (user_id) references users(id) on delete cascade
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
 
 create table if not exists oidc_identities (

@@ -17,19 +17,21 @@ import (
 )
 
 type fakeOIDCProvider struct {
-	identity identity.Identity
-	state    string
-	nonce    string
-	verifier string
-	code     string
-	calls    int
-	err      error
+	identity       identity.Identity
+	state          string
+	nonce          string
+	verifier       string
+	code           string
+	calls          int
+	reauthenticate bool
+	err            error
 }
 
 func (p *fakeOIDCProvider) Issuer() string { return p.identity.Issuer }
 
-func (p *fakeOIDCProvider) AuthorizationURL(_ context.Context, state, nonce, verifier string) (string, error) {
+func (p *fakeOIDCProvider) AuthorizationURL(_ context.Context, state, nonce, verifier string, reauthenticate bool) (string, error) {
 	p.state, p.nonce, p.verifier = state, nonce, verifier
+	p.reauthenticate = reauthenticate
 	sum := sha256.Sum256([]byte(verifier))
 	query := url.Values{
 		"state":                 {state},
@@ -37,15 +39,19 @@ func (p *fakeOIDCProvider) AuthorizationURL(_ context.Context, state, nonce, ver
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(sum[:])},
 		"code_challenge_method": {"S256"},
 	}
+	if reauthenticate {
+		query.Set("prompt", "login")
+		query.Set("max_age", "0")
+	}
 	return "https://idp.example.test/authorize?" + query.Encode(), nil
 }
 
-func (p *fakeOIDCProvider) Authenticate(_ context.Context, code, verifier, nonce string) (identity.Identity, error) {
+func (p *fakeOIDCProvider) Authenticate(_ context.Context, code, verifier, nonce string, reauthenticate bool) (identity.Identity, error) {
 	p.calls++
 	if p.err != nil {
 		return identity.Identity{}, p.err
 	}
-	if code != p.code || verifier != p.verifier || nonce != p.nonce {
+	if code != p.code || verifier != p.verifier || nonce != p.nonce || reauthenticate != p.reauthenticate {
 		return identity.Identity{}, errors.New("unexpected OIDC transaction")
 	}
 	return p.identity, nil
@@ -184,19 +190,19 @@ func TestOIDCLoginProvisionsUnlinkedIdentityAsSeparateAccount(t *testing.T) {
 		ssoID != userID || passwordHash != store.OIDCPasswordDisabledHash {
 		t.Fatalf("new SSO user: id=%d hash=%q err=%v", ssoID, passwordHash, err)
 	}
-	if status, _ := s.get(t, browser, "/admin"); status != http.StatusOK {
+	if status, _ := s.get(t, browser, "/admin/monitors"); status != http.StatusOK {
 		t.Fatalf("new SSO identity did not receive a session: %d", status)
 	}
-	_, usersPage := s.get(t, browser, "/admin/users")
-	if !strings.Contains(usersPage, "this SSO-only account has no local password") ||
-		strings.Contains(usersPage, `action="/admin/users/password"`) {
-		t.Fatalf("SSO-only account displayed local password controls: %q", usersPage)
+	_, profile := s.get(t, browser, "/admin/profile")
+	if !strings.Contains(profile, "this SSO-only account has no local password") ||
+		strings.Contains(profile, `action="/admin/profile/password"`) {
+		t.Fatalf("SSO-only account displayed local password controls: %q", profile)
 	}
 	if resp := s.post(t, browser, "/admin/auth/oidc/unlink", url.Values{
 		"issuer":  {provider.identity.Issuer},
 		"subject": {provider.identity.Subject},
 	}, nil); resp.StatusCode != http.StatusSeeOther ||
-		resp.Header.Get("Location") != "/admin/users?oidc=last-login" {
+		resp.Header.Get("Location") != "/admin/profile?oidc=last-login" {
 		t.Fatalf("SSO-only account could unlink its last login: got %d to %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if _, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject); err != nil {
@@ -287,7 +293,7 @@ func TestOIDCLinkRequiresLocalSessionAndCanBeRemoved(t *testing.T) {
 		t.Fatalf("anonymous identity link: got %d to %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
-	resp := s.post(t, s.admin, "/admin/auth/oidc/link", url.Values{}, nil)
+	resp := s.post(t, s.admin, "/admin/auth/oidc/link", url.Values{"current": {"correct-horse-battery"}}, nil)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("identity link start: got %d", resp.StatusCode)
 	}
@@ -298,7 +304,7 @@ func TestOIDCLinkRequiresLocalSessionAndCanBeRemoved(t *testing.T) {
 	if err := callback.Body.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/users?done=oidc" {
+	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/profile?done=oidc" {
 		t.Fatalf("identity link callback: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
 	}
 	userID, _, err := s.store.UserPasswordHash(context.Background(), "may")
@@ -312,7 +318,7 @@ func TestOIDCLinkRequiresLocalSessionAndCanBeRemoved(t *testing.T) {
 		"issuer":  {provider.identity.Issuer},
 		"subject": {provider.identity.Subject},
 	}, nil)
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/admin/users?done=oidc-unlinked" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/admin/profile?done=deleted" {
 		t.Fatalf("identity unlink: got %d to %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if _, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject); !errors.Is(err, store.ErrNotFound) {
@@ -341,7 +347,7 @@ func TestOIDCLinkRequiresVerifiedEmailAtAnAllowedDomain(t *testing.T) {
 			s := newSiteWithOIDC(t, provider)
 			setOIDCAllowedDomains(t, s, "example.test")
 
-			resp := s.post(t, s.admin, "/admin/auth/oidc/link", url.Values{}, nil)
+			resp := s.post(t, s.admin, "/admin/auth/oidc/link", url.Values{"current": {"correct-horse-battery"}}, nil)
 			if resp.StatusCode != http.StatusSeeOther {
 				t.Fatalf("identity link start: got %d", resp.StatusCode)
 			}
@@ -352,7 +358,7 @@ func TestOIDCLinkRequiresVerifiedEmailAtAnAllowedDomain(t *testing.T) {
 			if err := callback.Body.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/users?oidc=domain" {
+			if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/profile?oidc=domain" {
 				t.Fatalf("disallowed identity link: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
 			}
 			if _, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject); !errors.Is(err, store.ErrNotFound) {
