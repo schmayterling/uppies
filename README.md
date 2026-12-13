@@ -25,6 +25,30 @@ Open [localhost:8080](http://localhost:8080) to create your admin account, then 
 
 For a public install, use an HTTPS reverse proxy that forwards `Host` and `X-Forwarded-Proto`.
 
+## Optional OpenID Connect sign-in
+
+Uppies can use an OpenID Connect provider for browser sign-in. Set all four
+environment variables to enable it:
+
+```sh
+UPPIES_OIDC_ISSUER=https://accounts.google.com
+UPPIES_OIDC_CLIENT_ID=...
+UPPIES_OIDC_CLIENT_SECRET=...
+UPPIES_OIDC_REDIRECT_URL=https://status.example.com/auth/oidc/callback
+```
+
+Register the exact redirect URL with the provider. The redirect URL must use
+HTTPS, except for localhost development. For Google, register a web OAuth
+client and use `https://accounts.google.com` as the issuer. The issuer is
+discovered from OIDC metadata on the first sign-in attempt, so a temporary
+provider outage does not prevent Uppies or local-password sign-in from starting.
+
+Local username/password sign-in remains available. To use OIDC, first sign in
+locally, open **Users**, and link the identity. Later OIDC sign-ins are accepted
+only for linked identities; Uppies does not automatically create accounts or
+grant admin access to arbitrary provider users. Every Uppies user currently has
+admin access, so provision users deliberately.
+
 [API reference](API.md) · [Roadmap](ROADMAP.md)
 
 ## License
