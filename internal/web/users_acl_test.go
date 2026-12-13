@@ -48,7 +48,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	for _, path := range []string{
 		"/admin", "/admin/monitors", "/admin/projects", "/admin/projects/" + int64Path(projectID),
 		"/admin/projects/" + int64Path(projectID) + "/editor", "/admin/projects/" + int64Path(projectID) + "/settings",
-		"/admin/alerts",
+		"/admin/alerts", "/admin/appearance",
 	} {
 		if status, _ := s.get(t, editor, path); status != http.StatusOK {
 			t.Errorf("editor cannot read %s: got %d", path, status)
@@ -110,7 +110,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		t.Fatalf("viewer monitor detail is not read-only or exposes monitor configuration: status=%d page=%q", status, page)
 	}
 	for _, path := range []string{
-		"/admin/projects", "/admin/projects/" + int64Path(projectID), "/admin/alerts",
+		"/admin/projects", "/admin/projects/" + int64Path(projectID), "/admin/alerts", "/admin/appearance",
 	} {
 		if status, _ := s.get(t, viewer, path); status != http.StatusOK {
 			t.Errorf("viewer cannot read %s: got %d", path, status)
@@ -127,6 +127,34 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	if strings.Contains(alertPage, `action="/admin/alerts`) || strings.Contains(alertPage, "webhook_body") ||
 		strings.Contains(alertPage, "hooks.example.test") {
 		t.Error("viewer alert page contains editing controls or webhook body")
+	}
+	_, appearancePage := s.get(t, viewer, "/admin/appearance")
+	if strings.Contains(appearancePage, `action="/admin/appearance/site"`) ||
+		!strings.Contains(appearancePage, `name="accent_hue"`) ||
+		strings.Contains(appearancePage, `name="favicon"`) {
+		t.Error("viewer appearance page exposes shared instance settings")
+	}
+	if response := s.post(t, editor, "/admin/appearance/preferences", url.Values{
+		"theme": {"dark"}, "accent_hue": {"25"},
+	}, nil); response.StatusCode != http.StatusSeeOther {
+		t.Fatalf("editor could not save personal appearance: got %d", response.StatusCode)
+	}
+	if response := s.post(t, viewer, "/admin/appearance/preferences", url.Values{
+		"theme": {"light"}, "accent_hue": {"330"},
+	}, nil); response.StatusCode != http.StatusSeeOther {
+		t.Fatalf("viewer could not save personal appearance: got %d", response.StatusCode)
+	}
+	_, editorCSS := s.get(t, editor, "/theme.css")
+	_, viewerCSS := s.get(t, viewer, "/theme.css")
+	_, adminCSS := s.get(t, s.admin, "/theme.css")
+	if !strings.Contains(editorCSS, "color-scheme: dark") ||
+		!strings.Contains(editorCSS, "0.075 25)") ||
+		!strings.Contains(viewerCSS, "color-scheme: light;") ||
+		!strings.Contains(viewerCSS, "0.075 330)") ||
+		strings.Contains(viewerCSS, "color-scheme: dark;") ||
+		strings.Contains(adminCSS, "color-scheme: dark;") ||
+		!strings.Contains(adminCSS, "0.075 200)") {
+		t.Errorf("admin theme stylesheet is not isolated by account: editor=%q viewer=%q admin=%q", editorCSS, viewerCSS, adminCSS)
 	}
 	if status, _ := s.get(t, viewer, "/admin/monitors/new"); status != http.StatusForbidden {
 		t.Fatalf("viewer opened monitor creation: got %d, want 403", status)

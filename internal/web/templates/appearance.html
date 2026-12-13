@@ -1,50 +1,60 @@
 {{define "main"}}
 <div class="settings">
 <h1>appearance</h1>
-<p class="muted">set the look of the admin, sign-in page and public homepage. each status page can override the graph fill and favicon.</p>
+<p class="muted">choose a theme and accent colour for your admin pages. your choices are saved to your account and do not change another user's appearance.</p>
 {{if .Saved}}{{template "success" "saved."}}{{end}}
-<form method="post" action="/admin/appearance" data-autosave>
-  <h2 class="group-title">admin</h2>
+<form method="post" action="/admin/appearance/preferences" aria-labelledby="personal-appearance-heading">
+  <h2 class="group-title" id="personal-appearance-heading">your admin pages</h2>
   <div class="group">
     <div class="srow">
       <div class="srow-copy" id="theme-label"><span>theme</span><small>auto follows your device.</small></div>
-      <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="theme-label">
-        {{range .Themes}}<label><input type="radio" name="theme" value="{{.}}"{{if eq . $.Instance.Theme}} checked{{end}}><span>{{.}}</span></label>{{end}}
+      <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="theme-label"{{if index $.Problems "theme"}} aria-describedby="personal-theme-problem"{{end}}>
+        {{range .Themes}}<label><input type="radio" name="theme" value="{{.}}"{{if eq . $.UserTheme}} checked{{end}}><span>{{.}}</span></label>{{end}}
       </div></div>
-      {{with index .Problems "theme"}}<p class="problem srow-problem">{{.}}</p>{{end}}
+      {{with index .Problems "theme"}}<p class="problem srow-problem" id="personal-theme-problem">{{.}}</p>{{end}}
     </div>
     <div class="srow">
-      <div class="srow-copy" id="accent-label"><span>accent colour</span><small>used for switches, links and focus rings.</small></div>
-      <div class="srow-control"><div class="swatches" role="radiogroup" aria-labelledby="accent-label">
-        {{range .Swatches}}<label class="swatch swatch-{{.}}"><input type="radio" name="accent_hue" value="{{.}}"{{if eq . $.Instance.AccentHue}} checked{{end}}><span class="visually-hidden">hue {{.}}</span></label>{{end}}
+      <div class="srow-copy" id="personal-accent-label"><span>accent colour</span><small>used for links, switches and focus rings in your admin pages.</small></div>
+      <div class="srow-control"><div class="swatches" role="radiogroup" aria-labelledby="personal-accent-label"{{if index $.Problems "accent_hue"}} aria-describedby="personal-accent-problem"{{end}}>
+        {{range .Swatches}}<label class="swatch swatch-{{.}}"><input type="radio" name="accent_hue" value="{{.}}"{{if eq . $.UserAccentHue}} checked{{end}}><span class="visually-hidden">hue {{.}}</span></label>{{end}}
+        {{if .UserCustomHue}}<label class="swatch swatch-custom"><input type="radio" name="accent_hue" value="{{.UserAccentHue}}" checked><svg viewBox="0 0 2 2" aria-hidden="true"><circle cx="1" cy="1" r="1" fill="oklch(0.62 0.1 {{.UserAccentHue}})"/></svg><span class="visually-hidden">your custom colour</span></label>{{end}}
       </div></div>
-      {{with index .Problems "accent_hue"}}<p class="problem srow-problem">{{.}}</p>{{end}}
+      {{with index .Problems "accent_hue"}}<p class="problem srow-problem" id="personal-accent-problem">{{.}}</p>{{end}}
     </div>
   </div>
-  <h2 class="group-title">graphs</h2>
+  <div class="savebar"><button class="button" type="submit">save my theme</button></div>
+</form>
+
+{{if eq .Chrome.Role "admin"}}
+<form method="post" action="/admin/appearance/site" aria-labelledby="site-appearance-heading">
+  <h2 class="group-title" id="site-appearance-heading">shared site appearance</h2>
+  <p class="muted">these choices affect the instance and its public pages.</p>
   <div class="group">
     <div class="srow">
-      <div class="srow-copy" id="graph-fill-label"><span>fill</span><small>choose the fill under response time graphs. gradient fades, filled uses a flat tint and none leaves only the line. status pages and monitors can override it.</small></div>
-      <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="graph-fill-label">
+      <label class="srow-copy" for="accent_hue"><span>sign-in page accent</span><small id="accent-hue-hint">used before a user signs in.</small></label>
+      <div class="srow-control"><input class="number-field" id="accent_hue" name="accent_hue" type="number" inputmode="numeric" min="0" max="360" value="{{.Instance.AccentHue}}" required aria-describedby="accent-hue-hint{{if index .Problems "accent_hue"}} accent-hue-problem{{end}}"{{if index .Problems "accent_hue"}} aria-invalid="true"{{end}}></div>
+      {{with index .Problems "accent_hue"}}<p class="problem srow-problem" id="accent-hue-problem">{{.}}</p>{{end}}
+    </div>
+    <div class="srow">
+      <div class="srow-copy" id="graph-fill-label"><span>default graph fill</span><small>status pages and monitors can override this.</small></div>
+      <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="graph-fill-label"{{if index $.Problems "graph_fill"}} aria-describedby="graph-fill-problem"{{end}}>
         {{range .GraphFills}}<label><input type="radio" name="graph_fill" value="{{.}}"{{if eq . $.Instance.GraphFill}} checked{{end}}><span>{{.}}</span></label>{{end}}
       </div></div>
-      {{with index .Problems "graph_fill"}}<p class="problem srow-problem">{{.}}</p>{{end}}
+      {{with index .Problems "graph_fill"}}<p class="problem srow-problem" id="graph-fill-problem">{{.}}</p>{{end}}
     </div>
-  </div>
-  <h2 class="group-title">public homepage</h2>
-  <div class="group">
     <div class="srow">
-      <div class="srow-copy" id="list-layout-label"><span>layout</span><small>use rows for a list, cards for a grid or compact for a centered panel.</small></div>
-      <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="list-layout-label">
+      <div class="srow-copy" id="list-layout-label"><span>public homepage layout</span><small>use rows, cards or a compact centered panel.</small></div>
+      <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="list-layout-label"{{if index $.Problems "list_layout"}} aria-describedby="list-layout-problem"{{end}}>
         {{range .ListLayouts}}<label><input type="radio" name="list_layout" value="{{.}}"{{if eq . $.Instance.ListLayout}} checked{{end}}><span>{{.}}</span></label>{{end}}
       </div></div>
-      {{with index .Problems "list_layout"}}<p class="problem srow-problem">{{.}}</p>{{end}}
+      {{with index .Problems "list_layout"}}<p class="problem srow-problem" id="list-layout-problem">{{.}}</p>{{end}}
     </div>
   </div>
-  <div class="savebar"><button class="button" type="submit">save appearance</button><a class="button quiet" href="/">view public homepage</a></div>
+  <div class="savebar"><button class="button" type="submit">save shared appearance</button><a class="button quiet" href="/">view public homepage</a></div>
 </form>
-<form method="post" action="/admin/appearance/logo" enctype="multipart/form-data" data-autosave>
-  <h2 class="group-title">logo</h2>
+
+<form method="post" action="/admin/appearance/logo" enctype="multipart/form-data" data-autosave aria-labelledby="logo-heading">
+  <h2 class="group-title" id="logo-heading">logo</h2>
   <div class="group">
     <div class="srow">
       <label class="srow-copy" for="logo"><span>logo</span><small>this logo replaces the status icon on the public homepage, incident archive and sign-in page. use png, jpeg, webp, gif or svg up to 512 KB.</small></label>
@@ -58,8 +68,8 @@
   </div>
   <div class="savebar"><button class="button" type="submit">save logo</button></div>
 </form>
-<form method="post" action="/admin/appearance/favicon" enctype="multipart/form-data" data-autosave>
-  <h2 class="group-title">favicon</h2>
+<form method="post" action="/admin/appearance/favicon" enctype="multipart/form-data" data-autosave aria-labelledby="favicon-heading">
+  <h2 class="group-title" id="favicon-heading">favicon</h2>
   <div class="group">
     <div class="srow">
       <label class="srow-copy" for="favicon"><span>favicon</span><small>this browser tab icon is shared across the site. status pages can set their own. use a square png, ico or svg up to 512 KB for best results.</small></label>
@@ -73,9 +83,16 @@
   </div>
   <div class="savebar"><button class="button" type="submit">save favicon</button></div>
 </form>
-<form method="post" action="/admin/appearance/sign-in" enctype="multipart/form-data" data-autosave>
-  <h2 class="group-title">sign-in page</h2>
+<form method="post" action="/admin/appearance/sign-in" enctype="multipart/form-data" aria-labelledby="sign-in-heading">
+  <h2 class="group-title" id="sign-in-heading">sign-in page</h2>
   <div class="group">
+    <div class="srow">
+      <div class="srow-copy" id="sign-in-theme-label"><span>theme</span><small>the theme shown before a user signs in.</small></div>
+      <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="sign-in-theme-label"{{if index $.Problems "theme"}} aria-describedby="sign-in-theme-problem"{{end}}>
+        {{range .Themes}}<label><input type="radio" name="theme" value="{{.}}"{{if eq . $.Instance.Theme}} checked{{end}}><span>{{.}}</span></label>{{end}}
+      </div></div>
+      {{with index .Problems "theme"}}<p class="problem srow-problem" id="sign-in-theme-problem">{{.}}</p>{{end}}
+    </div>
     <div class="srow">
       <div class="srow-copy" id="layout-label"><span>layout</span><small>split puts the form in a column on the left and the background beside it. centered puts the form in a card over the background.</small></div>
       <div class="srow-control"><div class="segmented" role="radiogroup" aria-labelledby="layout-label">
@@ -102,5 +119,6 @@
   </div>
   <div class="savebar"><button class="button" type="submit">save sign-in page</button><a class="button quiet" href="/admin/login">preview</a></div>
 </form>
+{{end}}
 </div>
 {{end}}

@@ -14,8 +14,8 @@ func TestUserRolesAndProfileFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	admin, err := s.UserByID(ctx, 1)
-	if err != nil || admin.Role != RoleAdmin || admin.Email != "" {
-		t.Fatalf("setup account = %+v, err=%v; want admin with no email", admin, err)
+	if err != nil || admin.Role != RoleAdmin || admin.Email != "" || admin.Theme != "auto" || admin.AccentHue != 200 {
+		t.Fatalf("setup account = %+v, err=%v; want admin with no email and default appearance", admin, err)
 	}
 	if err := s.CreateUserWithRole(ctx, "sam", "sam@example.test", RoleViewer, "hash", 2); err != nil {
 		t.Fatal(err)
@@ -36,6 +36,45 @@ func TestUserRolesAndProfileFields(t *testing.T) {
 	}
 	if err := s.CreateUserWithRole(ctx, "bad-role", "", "owner", "hash", 3); err == nil {
 		t.Fatal("invalid role was accepted")
+	}
+}
+
+func TestUserAppearanceIsAccountScoped(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	created, err := s.CreateFirstUser(ctx, "admin", "hash", 1)
+	if err != nil || !created {
+		t.Fatalf("create admin = %t, err=%v", created, err)
+	}
+	adminID, _, err := s.UserPasswordHash(ctx, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateUserWithRole(ctx, "viewer", "", RoleViewer, "hash", 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateUserAppearance(ctx, adminID, "dark", 25); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateUserAppearance(ctx, 2, "light", 330); err != nil {
+		t.Fatal(err)
+	}
+	admin, err := s.UserByID(ctx, adminID)
+	if err != nil || admin.Theme != "dark" || admin.AccentHue != 25 {
+		t.Fatalf("admin appearance = %+v, err=%v; want dark, hue 25", admin, err)
+	}
+	viewer, err := s.UserByID(ctx, 2)
+	if err != nil || viewer.Theme != "light" || viewer.AccentHue != 330 {
+		t.Fatalf("viewer appearance = %+v, err=%v; want light, hue 330", viewer, err)
+	}
+	if err := s.UpdateUserAppearance(ctx, adminID, "sepia", 25); err == nil {
+		t.Fatal("invalid theme was accepted")
+	}
+	if err := s.UpdateUserAppearance(ctx, adminID, "dark", 361); err == nil {
+		t.Fatal("invalid accent hue was accepted")
+	}
+	if err := s.UpdateUserAppearance(ctx, 999, "dark", 200); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("appearance update for missing user: %v", err)
 	}
 }
 

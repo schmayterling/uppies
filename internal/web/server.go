@@ -204,8 +204,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	}
 	signedIn("POST /admin/logout", s.handleLogout)
 	signedIn("GET /admin", s.handleDashboard)
-	admin("GET /admin/appearance", s.handleAppearance)
-	admin("POST /admin/appearance", s.handleSaveAppearance)
+	signedIn("GET /admin/appearance", s.handleAppearance)
+	signedIn("POST /admin/appearance/preferences", s.handleSaveUserAppearance)
+	admin("POST /admin/appearance/site", s.handleSaveSiteAppearance)
 	admin("POST /admin/appearance/sign-in", s.handleSaveSignInPage)
 	admin("POST /admin/appearance/favicon", s.handleSaveFavicon)
 	admin("POST /admin/appearance/logo", s.handleSaveLogo)

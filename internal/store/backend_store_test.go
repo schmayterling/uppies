@@ -61,6 +61,17 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 			if !created {
 				t.Fatal("first admin was not created")
 			}
+			account, err := s.UserByID(ctx, 1)
+			check(err)
+			if account.Theme != "auto" || account.AccentHue != 200 {
+				t.Fatalf("new account appearance = %+v, want auto with hue 200", account)
+			}
+			check(s.UpdateUserAppearance(ctx, account.ID, "dark", 25))
+			account, err = s.UserByID(ctx, account.ID)
+			check(err)
+			if account.Theme != "dark" || account.AccentHue != 25 {
+				t.Fatalf("saved account appearance = %+v, want dark with hue 25", account)
+			}
 			created, err = s.CreateFirstUser(ctx, "other", "test hash", now)
 			check(err)
 			if created {

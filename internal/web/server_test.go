@@ -1657,10 +1657,29 @@ func TestInstancePagesAndUsers(t *testing.T) {
 		}
 	}
 
-	// Appearance reaches the admin stylesheet. Instance settings reach the front page.
-	s.post(t, s.admin, "/admin/appearance", url.Values{"theme": {"dark"}, "accent_hue": {"25"}}, nil)
-	if _, css := s.get(t, s.anonymous, "/theme.css"); !strings.Contains(css, "color-scheme: dark") || !strings.Contains(css, "0.075 25)") {
-		t.Errorf("theme.css after saving appearance: %q", css)
+	// Theme and accent are personal; sign-in appearance and public layout remain instance settings.
+	if resp := s.post(t, s.admin, "/admin/appearance/preferences", url.Values{
+		"theme": {"dark"}, "accent_hue": {"25"},
+	}, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("save personal appearance: got %d", resp.StatusCode)
+	}
+	if _, css := s.get(t, s.admin, "/theme.css"); !strings.Contains(css, "color-scheme: dark;") ||
+		!strings.Contains(css, "0.075 25)") {
+		t.Errorf("signed-in theme.css after personal save: %q", css)
+	}
+	if _, css := s.get(t, s.anonymous, "/theme.css"); strings.Contains(css, "color-scheme: dark;") ||
+		!strings.Contains(css, "0.075 200)") {
+		t.Errorf("anonymous theme.css changed with an account preference: %q", css)
+	}
+	if resp := s.post(t, s.admin, "/admin/appearance/site", url.Values{
+		"accent_hue": {"55"}, "graph_fill": {"gradient"}, "list_layout": {"rows"},
+	}, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("save shared site appearance: got %d", resp.StatusCode)
+	}
+	_, anonymousCSS := s.get(t, s.anonymous, "/theme.css")
+	_, personalCSS := s.get(t, s.admin, "/theme.css")
+	if !strings.Contains(anonymousCSS, "0.075 55)") || !strings.Contains(personalCSS, "0.075 25)") {
+		t.Errorf("personal and sign-in accents were not isolated: anonymous=%q personal=%q", anonymousCSS, personalCSS)
 	}
 	if _, page := s.get(t, s.anonymous, "/"); !strings.Contains(page, "Acme") || strings.Contains(page, "index-footer") {
 		t.Error("the front page lists status pages without a footer by default")
@@ -1699,7 +1718,7 @@ func TestInstancePagesAndUsers(t *testing.T) {
 	}
 	// The list has three layouts. Each one names the page and links to it.
 	for layout, marker := range map[string]string{"rows": `class="index-rows"`, "cards": `class="index-cards"`, "compact": `class="rows index-list"`} {
-		s.post(t, s.admin, "/admin/appearance", url.Values{"theme": {"dark"}, "accent_hue": {"25"}, "list_layout": {layout}}, nil)
+		s.post(t, s.admin, "/admin/appearance/site", url.Values{"accent_hue": {"55"}, "graph_fill": {"gradient"}, "list_layout": {layout}}, nil)
 		_, page := s.get(t, s.anonymous, "/")
 		if hasStrip := strings.Contains(page, `class="index-uptime"`); hasStrip != (layout == "rows") {
 			t.Errorf("front page in the %s layout has the wrong uptime strip visibility", layout)
@@ -1735,7 +1754,7 @@ func TestInstancePagesAndUsers(t *testing.T) {
 			}
 		}
 	}
-	if resp := s.post(t, s.admin, "/admin/appearance", url.Values{"theme": {"dark"}, "accent_hue": {"25"}, "list_layout": {"sideways"}}, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+	if resp := s.post(t, s.admin, "/admin/appearance/site", url.Values{"accent_hue": {"55"}, "graph_fill": {"gradient"}, "list_layout": {"sideways"}}, nil); resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("an unknown list layout: got %d, want 422", resp.StatusCode)
 	}
 	s.post(t, s.admin, "/admin/instance", url.Values{"name": {"acme ops"}}, nil)

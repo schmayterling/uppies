@@ -75,7 +75,7 @@ func TestGraphFillIsSetForTheInstanceAStatusPageAndAMonitor(t *testing.T) {
 	}
 
 	// The instance setting applies where nothing narrower is set.
-	s.post(t, s.admin, "/admin/appearance", url.Values{"theme": {"auto"}, "accent_hue": {"200"}, "graph_fill": {"filled"}}, nil)
+	s.post(t, s.admin, "/admin/appearance/site", url.Values{"accent_hue": {"200"}, "graph_fill": {"filled"}, "list_layout": {"rows"}}, nil)
 	if !statusHas(flat) || statusHas(gradient) {
 		t.Error("the instance setting did not reach the status page")
 	}

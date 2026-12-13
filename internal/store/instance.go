@@ -16,7 +16,9 @@ type InstanceSettings struct {
 	NavLinks string
 	// PublicURL is the preferred origin for public links and search metadata.
 	PublicURL string
-	// Theme and AccentHue style the admin pages: "auto", "light" or "dark", and a hue from 0 to 360.
+	// Theme and AccentHue style unauthenticated admin/sign-in pages: "auto",
+	// "light" or "dark", and a hue from 0 to 360. Signed-in admin pages use
+	// both preferences from the account.
 	Theme     string
 	AccentHue int
 	// PublicList decides whether the front page lists the status pages to anyone.
@@ -200,6 +202,8 @@ type User struct {
 	Username    string
 	Email       string
 	Role        string
+	Theme       string
+	AccentHue   int
 	CreatedAtMs int64
 }
 
@@ -211,7 +215,7 @@ var ErrLastUser = errors.New("the last account cannot be deleted")
 
 // Users lists accounts, oldest first.
 func (s *Store) Users(ctx context.Context) ([]User, error) {
-	rows, err := s.db.QueryContext(ctx, "select id, username, email, role, created_at_ms from users order by id")
+	rows, err := s.db.QueryContext(ctx, "select id, username, email, role, theme, accent_hue, created_at_ms from users order by id")
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +223,7 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 	var users []User
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAtMs); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.Theme, &u.AccentHue, &u.CreatedAtMs); err != nil {
 			return nil, err
 		}
 		users = append(users, u)
@@ -250,12 +254,33 @@ func (s *Store) CreateUserWithRole(ctx context.Context, username, email, role, p
 func (s *Store) UserByID(ctx context.Context, id int64) (User, error) {
 	var u User
 	err := s.db.QueryRowContext(ctx,
-		"select id, username, email, role, created_at_ms from users where id = ?", id).
-		Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAtMs)
+		"select id, username, email, role, theme, accent_hue, created_at_ms from users where id = ?", id).
+		Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.Theme, &u.AccentHue, &u.CreatedAtMs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
 	return u, err
+}
+
+// UpdateUserAppearance sets the signed-in account's admin-interface theme and accent hue.
+func (s *Store) UpdateUserAppearance(ctx context.Context, id int64, theme string, accentHue int) error {
+	if theme != "auto" && theme != "light" && theme != "dark" {
+		return errors.New("invalid user theme")
+	}
+	if accentHue < 0 || accentHue > 360 {
+		return errors.New("invalid user accent hue")
+	}
+	return s.write(ctx, func(tx *transaction) error {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "select exists (select 1 from users where id = ?)", id).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return ErrNotFound
+		}
+		_, err := tx.ExecContext(ctx, "update users set theme = ?, accent_hue = ? where id = ?", theme, accentHue, id)
+		return err
+	})
 }
 
 // UpdateUser replaces an account's username, contact email, and role.

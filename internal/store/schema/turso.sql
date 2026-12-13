@@ -158,6 +158,8 @@ create table if not exists users (
 	username text not null unique check (length(username) between 1 and 64),
 	email text not null default '' check (length(email) <= 320),
 	role text not null default 'admin' check (role in ('admin', 'editor', 'viewer')),
+	theme text not null default 'auto' check (theme in ('auto', 'light', 'dark')),
+	accent_hue integer not null default 200 check (accent_hue between 0 and 360),
 	password_hash text not null,
 	created_at_ms integer not null
 ) strict;

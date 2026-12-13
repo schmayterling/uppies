@@ -55,8 +55,14 @@ account with the same email.
 
 The initial setup account is an administrator. Admins can add and manage
 accounts with the **admin**, **editor**, or **viewer** role. Editors can manage
-monitors; viewers can view the monitor list but cannot change monitors. All
-pre-existing accounts are migrated as admins to preserve their current access.
+monitors, status pages, incidents, maintenance windows, and alert channels.
+Viewers can read the overview, monitors, status pages, and alerts, but cannot
+make changes; monitor targets and alert destinations are hidden from viewers.
+Each signed-in user can choose a personal admin-page theme and accent under
+**Appearance**; the session-authenticated `POST /admin/appearance/preferences`
+updates only that account. Sign-in and public-page settings remain
+administrator-managed.
+All pre-existing accounts are migrated as admins to preserve their current access.
 Every user has a separate **Profile** page for changing their username and
 password, linking identities, and deleting their own account. Contact email is
 administrator-managed because it is the destination for password-reset links.

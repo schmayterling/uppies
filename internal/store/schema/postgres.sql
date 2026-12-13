@@ -158,6 +158,8 @@ create table if not exists users (
 	username text collate "C" not null unique check (length(username) between 1 and 64),
 	email text collate "C" not null default '' check (length(email) <= 320),
 	role text collate "C" not null default 'admin' check (role in ('admin', 'editor', 'viewer')),
+	theme text collate "C" not null default 'auto' check (theme in ('auto', 'light', 'dark')),
+	accent_hue integer not null default 200 check (accent_hue between 0 and 360),
 	password_hash text collate "C" not null,
 	created_at_ms bigint not null
 );

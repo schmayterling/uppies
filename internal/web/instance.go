@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,10 +18,13 @@ import (
 
 // instancePage is the data of appearance.html and instance.html.
 type instancePage struct {
-	Chrome   chrome
-	Instance store.InstanceSettings
-	Themes   []string
-	Swatches []int
+	Chrome        chrome
+	Instance      store.InstanceSettings
+	UserTheme     string
+	UserAccentHue int
+	UserCustomHue bool
+	Themes        []string
+	Swatches      []int
 	// Facts are read-only lines about this install.
 	Facts    []figure
 	Problems map[string]string
@@ -60,6 +64,20 @@ func (s *Server) instancePage(r *http.Request, title string) (instancePage, erro
 	page.Instance, err = s.store.Instance(r.Context())
 	if err != nil {
 		return page, err
+	}
+	page.UserTheme = page.Instance.Theme
+	if userID, _, ok, err := s.sessionUser(r); err != nil {
+		return page, err
+	} else if ok {
+		user, err := s.store.UserByID(r.Context(), userID)
+		if err != nil {
+			return page, err
+		}
+		page.UserTheme, page.UserAccentHue = user.Theme, user.AccentHue
+		page.UserCustomHue = !slices.Contains(accentSwatches, user.AccentHue)
+	} else {
+		page.UserAccentHue = page.Instance.AccentHue
+		page.UserCustomHue = !slices.Contains(accentSwatches, page.UserAccentHue)
 	}
 	page.BackgroundVersion, err = s.store.InstanceImageVersion(r.Context(), store.ImageLoginBackground)
 	if err != nil {
@@ -194,6 +212,9 @@ func (s *Server) handleSaveSignInPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	problems := make(map[string]string)
+	if r.PostForm.Has("theme") {
+		page.Instance.Theme = choice(r.PostForm, "theme", themes, page.Instance.Theme, problems)
+	}
 	page.Instance.LoginLayout = choice(r.PostForm, "login_layout", store.LoginLayouts, page.Instance.LoginLayout, problems)
 	page.Instance.LoginBackground = choice(r.PostForm, "login_background", store.LoginBackgrounds, page.Instance.LoginBackground, problems)
 	data, contentType, problem, err := readUpload(r, "background", store.MaxBackgroundBytes)
@@ -244,16 +265,30 @@ func (s *Server) handleSignInBackground(w http.ResponseWriter, r *http.Request) 
 	s.writeImage(w, r, contentType, data)
 }
 
-// handleInstanceTheme serves the admin's look as a stylesheet, for the same
-// reason a project's look is one: the page allows no inline styles.
+// handleInstanceTheme serves the signed-in account's admin theme and accent,
+// or the install's fallback look before sign-in, as a stylesheet.
 func (s *Server) handleInstanceTheme(w http.ResponseWriter, r *http.Request) {
 	instance, err := s.store.Instance(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	theme, accentHue := instance.Theme, instance.AccentHue
+	if userID, _, ok, err := s.sessionUser(r); err != nil {
+		s.fail(w, r, err)
+		return
+	} else if ok {
+		user, err := s.store.UserByID(r.Context(), userID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		theme, accentHue = user.Theme, user.AccentHue
+	}
+	w.Header().Set("Vary", "Cookie")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
-	css := themeCSS(store.Project{Theme: instance.Theme, AccentHue: instance.AccentHue})
+	css := themeCSS(store.Project{Theme: theme, AccentHue: accentHue})
 	if _, err := io.WriteString(w, css); err != nil {
 		s.log.Error("write instance theme", "error", err)
 	}
@@ -265,10 +300,13 @@ func (s *Server) handleAppearance(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	w.Header().Set("Cache-Control", "private, no-store")
 	s.render(w, r, http.StatusOK, "appearance.html", page)
 }
 
-func (s *Server) handleSaveAppearance(w http.ResponseWriter, r *http.Request) {
+// handleSaveUserAppearance updates the signed-in user's theme and accent.
+func (s *Server) handleSaveUserAppearance(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	page, err := s.instancePage(r, "appearance")
 	if err != nil {
 		s.fail(w, r, err)
@@ -279,12 +317,54 @@ func (s *Server) handleSaveAppearance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	problems := make(map[string]string)
-	page.Instance.Theme = choice(r.PostForm, "theme", themes, page.Instance.Theme, problems)
-	page.Instance.AccentHue = formInt(r.PostForm, "accent_hue", 0, 360, problems)
+	page.UserTheme = choice(r.PostForm, "theme", themes, page.UserTheme, problems)
+	if r.PostForm.Has("accent_hue") {
+		page.UserAccentHue = formInt(r.PostForm, "accent_hue", 0, 360, problems)
+		page.UserCustomHue = !slices.Contains(accentSwatches, page.UserAccentHue)
+	}
+	if len(problems) > 0 {
+		page.Problems = problems
+		w.Header().Set("Cache-Control", "no-store")
+		s.render(w, r, http.StatusUnprocessableEntity, "appearance.html", page)
+		return
+	}
+	userID, _, ok, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !ok {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	if err := s.store.UpdateUserAppearance(r.Context(), userID, page.UserTheme, page.UserAccentHue); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/appearance?saved=1", http.StatusSeeOther)
+}
+
+// handleSaveSiteAppearance updates settings shared by the install's public pages.
+func (s *Server) handleSaveSiteAppearance(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	page, err := s.instancePage(r, "appearance")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	problems := make(map[string]string)
+	if r.PostForm.Has("accent_hue") {
+		page.Instance.AccentHue = formInt(r.PostForm, "accent_hue", 0, 360, problems)
+	}
 	page.Instance.ListLayout = choice(r.PostForm, "list_layout", store.ListLayouts, page.Instance.ListLayout, problems)
 	page.Instance.GraphFill = choice(r.PostForm, "graph_fill", store.GraphFills, page.Instance.GraphFill, problems)
 	if len(problems) > 0 {
 		page.Problems = problems
+		w.Header().Set("Cache-Control", "no-store")
 		s.render(w, r, http.StatusUnprocessableEntity, "appearance.html", page)
 		return
 	}
