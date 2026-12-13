@@ -1,9 +1,10 @@
 {{define "table-note"}}<span class="meta cell-note" title="{{.}}">{{.}}</span>{{end}}
 
 {{define "table-page-links"}}
-  {{- range $i, $page := . -}}
+  {{- $prefix := .Second -}}
+  {{- range $i, $page := .First -}}
     {{- if $i}}, {{end -}}
-    <a class="quiet-link" href="/admin/status-pages/{{$page.ID}}" title="{{$page.Name}}">
+    <a class="quiet-link" href="{{$prefix}}/status-pages/{{$page.ID}}" title="{{$page.Name}}">
       <span class="cell-text">{{$page.Name}}</span>
     </a>
   {{- end -}}

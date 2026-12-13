@@ -10,7 +10,7 @@
         <ul class="nav-list">
           <li><a class="nav-item" href="/overview" title="overview"{{if eq .Chrome.Nav.Section "overview"}} aria-current="page"{{end}}>{{template "sidebar-icon" "layout-dashboard"}}<span class="nav-label">overview</span></a></li>
           <li><a class="nav-item" href="{{.Chrome.RolePrefix}}/monitors" title="monitors"{{if eq .Chrome.Nav.Section "monitors"}} aria-current="page"{{end}}>{{template "sidebar-icon" "activity"}}<span class="nav-label">monitors</span></a></li>
-          <li><a class="nav-item" href="/admin/status-pages" title="status pages"{{if eq .Chrome.Nav.Section "projects"}} aria-current="page"{{end}}>{{template "sidebar-icon" "folder"}}<span class="nav-label">status pages</span></a></li>
+          <li><a class="nav-item" href="{{.Chrome.RolePrefix}}/status-pages" title="status pages"{{if eq .Chrome.Nav.Section "projects"}} aria-current="page"{{end}}>{{template "sidebar-icon" "folder"}}<span class="nav-label">status pages</span></a></li>
           <li><a class="nav-item" href="/admin/alerts" title="alerts"{{if eq .Chrome.Nav.Section "alerts"}} aria-current="page"{{end}}>{{template "sidebar-icon" "bell"}}<span class="nav-label">alerts</span></a></li>
           <li><a class="nav-item" href="/admin/appearance" title="appearance"{{if eq .Chrome.Nav.Section "appearance"}} aria-current="page"{{end}}>{{template "sidebar-icon" "palette"}}<span class="nav-label">appearance</span></a></li>
           {{if eq .Chrome.Role "admin"}}
@@ -22,7 +22,7 @@
         <h2 class="nav-heading" id="nav-projects"><span class="nav-label">status pages</span></h2>
         <ul class="nav-list" aria-labelledby="nav-projects">
           {{range .Chrome.Nav.Projects}}
-          <li><a class="nav-item" href="/admin/status-pages/{{.ID}}" title="{{.Name}}"{{if .Current}} aria-current="true"{{end}}>
+          <li><a class="nav-item" href="{{$.Chrome.RolePrefix}}/status-pages/{{.ID}}" title="{{.Name}}"{{if .Current}} aria-current="true"{{end}}>
             {{if .LogoVersion}}<img class="nav-logo" src="/s/{{.Slug}}/images/logo?v={{.LogoVersion}}" alt="">{{else}}{{template "sidebar-icon" "globe"}}{{end}}
             <span class="nav-name nav-label">{{.Name}}</span>
             {{if .Down}}<span class="nav-count nav-label state-down">{{.Down}} down</span>{{else}}<span class="nav-label state-{{.State}}">{{template "mark" .State}}</span>{{end}}
@@ -30,7 +30,7 @@
           {{else}}
           <li class="nav-empty nav-label">none yet</li>
           {{end}}
-          {{if ne .Chrome.Role "viewer"}}<li><a class="nav-item nav-add" href="/admin/status-pages#new-project" title="new status page">{{template "sidebar-icon" "plus"}}<span class="nav-label">new status page</span></a></li>{{end}}
+          {{if ne .Chrome.Role "viewer"}}<li><a class="nav-item nav-add" href="{{.Chrome.RolePrefix}}/status-pages#new-project" title="new status page">{{template "sidebar-icon" "plus"}}<span class="nav-label">new status page</span></a></li>{{end}}
         </ul>
       </nav>
       <div class="sidebar-foot">

@@ -147,7 +147,7 @@ func (s *Server) handleEndMaintenance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, fmt.Sprintf("/admin/status-pages/%d/maintenance/%d", projectID, windowID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d/maintenance/%d", rolePrefixFromPath(r.URL.Path), projectID, windowID), http.StatusSeeOther)
 }
 
 // handleEditMaintenanceUpdate saves new text for an earlier update. The form
@@ -182,7 +182,7 @@ func (s *Server) handleEditMaintenanceUpdate(w http.ResponseWriter, r *http.Requ
 		s.fail(w, r, err)
 		return
 	}
-	back := fmt.Sprintf("/admin/status-pages/%d/maintenance/%d", projectID, windowID)
+	back := fmt.Sprintf("%s/status-pages/%d/maintenance/%d", rolePrefixFromPath(r.URL.Path), projectID, windowID)
 	if before, err := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64); err == nil && before > 0 {
 		back += fmt.Sprintf("?before=%d", before)
 	}
@@ -214,5 +214,5 @@ func (s *Server) handleAddMaintenanceUpdate(w http.ResponseWriter, r *http.Reque
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/admin/status-pages/%d/maintenance/%d#updates-heading", projectID, windowID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d/maintenance/%d#updates-heading", rolePrefixFromPath(r.URL.Path), projectID, windowID), http.StatusSeeOther)
 }

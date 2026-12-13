@@ -107,7 +107,7 @@ func (s *Server) handleUpdateImages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	http.Redirect(w, r, fmt.Sprintf("/admin/status-pages/%d/settings", page.Project.ID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d/settings", rolePrefixFromPath(r.URL.Path), page.Project.ID), http.StatusSeeOther)
 }
 
 // handleImage serves a project's logo or favicon.

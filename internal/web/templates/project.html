@@ -1,12 +1,12 @@
 {{define "main"}}
-<nav class="crumbs meta" aria-label="breadcrumb"><a href="/admin/status-pages">status pages</a> / {{.Project.Name}}</nav>
+<nav class="crumbs meta" aria-label="breadcrumb"><a href="{{.Chrome.RolePrefix}}/status-pages">status pages</a> / {{.Project.Name}}</nav>
 <div class="title-row">
   <h1>{{.Project.Name}}</h1>
   <span class="actions">
     <a class="button quiet" href="/s/{{.Project.Slug}}">{{template "icon" "external-link"}}view status page</a>
     {{if ne .Chrome.Role "viewer"}}
-    <a class="button" href="/admin/status-pages/{{.Project.ID}}/editor">{{template "icon" "pencil"}}editor</a>
-    <a class="button quiet" href="/admin/status-pages/{{.Project.ID}}/settings">{{template "icon" "settings"}}settings</a>
+    <a class="button" href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/editor">{{template "icon" "pencil"}}editor</a>
+    <a class="button quiet" href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/settings">{{template "icon" "settings"}}settings</a>
     {{end}}
   </span>
 </div>
@@ -20,7 +20,7 @@
   <div class="title-row">
     <h2 id="monitors-heading">monitors on this page</h2>
     {{if ne .Chrome.Role "viewer"}}
-    <a class="button quiet" href="/admin/status-pages/{{.Project.ID}}/editor">{{template "icon" "pencil"}}open the editor</a>
+    <a class="button quiet" href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/editor">{{template "icon" "pencil"}}open the editor</a>
     {{end}}
   </div>
   {{if .Monitors}}
@@ -48,7 +48,7 @@
   </table>
   </div>
   {{else}}
-  <p class="panel empty">this status page has no monitors yet. {{if ne .Chrome.Role "viewer"}}<a href="/admin/status-pages/{{.Project.ID}}/editor">open the editor</a> to add monitors.{{end}}</p>
+  <p class="panel empty">this status page has no monitors yet. {{if ne .Chrome.Role "viewer"}}<a href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/editor">open the editor</a> to add monitors.{{end}}</p>
   {{end}}
 </section>
 </div>
@@ -58,7 +58,7 @@
   <div class="title-row">
     <h2 id="incidents-heading">incidents</h2>
     {{if ne .Chrome.Role "viewer"}}
-    <a class="button quiet" href="/admin/status-pages/{{.Project.ID}}/incidents/new">{{template "icon" "plus"}}new incident</a>
+    <a class="button quiet" href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/incidents/new">{{template "icon" "plus"}}new incident</a>
     {{end}}
   </div>
   {{if .Incidents}}
@@ -79,7 +79,7 @@
   <div class="title-row">
     <h2 id="maintenance-heading">planned maintenance</h2>
       <span class="actions">
-        <a class="button quiet" href="/admin/status-pages/{{.Project.ID}}/maintenance" aria-label="all maintenance windows">all maintenance windows</a>
+        <a class="button quiet" href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/maintenance" aria-label="all maintenance windows">all maintenance windows</a>
         {{if ne .Chrome.Role "viewer"}}<button class="button quiet" type="button" data-open-dialog="plan-maintenance">{{template "icon" "wrench"}}plan maintenance</button>{{end}}
       </span>
   </div>
@@ -87,7 +87,7 @@
   <ul class="panel list">
     {{range .Maintenance}}
     <li class="list-row">
-      <span><a href="/admin/status-pages/{{$.Project.ID}}/maintenance/{{.ID}}">{{.Title}}</a> <span class="meta">{{template "maintenance-dates" (pair . $.Zone)}}</span></span>
+      <span><a href="{{$.Chrome.RolePrefix}}/status-pages/{{$.Project.ID}}/maintenance/{{.ID}}">{{.Title}}</a> <span class="meta">{{template "maintenance-dates" (pair . $.Zone)}}</span></span>
     </li>
     {{end}}
   </ul>
@@ -98,7 +98,7 @@
   <dialog id="plan-maintenance" aria-labelledby="plan-maintenance-heading"{{if .Problems}} data-open-on-load{{end}}>
   <h2 id="plan-maintenance-heading">plan maintenance</h2>
   <p class="muted">the window appears on this status page. while it is active, covered monitors stop running checks even if they also appear on other status pages.</p>
-  <form class="form" method="post" action="/admin/status-pages/{{.Project.ID}}/maintenance">
+  <form class="form" method="post" action="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/maintenance">
     <div class="field">
       <label for="window-title">maintenance window title</label>
       <input id="window-title" name="title" value="{{.Window.Title}}" required maxlength="200"{{if index .Problems "title"}} aria-invalid="true" aria-describedby="window-title-problem"{{end}}>
@@ -146,7 +146,7 @@
     </li>
     {{end}}
   </ol>
-  {{if .OlderID}}<p><a href="/admin/status-pages/{{.Project.ID}}?before={{.OlderID}}#pane-timeline">older events</a></p>{{end}}
+  {{if .OlderID}}<p><a href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}?before={{.OlderID}}#pane-timeline">older events</a></p>{{end}}
   {{else}}
   <p class="panel empty">no events to show.</p>
   {{end}}
@@ -164,7 +164,7 @@
   <dialog id="delete-project" aria-labelledby="delete-project-heading">
     <h2 id="delete-project-heading">delete {{.Project.Name}}?</h2>
     <p>its incidents, maintenance windows and settings are deleted with it. its monitors stay under monitors. this cannot be undone.</p>
-    <form class="actions" method="post" action="/admin/status-pages/{{.Project.ID}}/delete">
+    <form class="actions" method="post" action="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/delete">
       <button class="button danger" type="submit">delete status page</button>
       <button class="button quiet" type="button" data-close-dialog>cancel</button>
     </form>

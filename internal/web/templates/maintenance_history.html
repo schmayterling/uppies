@@ -1,11 +1,11 @@
 {{define "main"}}
-<nav class="crumbs meta" aria-label="breadcrumb"><a href="/overview">overview</a> / <a href="/admin/status-pages/{{.Project.ID}}">{{.Project.Name}}</a> / maintenance</nav>
+<nav class="crumbs meta" aria-label="breadcrumb"><a href="/overview">overview</a> / <a href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}">{{.Project.Name}}</a> / maintenance</nav>
 <h1>all maintenance windows</h1>
 {{if .Windows}}
 <ul class="panel list">
   {{range .Windows}}
   <li class="list-row">
-    <a href="/admin/status-pages/{{$.Project.ID}}/maintenance/{{.ID}}">{{.Title}}</a>
+    <a href="{{$.Chrome.RolePrefix}}/status-pages/{{$.Project.ID}}/maintenance/{{.ID}}">{{.Title}}</a>
     <span class="meta">{{template "maintenance-dates" (pair . $.Zone)}}</span>
   </li>
   {{end}}
@@ -13,7 +13,7 @@
 {{else}}<p class="panel empty">no maintenance windows to show.</p>{{end}}
 {{if or .Before .OlderID}}
 <nav class="actions" aria-label="maintenance history pages">
-  {{if .Before}}<a class="button quiet" href="/admin/status-pages/{{.Project.ID}}/maintenance">newest</a>{{end}}
+  {{if .Before}}<a class="button quiet" href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/maintenance">newest</a>{{end}}
   {{if .OlderID}}<a class="button quiet" href="?before={{.OlderID}}">older</a>{{end}}
 </nav>
 {{end}}

@@ -73,18 +73,27 @@ type dashboardPage struct {
 // itself still renders.
 func (s *Server) adminChrome(r *http.Request, title string) chrome {
 	sections := map[string]string{
-		"/overview": "overview", "/admin/alerts": "alerts", "/admin/status-pages": "projects", "/admin/appearance": "appearance", "/admin/instance": "instance", "/admin/users": "users", "/admin/profile": "profile",
+		"/overview": "overview", "/admin/instance": "instance", "/admin/users": "users", "/admin/profile": "profile",
 	}
 	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
 		sections[prefix+"/monitors"] = "monitors"
+		sections[prefix+"/status-pages"] = "projects"
+		sections[prefix+"/alerts"] = "alerts"
+		sections[prefix+"/appearance"] = "appearance"
 	}
 	c := chrome{Title: title, Admin: true, Nav: nav{Section: sections[r.URL.Path]}, Favicon: s.faviconAddress(r.Context())}
-	if strings.HasPrefix(r.URL.Path, "/admin/status-pages/") {
-		c.Nav.Section = "projects"
-	}
 	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
+		if strings.HasPrefix(r.URL.Path, prefix+"/status-pages/") {
+			c.Nav.Section = "projects"
+		}
 		if strings.HasPrefix(r.URL.Path, prefix+"/monitors/") {
 			c.Nav.Section = "monitors"
+		}
+		if strings.HasPrefix(r.URL.Path, prefix+"/alerts/") {
+			c.Nav.Section = "alerts"
+		}
+		if strings.HasPrefix(r.URL.Path, prefix+"/appearance/") {
+			c.Nav.Section = "appearance"
 		}
 	}
 	if strings.HasPrefix(r.URL.Path, "/admin/profile") ||
@@ -127,7 +136,7 @@ func (s *Server) adminChrome(r *http.Request, title string) chrome {
 	position := make(map[int64]int, len(projects))
 	for i, p := range projects {
 		position[p.ID] = i
-		prefix := fmt.Sprintf("/admin/status-pages/%d", p.ID)
+		prefix := fmt.Sprintf("%s/status-pages/%d", c.RolePrefix, p.ID)
 		current := r.URL.Path == prefix || strings.HasPrefix(r.URL.Path, prefix+"/")
 		c.Nav.Projects = append(c.Nav.Projects, navProject{Project: p, State: stateNone, Current: current, LogoVersion: logos[p.ID]})
 	}
@@ -368,7 +377,7 @@ func (s *Server) handleOrderProjects(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/status-pages", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/status-pages"), http.StatusSeeOther)
 }
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
@@ -410,7 +419,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusUnprocessableEntity, "projects.html", page)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/admin/status-pages/%d", id), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d", rolePrefixFromPath(r.URL.Path), id), http.StatusSeeOther)
 }
 
 // useSystemZone starts a new project in the server's own timezone, which is
@@ -546,7 +555,7 @@ func (s *Server) handleCreateMaintenance(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, fmt.Sprintf("/admin/status-pages/%d/maintenance/%d", page.Project.ID, windowID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d/maintenance/%d", rolePrefixFromPath(r.URL.Path), page.Project.ID, windowID), http.StatusSeeOther)
 }
 
 func (s *Server) handleDeleteMaintenance(w http.ResponseWriter, r *http.Request) {
@@ -560,7 +569,7 @@ func (s *Server) handleDeleteMaintenance(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, fmt.Sprintf("/admin/status-pages/%d/maintenance", id), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d/maintenance", rolePrefixFromPath(r.URL.Path), id), http.StatusSeeOther)
 }
 
 func (s *Server) projectPage(r *http.Request) (projectPage, error) {
@@ -654,7 +663,7 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, "/admin/status-pages", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/status-pages"), http.StatusSeeOther)
 }
 
 // kindLabels names each monitor kind in the form.
@@ -1105,9 +1114,14 @@ func (s *Server) handleDeleteIncident(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	prefix, err := s.sessionRolePrefix(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if err := s.store.DeleteIncident(r.Context(), id); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/admin/status-pages/%d", in.ProjectID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d", prefix, in.ProjectID), http.StatusSeeOther)
 }

@@ -22,6 +22,21 @@ func rolePath(r *http.Request, suffix string) string {
 	return rolePrefixFromPath(r.URL.Path) + suffix
 }
 
+func (s *Server) sessionRolePrefix(r *http.Request) (string, error) {
+	userID, _, ok, err := s.sessionUser(r)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", store.ErrNotFound
+	}
+	user, err := s.store.UserByID(r.Context(), userID)
+	if err != nil {
+		return "", err
+	}
+	return rolePrefix(user.Role), nil
+}
+
 // roleResourceAliases redirects old admin URLs and mismatched role prefixes to
 // the signed-in user's canonical route.
 func (s *Server) roleResourceAliases(next http.Handler, resources ...string) http.Handler {

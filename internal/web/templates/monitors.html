@@ -59,7 +59,7 @@
           {{template "state" .}}
           {{if and .LastError (eq .State "down") (ne $.Chrome.Role "viewer")}}{{template "table-note" .LastError}}{{end}}
         </td>
-        <td class="pages">{{if .Pages}}{{template "table-page-links" .Pages}}{{else}}<span class="muted">none</span>{{end}}</td>
+        <td class="pages">{{if .Pages}}{{template "table-page-links" (pair .Pages $.Chrome.RolePrefix)}}{{else}}<span class="muted">none</span>{{end}}</td>
         <td class="checked">{{if .LastCheckAtMs}}<time datetime="{{rfc3339 .LastCheckAtMs}}">{{local $.Chrome.Location .LastCheckAtMs}}</time>{{else}}<span class="muted">not yet</span>{{end}}</td>
         {{template "table-latency" .}}
       </tr>

@@ -266,7 +266,7 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 		// Go to the monitor's page, which shows the address the job must call.
 		http.Redirect(w, r, fmt.Sprintf("%s/monitors/%d#pane-settings", rolePrefixFromPath(r.URL.Path), monitorID), http.StatusSeeOther)
 	case placeOn > 0:
-		http.Redirect(w, r, fmt.Sprintf("/admin/status-pages/%d", placeOn), http.StatusSeeOther)
+		http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d", rolePrefixFromPath(r.URL.Path), placeOn), http.StatusSeeOther)
 	default:
 		http.Redirect(w, r, rolePath(r, "/monitors"), http.StatusSeeOther)
 	}
