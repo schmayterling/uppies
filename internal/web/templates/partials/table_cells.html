@@ -3,7 +3,7 @@
 {{define "table-page-links"}}
   {{- range $i, $page := . -}}
     {{- if $i}}, {{end -}}
-    <a class="quiet-link" href="/admin/projects/{{$page.ID}}" title="{{$page.Name}}">
+    <a class="quiet-link" href="/admin/status-pages/{{$page.ID}}" title="{{$page.Name}}">
       <span class="cell-text">{{$page.Name}}</span>
     </a>
   {{- end -}}

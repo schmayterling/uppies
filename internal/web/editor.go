@@ -67,7 +67,7 @@ func editorGroups(categories []string, rows []editorRow) []editorGroup {
 
 // editorURL is where the editor of a status page lives.
 func editorURL(projectID int64) string {
-	return fmt.Sprintf("/admin/projects/%d/editor", projectID)
+	return fmt.Sprintf("/admin/status-pages/%d/editor", projectID)
 }
 
 func (s *Server) handleEditor(w http.ResponseWriter, r *http.Request) {

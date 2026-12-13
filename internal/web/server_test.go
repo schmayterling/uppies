@@ -144,7 +144,7 @@ func TestAdminRoutesRefuseRequestsWithoutASession(t *testing.T) {
 	s := newSite(t)
 	form := url.Values{"name": {"Acme"}, "slug": {"acme"}}
 
-	resp := s.post(t, s.anonymous, "/admin/projects", form, nil)
+	resp := s.post(t, s.anonymous, "/admin/status-pages", form, nil)
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/admin/login" {
 		t.Fatalf("anonymous post: got %d to %q, want 303 to /admin/login", resp.StatusCode, resp.Header.Get("Location"))
 	}
@@ -165,7 +165,7 @@ func TestAdminRoutesRefuseRequestsWithoutASession(t *testing.T) {
 		t.Fatalf("an anonymous post created %d project(s)", n)
 	}
 
-	resp = s.post(t, s.admin, "/admin/projects", form, nil)
+	resp = s.post(t, s.admin, "/admin/status-pages", form, nil)
 	if resp.StatusCode != http.StatusSeeOther || s.projectCount(t) != 1 {
 		t.Fatalf("signed-in post: got %d and %d project(s), want 303 and 1", resp.StatusCode, s.projectCount(t))
 	}
@@ -174,7 +174,7 @@ func TestAdminRoutesRefuseRequestsWithoutASession(t *testing.T) {
 func TestACrossSitePostIsRefused(t *testing.T) {
 	s := newSite(t)
 	form := url.Values{"name": {"Acme"}, "slug": {"acme"}}
-	resp := s.post(t, s.admin, "/admin/projects", form, http.Header{"Sec-Fetch-Site": {"cross-site"}})
+	resp := s.post(t, s.admin, "/admin/status-pages", form, http.Header{"Sec-Fetch-Site": {"cross-site"}})
 	if resp.StatusCode != http.StatusForbidden || s.projectCount(t) != 0 {
 		t.Fatalf("cross-site post: got %d and %d project(s), want 403 and 0", resp.StatusCode, s.projectCount(t))
 	}
@@ -399,7 +399,7 @@ func TestStatusPageFollowsTheProjectSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	settings := fmt.Sprintf("/admin/projects/%d/settings", projectID)
+	settings := fmt.Sprintf("/admin/status-pages/%d/settings", projectID)
 	valid := url.Values{
 		"name": {"Acme Cloud"}, "tagline": {"how our services are doing"}, "homepage_url": {"https://acme.example"},
 		"theme": {"dark"}, "accent_hue": {"320"}, "history_days": {"30"}, "custom_css": {".banner { border-width: 3px; }"},
@@ -472,7 +472,7 @@ func TestNavbarBrandControlsThePublicHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings := fmt.Sprintf("/admin/projects/%d/settings", id)
+	settings := fmt.Sprintf("/admin/status-pages/%d/settings", id)
 	form := url.Values{
 		"name": {"Acme"}, "theme": {"auto"}, "accent_hue": {"200"}, "history_days": {"90"}, "timezone": {"UTC"},
 	}
@@ -599,7 +599,7 @@ func TestStatusPageFooterTimezoneDomainAndBadge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	settings := fmt.Sprintf("/admin/projects/%d/settings", projectID)
+	settings := fmt.Sprintf("/admin/status-pages/%d/settings", projectID)
 	form := url.Values{
 		"name": {"Acme"}, "theme": {"auto"}, "accent_hue": {"200"}, "history_days": {"90"},
 		"timezone": {"Asia/Manila"}, "domain": {"Status.Acme.Example"}, "footer_text": {"write to help@acme.example"},
@@ -732,7 +732,7 @@ func TestLogoAndFaviconUploads(t *testing.T) {
 		t.Fatal(err)
 	}
 	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><script>alert(1)</script></svg>`)
-	images := fmt.Sprintf("/admin/projects/%d/images", projectID)
+	images := fmt.Sprintf("/admin/status-pages/%d/images", projectID)
 
 	if resp := s.upload(t, s.anonymous, images, map[string][]byte{"logo": png}, nil); resp.Header.Get("Location") != "/admin/login" {
 		t.Fatalf("anonymous upload: got %d to %q, want a redirect to /admin/login", resp.StatusCode, resp.Header.Get("Location"))
@@ -1005,7 +1005,7 @@ func TestMonitorsBelongToTheInstallAndKeepTheirOrder(t *testing.T) {
 	form.Set("name", "website")
 	form.Set("tags", "private check")
 	form.Set("page", strconv.FormatInt(projectID, 10))
-	if resp := s.post(t, s.admin, "/admin/monitors", form, nil); resp.Header.Get("Location") != fmt.Sprintf("/admin/projects/%d", projectID) {
+	if resp := s.post(t, s.admin, "/admin/monitors", form, nil); resp.Header.Get("Location") != fmt.Sprintf("/admin/status-pages/%d", projectID) {
 		t.Fatalf("create on a page: got %d to %q, want a redirect to the page", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	inOrder := func(page string, order []string) {
@@ -1056,7 +1056,7 @@ func TestMonitorsBelongToTheInstallAndKeepTheirOrder(t *testing.T) {
 		t.Error("the status page must show the placed monitor without its private tags")
 	}
 	// Deleting a status page keeps its monitors.
-	if resp := s.post(t, s.admin, fmt.Sprintf("/admin/projects/%d/delete", projectID), nil, nil); resp.StatusCode != http.StatusSeeOther {
+	if resp := s.post(t, s.admin, fmt.Sprintf("/admin/status-pages/%d/delete", projectID), nil, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("delete the status page: got %d, want 303", resp.StatusCode)
 	}
 	if _, page = s.get(t, s.admin, "/admin/monitors"); !strings.Contains(page, "database") || !strings.Contains(page, "website") {
@@ -1124,7 +1124,7 @@ func TestPlannedMaintenanceIsAnnouncedAndShownWhileRunning(t *testing.T) {
 	if err := s.store.RecordCheck(ctx, store.CheckResult{MonitorID: monitorID, AtMs: time.Now().UnixMilli(), OK: true, Step: healthy}); err != nil {
 		t.Fatal(err)
 	}
-	path := fmt.Sprintf("/admin/projects/%d/maintenance", projectID)
+	path := fmt.Sprintf("/admin/status-pages/%d/maintenance", projectID)
 	utc := func(at time.Time) string { return at.UTC().Format("2006-01-02T15:04") }
 	now := time.Now()
 
@@ -1288,7 +1288,7 @@ func TestEarlierUpdatesCanBeEdited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	maintenance := fmt.Sprintf("/admin/projects/%d/maintenance/%d", projectID, windowID)
+	maintenance := fmt.Sprintf("/admin/status-pages/%d/maintenance/%d", projectID, windowID)
 	editMaintenance := fmt.Sprintf("%s/updates/%d/edit", maintenance, updates[0].ID)
 	if resp := s.post(t, s.admin, editMaintenance, url.Values{"body": {""}}, nil); resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("an empty maintenance edit: got %d, want 422", resp.StatusCode)
@@ -1296,7 +1296,7 @@ func TestEarlierUpdatesCanBeEdited(t *testing.T) {
 	if _, page := s.get(t, s.admin, maintenance); !strings.Contains(page, fmt.Sprintf(`<dialog id="edit-maintenance-update-%d"`, updates[0].ID)) || !strings.Contains(page, `<dialog id="delete-maintenance"`) {
 		t.Error("the maintenance page must render an edit dialog for each update and the rest of the page")
 	}
-	wrongWindow := fmt.Sprintf("/admin/projects/%d/maintenance/%d/updates/%d/edit", projectID, windowID+1, updates[0].ID)
+	wrongWindow := fmt.Sprintf("/admin/status-pages/%d/maintenance/%d/updates/%d/edit", projectID, windowID+1, updates[0].ID)
 	if resp := s.post(t, s.admin, wrongWindow, url.Values{"body": {"x"}}, nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("editing through another window: got %d, want 404", resp.StatusCode)
 	}
@@ -1335,7 +1335,7 @@ func TestScopedMaintenanceNoticeAndEndedHistory(t *testing.T) {
 		}
 	}
 
-	collection := fmt.Sprintf("/admin/projects/%d/maintenance", projectID)
+	collection := fmt.Sprintf("/admin/status-pages/%d/maintenance", projectID)
 	form := url.Values{"title": {"Open database work"}, "starts": {now.Add(-time.Hour).Format(dateTimeLayout)},
 		"until_further_notice": {"1"}, "monitor": {strconv.FormatInt(selected, 10)}}
 	window := collection + "/1"
@@ -1467,7 +1467,7 @@ func TestEasyLookSettingsReachTheThemeStylesheet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings := fmt.Sprintf("/admin/projects/%d/settings", projectID)
+	settings := fmt.Sprintf("/admin/status-pages/%d/settings", projectID)
 	form := url.Values{
 		"name": {"Acme"}, "theme": {"auto"}, "accent_hue": {"200"}, "history_days": {"90"}, "timezone": {"UTC"},
 		"surface": {"paper"}, "corners": {"round"}, "font": {"mono"}, "accent_hue_custom": {"312"},
@@ -1855,7 +1855,7 @@ func TestLookbackLengthAndBackfillAreFree(t *testing.T) {
 	if err := s.store.RecordCheck(ctx, measured); err != nil {
 		t.Fatal(err)
 	}
-	settings := fmt.Sprintf("/admin/projects/%d/settings", projectID)
+	settings := fmt.Sprintf("/admin/status-pages/%d/settings", projectID)
 	form := url.Values{
 		"name": {"Acme"}, "theme": {"auto"}, "accent_hue": {"200"}, "timezone": {"UTC"},
 		"history_days": {"200"}, "backfill": {"degraded"},
@@ -1950,7 +1950,7 @@ func TestAVisitorCanPickTheTimezone(t *testing.T) {
 func TestANewProjectStartsInTheSystemTimezone(t *testing.T) {
 	t.Setenv("TZ", "Asia/Tokyo")
 	s := newSite(t)
-	resp := s.post(t, s.admin, "/admin/projects", url.Values{"name": {"Acme"}, "slug": {"acme"}}, nil)
+	resp := s.post(t, s.admin, "/admin/status-pages", url.Values{"name": {"Acme"}, "slug": {"acme"}}, nil)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create: got %d, want 303", resp.StatusCode)
 	}

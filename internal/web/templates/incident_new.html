@@ -1,9 +1,9 @@
 {{define "main"}}
-<nav class="crumbs meta" aria-label="breadcrumb"><a href="/overview">overview</a> / <a href="/admin/projects/{{.Project.ID}}">{{.Project.Name}}</a> / new incident</nav>
+<nav class="crumbs meta" aria-label="breadcrumb"><a href="/overview">overview</a> / <a href="/admin/status-pages/{{.Project.ID}}">{{.Project.Name}}</a> / new incident</nav>
 <div class="settings">
 <h1>new incident</h1>
 {{if .Problems}}{{template "error" "changes were not saved. check the fields marked below."}}{{end}}
-<form method="post" action="/admin/projects/{{.Project.ID}}/incidents">
+<form method="post" action="/admin/status-pages/{{.Project.ID}}/incidents">
   <h2 class="group-title">incident details</h2>
   <div class="group">
     <div class="srow">
@@ -52,7 +52,7 @@
   <div class="savebar">
     <button class="button" type="submit" name="action" value="publish">publish</button>
     <button class="button quiet" type="submit" name="action" value="draft">save as draft</button>
-    <a class="button quiet push-end" href="/admin/projects/{{.Project.ID}}">cancel</a>
+    <a class="button quiet push-end" href="/admin/status-pages/{{.Project.ID}}">cancel</a>
   </div>
 </form>
 </div>

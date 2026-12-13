@@ -65,15 +65,15 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		t.Fatalf("editor accessed viewer profile path: got %d", status)
 	}
 	for _, path := range []string{
-		"/overview", "/admin/monitors", "/admin/projects", "/admin/projects/" + int64Path(projectID),
-		"/admin/projects/" + int64Path(projectID) + "/editor", "/admin/projects/" + int64Path(projectID) + "/settings",
+		"/overview", "/admin/monitors", "/admin/status-pages", "/admin/status-pages/" + int64Path(projectID),
+		"/admin/status-pages/" + int64Path(projectID) + "/editor", "/admin/status-pages/" + int64Path(projectID) + "/settings",
 		"/admin/alerts", "/admin/appearance",
 	} {
 		if status, _ := s.get(t, editor, path); status != http.StatusOK {
 			t.Errorf("editor cannot read %s: got %d", path, status)
 		}
 	}
-	response := s.post(t, editor, "/admin/projects", url.Values{"name": {"Editor page"}, "slug": {"editor-page"}}, nil)
+	response := s.post(t, editor, "/admin/status-pages", url.Values{"name": {"Editor page"}, "slug": {"editor-page"}}, nil)
 	if response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("editor could not create a status page: got %d", response.StatusCode)
 	}
@@ -143,14 +143,14 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		t.Fatalf("viewer monitor detail is not read-only or exposes monitor configuration: status=%d page=%q", status, page)
 	}
 	for _, path := range []string{
-		"/admin/projects", "/admin/projects/" + int64Path(projectID), "/admin/alerts", "/admin/appearance",
+		"/admin/status-pages", "/admin/status-pages/" + int64Path(projectID), "/admin/alerts", "/admin/appearance",
 	} {
 		if status, _ := s.get(t, viewer, path); status != http.StatusOK {
 			t.Errorf("viewer cannot read %s: got %d", path, status)
 		}
 	}
-	_, projectPage := s.get(t, viewer, "/admin/projects/"+int64Path(projectID))
-	projectBase := `/admin/projects/` + int64Path(projectID)
+	_, projectPage := s.get(t, viewer, "/admin/status-pages/"+int64Path(projectID))
+	projectBase := `/admin/status-pages/` + int64Path(projectID)
 	if strings.Contains(projectPage, `action="`+projectBase+`/maintenance`) ||
 		strings.Contains(projectPage, `action="`+projectBase+`/delete"`) ||
 		strings.Contains(projectPage, `data-open-dialog="plan-maintenance"`) {
@@ -195,7 +195,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	if response := s.post(t, viewer, "/admin/monitors", monitor, nil); response.StatusCode != http.StatusForbidden {
 		t.Fatalf("viewer created a monitor: got %d, want 403", response.StatusCode)
 	}
-	if response := s.post(t, viewer, "/admin/projects", url.Values{"name": {"Viewer page"}, "slug": {"viewer-page"}}, nil); response.StatusCode != http.StatusForbidden {
+	if response := s.post(t, viewer, "/admin/status-pages", url.Values{"name": {"Viewer page"}, "slug": {"viewer-page"}}, nil); response.StatusCode != http.StatusForbidden {
 		t.Fatalf("viewer created a status page: got %d, want 403", response.StatusCode)
 	}
 	if response := s.post(t, viewer, "/admin/alerts", url.Values{"kind": {"webhook"}, "url": {"https://hooks.example.test/viewer"}}, nil); response.StatusCode != http.StatusForbidden {
