@@ -190,7 +190,7 @@ func TestOIDCProvisionedAccountCanSignInWithAdminSetPassword(t *testing.T) {
 		ssoID != userID || passwordHash != store.OIDCPasswordDisabledHash {
 		t.Fatalf("new SSO user: id=%d hash=%q err=%v", ssoID, passwordHash, err)
 	}
-	if status, _ := s.get(t, browser, "/admin/monitors"); status != http.StatusOK {
+	if status, _ := s.get(t, browser, "/viewer/monitors"); status != http.StatusOK {
 		t.Fatalf("new SSO identity did not receive a session: %d", status)
 	}
 	_, profile := s.get(t, browser, "/viewer/profile")

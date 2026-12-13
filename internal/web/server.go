@@ -274,13 +274,15 @@ func (s *Server) Handler() (http.Handler, error) {
 	monitorEditor("POST /admin/alerts/{channel}/delete", s.handleDeleteChannel)
 	monitorEditor("POST /admin/alerts/{channel}/test", s.handleTestChannel)
 	monitorEditor("GET /admin/status-pages/{id}/monitors/new", s.handleNewMonitorOnPage)
-	monitorReader("GET /admin/monitors", s.handleMonitors)
-	monitorEditor("GET /admin/monitors/new", s.handleNewMonitorForm)
-	monitorEditor("POST /admin/monitors", s.handleCreateMonitor)
-	monitorEditor("POST /admin/monitors/order", s.handleOrderMonitors)
-	monitorReader("GET /admin/monitors/{id}", s.handleMonitorAccess)
-	monitorEditor("POST /admin/monitors/{id}", s.handleUpdateMonitor)
-	monitorEditor("POST /admin/monitors/{id}/delete", s.handleDeleteMonitor)
+	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
+		monitorReader("GET "+prefix+"/monitors", s.handleMonitors)
+		monitorEditor("GET "+prefix+"/monitors/new", s.handleNewMonitorForm)
+		monitorEditor("POST "+prefix+"/monitors", s.handleCreateMonitor)
+		monitorEditor("POST "+prefix+"/monitors/order", s.handleOrderMonitors)
+		monitorReader("GET "+prefix+"/monitors/{id}", s.handleMonitorAccess)
+		monitorEditor("POST "+prefix+"/monitors/{id}", s.handleUpdateMonitor)
+		monitorEditor("POST "+prefix+"/monitors/{id}/delete", s.handleDeleteMonitor)
+	}
 	monitorEditor("GET /admin/status-pages/{id}/incidents/new", s.handleNewIncidentForm)
 	monitorEditor("POST /admin/status-pages/{id}/incidents", s.handleCreateIncident)
 	monitorReader("GET /admin/incidents/{id}", s.handleIncident)
@@ -301,7 +303,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	}))
 	// Scheduled jobs are not browsers, and the token already proves who calls.
 	crossOrigin.AddInsecureBypassPattern("POST /push/{token}")
-	return crossOrigin.Handler(securityHeaders(limitBody(mux))), nil
+	return crossOrigin.Handler(securityHeaders(limitBody(s.roleResourceAliases(mux, "monitors")))), nil
 }
 
 func securityHeaders(next http.Handler) http.Handler {

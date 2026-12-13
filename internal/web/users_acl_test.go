@@ -42,6 +42,16 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	if status, _ := s.get(t, editor, "/admin/users"); status != http.StatusForbidden {
 		t.Fatalf("editor can read users: got %d, want 403", status)
 	}
+	if response, err := editor.Get(s.server.URL + "/admin/monitors"); err != nil {
+		t.Fatal(err)
+	} else {
+		if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/editor/monitors" {
+			t.Fatalf("editor monitors alias: got %d to %q", response.StatusCode, response.Header.Get("Location"))
+		}
+		if err := response.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if response, err := editor.Get(s.server.URL + "/admin/profile"); err != nil {
 		t.Fatal(err)
 	} else {
@@ -65,13 +75,18 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		t.Fatalf("editor accessed viewer profile path: got %d", status)
 	}
 	for _, path := range []string{
-		"/overview", "/admin/monitors", "/admin/status-pages", "/admin/status-pages/" + int64Path(projectID),
+		"/overview", "/editor/monitors", "/admin/status-pages", "/admin/status-pages/" + int64Path(projectID),
 		"/admin/status-pages/" + int64Path(projectID) + "/editor", "/admin/status-pages/" + int64Path(projectID) + "/settings",
 		"/admin/alerts", "/admin/appearance",
 	} {
 		if status, _ := s.get(t, editor, path); status != http.StatusOK {
 			t.Errorf("editor cannot read %s: got %d", path, status)
 		}
+	}
+	if status, monitorsPage := s.get(t, editor, "/editor/monitors"); status != http.StatusOK ||
+		!strings.Contains(monitorsPage, `href="/editor/monitors/new"`) ||
+		!strings.Contains(monitorsPage, `href="/editor/monitors" title="monitors" aria-current="page"`) {
+		t.Fatalf("editor monitors route/actions: status=%d page=%q", status, monitorsPage)
 	}
 	response := s.post(t, editor, "/admin/status-pages", url.Values{"name": {"Editor page"}, "slug": {"editor-page"}}, nil)
 	if response.StatusCode != http.StatusSeeOther {
@@ -86,7 +101,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		"interval_s": {"60"}, "timeout_s": {"5"}, "retries": {"2"},
 		"retry_interval_s": {"20"}, "recovery_checks": {"2"},
 	}
-	if response := s.post(t, editor, "/admin/monitors", monitor, nil); response.StatusCode != http.StatusSeeOther {
+	if response := s.post(t, editor, "/editor/monitors", monitor, nil); response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("editor could not create monitor: got %d", response.StatusCode)
 	}
 	monitors, err := s.store.Monitors(ctx)
@@ -94,8 +109,13 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		t.Fatalf("monitors after editor create: got %d err=%v", len(monitors), err)
 	}
 	monitorID := monitors[0].ID
+	if status, monitorsPage := s.get(t, editor, "/editor/monitors"); status != http.StatusOK ||
+		!strings.Contains(monitorsPage, `action="/editor/monitors/order"`) ||
+		!strings.Contains(monitorsPage, `href="/editor/monitors/`) {
+		t.Fatalf("editor monitor ordering route: status=%d page=%q", status, monitorsPage)
+	}
 	monitor.Set("name", "edited monitor")
-	if response := s.post(t, editor, "/admin/monitors/"+int64Path(monitors[0].ID), monitor, nil); response.StatusCode != http.StatusSeeOther {
+	if response := s.post(t, editor, "/editor/monitors/"+int64Path(monitors[0].ID), monitor, nil); response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("editor could not update monitor: got %d", response.StatusCode)
 	}
 	updated, err := s.store.Monitor(ctx, monitors[0].ID)
@@ -131,15 +151,15 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	if err := response.Body.Close(); err != nil {
 		t.Fatal(err)
 	}
-	status, page := s.get(t, viewer, "/admin/monitors")
-	if status != http.StatusOK || strings.Contains(page, `href="/admin/monitors/new"`) ||
-		strings.Contains(page, `action="/admin/monitors/order"`) || strings.Contains(page, "https://example.test") ||
-		!strings.Contains(page, `href="/admin/monitors/`) {
+	status, page := s.get(t, viewer, "/viewer/monitors")
+	if status != http.StatusOK || strings.Contains(page, `href="/viewer/monitors/new"`) ||
+		strings.Contains(page, `action="/viewer/monitors/order"`) || strings.Contains(page, "https://example.test") ||
+		!strings.Contains(page, `href="/viewer/monitors/`) {
 		t.Fatalf("viewer monitor list is not read-only: status=%d page=%q", status, page)
 	}
-	status, page = s.get(t, viewer, "/admin/monitors/"+int64Path(monitorID))
+	status, page = s.get(t, viewer, "/viewer/monitors/"+int64Path(monitorID))
 	if status != http.StatusOK || strings.Contains(page, "https://example.test") ||
-		strings.Contains(page, `action="/admin/monitors/`) || strings.Contains(page, `name="target"`) {
+		strings.Contains(page, `action="/viewer/monitors/`) || strings.Contains(page, `name="target"`) {
 		t.Fatalf("viewer monitor detail is not read-only or exposes monitor configuration: status=%d page=%q", status, page)
 	}
 	for _, path := range []string{
@@ -189,10 +209,10 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 		!strings.Contains(adminCSS, "0.075 200)") {
 		t.Errorf("admin theme stylesheet is not isolated by account: editor=%q viewer=%q admin=%q", editorCSS, viewerCSS, adminCSS)
 	}
-	if status, _ := s.get(t, viewer, "/admin/monitors/new"); status != http.StatusForbidden {
+	if status, _ := s.get(t, viewer, "/viewer/monitors/new"); status != http.StatusForbidden {
 		t.Fatalf("viewer opened monitor creation: got %d, want 403", status)
 	}
-	if response := s.post(t, viewer, "/admin/monitors", monitor, nil); response.StatusCode != http.StatusForbidden {
+	if response := s.post(t, viewer, "/viewer/monitors", monitor, nil); response.StatusCode != http.StatusForbidden {
 		t.Fatalf("viewer created a monitor: got %d, want 403", response.StatusCode)
 	}
 	if response := s.post(t, viewer, "/admin/status-pages", url.Values{"name": {"Viewer page"}, "slug": {"viewer-page"}}, nil); response.StatusCode != http.StatusForbidden {
@@ -204,7 +224,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	if status, _ := s.get(t, viewer, "/admin/users"); status != http.StatusForbidden {
 		t.Fatalf("viewer can read users: got %d, want 403", status)
 	}
-	if response := s.post(t, editor, "/admin/monitors/"+int64Path(monitors[0].ID)+"/delete", nil, nil); response.StatusCode != http.StatusSeeOther {
+	if response := s.post(t, editor, "/editor/monitors/"+int64Path(monitors[0].ID)+"/delete", nil, nil); response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("editor could not delete monitor: got %d", response.StatusCode)
 	}
 	if _, err := s.store.Monitor(ctx, monitors[0].ID); !errors.Is(err, store.ErrNotFound) {

@@ -224,7 +224,7 @@
       <img class="badge88" src="/s/{{$.Project.Slug}}/monitors/{{.MonitorID}}/88x31.png?show=status" width="88" height="31" alt="the state of {{.Name}}">
       <img class="badge88" src="/s/{{$.Project.Slug}}/monitors/{{.MonitorID}}/88x31.png?show=uptime" width="88" height="31" alt="the uptime of {{.Name}}">
       <img class="badge88" src="/s/{{$.Project.Slug}}/monitors/{{.MonitorID}}/88x31.png?show=p95" width="88" height="31" alt="the p95 response time of {{.Name}}">
-      <a class="button quiet" href="/admin/monitors/{{.MonitorID}}?b_page={{$.Project.Slug}}#pane-badges">badge builder</a>
+      <a class="button quiet" href="{{$.Chrome.RolePrefix}}/monitors/{{.MonitorID}}?b_page={{$.Project.Slug}}#pane-badges">badge builder</a>
     </span>
   </div>
   {{else}}

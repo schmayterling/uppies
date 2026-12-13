@@ -13,7 +13,7 @@
     <section aria-labelledby="monitors-heading">
       <div class="title-row">
         <h2 id="monitors-heading">monitors</h2>
-        <a class="button quiet" href="/admin/monitors/new?page={{.Project.ID}}">{{template "icon" "plus"}}new monitor</a>
+        <a class="button quiet" href="{{.Chrome.RolePrefix}}/monitors/new?page={{.Project.ID}}">{{template "icon" "plus"}}new monitor</a>
       </div>
       <form method="post" action="/admin/status-pages/{{.Project.ID}}/placements" data-autosave data-order>
         {{range .Groups}}
@@ -35,7 +35,7 @@
               <input type="hidden" name="item" value="m:{{.ID}}">
               <span class="order-grip" aria-hidden="true">{{template "icon" "grip"}}</span>
               <span class="editor-name">
-                <a class="with-icon" href="/admin/monitors/{{.ID}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a>
+                <a class="with-icon" href="{{$.Chrome.RolePrefix}}/monitors/{{.ID}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a>
                 <span class="meta">{{template "state" .}} · {{.Uptime}}</span>
               </span>
               <span class="editor-moves">

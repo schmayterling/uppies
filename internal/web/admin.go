@@ -73,11 +73,19 @@ type dashboardPage struct {
 // itself still renders.
 func (s *Server) adminChrome(r *http.Request, title string) chrome {
 	sections := map[string]string{
-		"/overview": "overview", "/admin/monitors": "monitors", "/admin/alerts": "alerts", "/admin/status-pages": "projects", "/admin/appearance": "appearance", "/admin/instance": "instance", "/admin/users": "users", "/admin/profile": "profile",
+		"/overview": "overview", "/admin/alerts": "alerts", "/admin/status-pages": "projects", "/admin/appearance": "appearance", "/admin/instance": "instance", "/admin/users": "users", "/admin/profile": "profile",
+	}
+	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
+		sections[prefix+"/monitors"] = "monitors"
 	}
 	c := chrome{Title: title, Admin: true, Nav: nav{Section: sections[r.URL.Path]}, Favicon: s.faviconAddress(r.Context())}
 	if strings.HasPrefix(r.URL.Path, "/admin/status-pages/") {
 		c.Nav.Section = "projects"
+	}
+	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
+		if strings.HasPrefix(r.URL.Path, prefix+"/monitors/") {
+			c.Nav.Section = "monitors"
+		}
 	}
 	if strings.HasPrefix(r.URL.Path, "/admin/profile") ||
 		strings.HasPrefix(r.URL.Path, "/editor/profile") ||
@@ -93,7 +101,7 @@ func (s *Server) adminChrome(r *http.Request, title string) chrome {
 			c.Role = user.Role
 		}
 	}
-	c.RolePrefix = profilePrefix(c.Role)
+	c.RolePrefix = rolePrefix(c.Role)
 	c.ProfilePath = c.RolePrefix + "/profile"
 	instance, err := s.store.Instance(r.Context())
 	if err != nil {
@@ -246,7 +254,7 @@ func (s *Server) dashboard(r *http.Request) (dashboardPage, error) {
 			page.Down++
 			item := attentionItem{
 				State: stateDown, Text: row.Name + " is down", Note: row.LastError,
-				Href: fmt.Sprintf("/admin/monitors/%d", row.ID),
+				Href: fmt.Sprintf("%s/monitors/%d", page.Chrome.RolePrefix, row.ID),
 			}
 			if draftID, drafted := draftOf[row.ID]; drafted {
 				listed[draftID] = true

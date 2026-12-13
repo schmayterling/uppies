@@ -214,7 +214,7 @@ func (s *Server) handleNewMonitorForm(w http.ResponseWriter, r *http.Request) {
 
 // handleNewMonitorOnPage keeps the old address of the form working.
 func (s *Server) handleNewMonitorOnPage(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, "/admin/monitors/new?page="+r.PathValue("id"), http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/monitors/new")+"?page="+r.PathValue("id"), http.StatusSeeOther)
 }
 
 func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
@@ -264,11 +264,11 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case m.Kind == check.KindPush:
 		// Go to the monitor's page, which shows the address the job must call.
-		http.Redirect(w, r, fmt.Sprintf("/admin/monitors/%d#pane-settings", monitorID), http.StatusSeeOther)
+		http.Redirect(w, r, fmt.Sprintf("%s/monitors/%d#pane-settings", rolePrefixFromPath(r.URL.Path), monitorID), http.StatusSeeOther)
 	case placeOn > 0:
 		http.Redirect(w, r, fmt.Sprintf("/admin/status-pages/%d", placeOn), http.StatusSeeOther)
 	default:
-		http.Redirect(w, r, "/admin/monitors", http.StatusSeeOther)
+		http.Redirect(w, r, rolePath(r, "/monitors"), http.StatusSeeOther)
 	}
 }
 
@@ -373,7 +373,7 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, fmt.Sprintf("/admin/monitors/%d?saved=1#pane-settings", m.ID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/monitors/%d?saved=1#pane-settings", rolePrefixFromPath(r.URL.Path), m.ID), http.StatusSeeOther)
 }
 
 func (s *Server) handleDeleteMonitor(w http.ResponseWriter, r *http.Request) {
@@ -387,7 +387,7 @@ func (s *Server) handleDeleteMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, "/admin/monitors", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/monitors"), http.StatusSeeOther)
 }
 
 // monitorsPage is the data of monitors.html: every monitor of the install, in the admin's order.
@@ -472,5 +472,5 @@ func (s *Server) handleOrderMonitors(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/monitors", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/monitors"), http.StatusSeeOther)
 }

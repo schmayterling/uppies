@@ -31,7 +31,7 @@
       {{range .Monitors}}
       <tr>
         <th scope="row">
-          <a class="with-icon" href="/admin/monitors/{{.ID}}" title="{{.Name}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a>
+          <a class="with-icon" href="{{$.Chrome.RolePrefix}}/monitors/{{.ID}}" title="{{.Name}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a>
           {{template "monitor-target-note" (pair .Monitor .Category)}}
         </th>
         <td class="condition">

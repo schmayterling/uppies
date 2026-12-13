@@ -1,5 +1,5 @@
 {{define "main"}}
-<nav class="crumbs meta" aria-label="breadcrumb"><a href="/overview">overview</a> / <a href="/admin/monitors">monitors</a> / {{if .Editing}}{{.Monitor.Name}}{{else}}new monitor{{end}}</nav>
+<nav class="crumbs meta" aria-label="breadcrumb"><a href="/overview">overview</a> / <a href="{{.Chrome.RolePrefix}}/monitors">monitors</a> / {{if .Editing}}{{.Monitor.Name}}{{else}}new monitor{{end}}</nav>
 <div class="settings">
 <h1>{{if .Editing}}{{.Monitor.Name}}{{else}}new monitor{{end}}</h1>
 {{if .Editing}}
@@ -47,7 +47,7 @@
   <p class="hint">for example, run <code>curl -fsS {{.}}</code>.</p>
 </div></div>
 {{end}}
-<form method="post" action="{{if .Editing}}/admin/monitors/{{.Monitor.ID}}{{else}}/admin/monitors{{end}}"{{if .Editing}} data-autosave{{end}}>
+<form method="post" action="{{if .Editing}}{{.Chrome.RolePrefix}}/monitors/{{.Monitor.ID}}{{else}}{{.Chrome.RolePrefix}}/monitors{{end}}"{{if .Editing}} data-autosave{{end}}>
   {{if .PlaceOn}}<input type="hidden" name="page" value="{{.PlaceOn}}">{{end}}
   <h2 class="group-title">what to check</h2>
   <div class="group">
@@ -206,7 +206,7 @@
   </div>
   <div class="savebar">
     <button class="button" type="submit">{{if .Editing}}save monitor{{else}}create monitor{{end}}</button>
-    <a class="button quiet" href="/admin/monitors">cancel</a>
+    <a class="button quiet" href="{{.Chrome.RolePrefix}}/monitors">cancel</a>
     {{if .Editing}}<button class="button danger push-end" type="button" data-open-dialog="delete-monitor">{{template "icon" "trash"}}delete monitor</button>{{end}}
   </div>
 </form>
@@ -214,7 +214,7 @@
 <div class="pane" id="pane-badges" data-pane="badges">
   <h2 class="group-title">88x31 badge</h2>
   {{if .Badge.Path}}
-  <form method="get" action="/admin/monitors/{{.Monitor.ID}}#pane-badges" data-badge-builder>
+  <form method="get" action="{{.Chrome.RolePrefix}}/monitors/{{.Monitor.ID}}#pane-badges" data-badge-builder>
     <div class="group">
       <div class="srow">
         <span class="srow-copy"><span>preview</span></span>
@@ -270,7 +270,7 @@
 <dialog id="delete-monitor" aria-labelledby="delete-monitor-heading">
   <h2 id="delete-monitor-heading">delete {{.Monitor.Name}}?</h2>
   <p>its history is deleted with it. this cannot be undone.</p>
-  <form class="actions" method="post" action="/admin/monitors/{{.Monitor.ID}}/delete">
+  <form class="actions" method="post" action="{{.Chrome.RolePrefix}}/monitors/{{.Monitor.ID}}/delete">
     <button class="button danger" type="submit">delete monitor</button>
     <button class="button quiet" type="button" data-close-dialog>cancel</button>
   </form>

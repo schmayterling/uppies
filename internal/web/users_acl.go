@@ -11,7 +11,7 @@ import (
 	"uppies/internal/store"
 )
 
-func profilePrefix(role string) string {
+func rolePrefix(role string) string {
 	switch role {
 	case store.RoleEditor:
 		return "/editor"
@@ -23,7 +23,7 @@ func profilePrefix(role string) string {
 }
 
 func profilePath(role string) string {
-	return profilePrefix(role) + "/profile"
+	return rolePrefix(role) + "/profile"
 }
 
 func (s *Server) profilePathForUserID(ctx context.Context, userID int64) (string, error) {
