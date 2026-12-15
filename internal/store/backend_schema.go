@@ -64,8 +64,8 @@ func (s *Store) applyBackendSchema(ctx context.Context, q queries) error {
 		return err
 	}
 	if (version == 27 || version == 28) &&
-		backendSchemaHasObject(ctx, q, "table", "oidc_identities", "") &&
-		!backendSchemaHasObject(ctx, q, "column", "projects", "description") {
+		backendSchemaHasObject(ctx, q, s.Backend(), "table", "oidc_identities", "") &&
+		!backendSchemaHasObject(ctx, q, s.Backend(), "column", "projects", "description") {
 		// This branch used versions 27–28 for OIDC and ACL. Rewind to the
 		// common schema so upstream migrations 27–38 are not skipped.
 		if _, err := q.ExecContext(ctx, "update uppies_schema set version = 26 where id = 1"); err != nil {
@@ -93,7 +93,7 @@ func (s *Store) applyBackendSchema(ctx context.Context, q queries) error {
 		default:
 			return fmt.Errorf("schema version %d is unsupported for %s by this build (expected %d)", version, s.Backend(), backendSchemaVersion)
 		}
-		if version > 0 && target == 40 && backendSchemaHasAccountACL(ctx, q) {
+		if version > 0 && target == 40 && backendSchemaHasAccountACL(ctx, q, s.Backend()) {
 			if _, err := q.ExecContext(ctx, "update uppies_schema set version = ? where id = 1", target); err != nil {
 				return err
 			}
@@ -111,27 +111,44 @@ func (s *Store) applyBackendSchema(ctx context.Context, q queries) error {
 	return nil
 }
 
-func backendSchemaHasObject(ctx context.Context, q queries, kind, table, name string) bool {
+func backendSchemaHasObject(ctx context.Context, q queries, backend Backend, kind, table, name string) bool {
 	var query string
 	switch kind {
 	case "table":
-		query = "select 1 from " + table + " where 1 = 0"
+		switch backend {
+		case SQLite, TursoSQLite:
+			query = "select exists (select 1 from sqlite_master where type = 'table' and name = ?)"
+		case Postgres, TursoPG:
+			query = "select exists (select 1 from information_schema.tables where table_schema = current_schema() and table_name = ?)"
+		case MariaDB:
+			query = "select exists (select 1 from information_schema.tables where table_schema = database() and table_name = ?)"
+		default:
+			return false
+		}
+		var exists bool
+		return q.QueryRowContext(ctx, query, table).Scan(&exists) == nil && exists
 	case "column":
-		query = "select " + name + " from " + table + " where 1 = 0"
+		switch backend {
+		case SQLite, TursoSQLite:
+			query = "select exists (select 1 from pragma_table_info(?) where name = ?)"
+		case Postgres, TursoPG:
+			query = "select exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = ? and column_name = ?)"
+		case MariaDB:
+			query = "select exists (select 1 from information_schema.columns where table_schema = database() and table_name = ? and column_name = ?)"
+		default:
+			return false
+		}
+		var exists bool
+		return q.QueryRowContext(ctx, query, table, name).Scan(&exists) == nil && exists
 	default:
 		return false
 	}
-	rows, err := q.QueryContext(ctx, query)
-	if err != nil {
-		return false
-	}
-	return rows.Close() == nil
 }
 
-func backendSchemaHasAccountACL(ctx context.Context, q queries) bool {
-	return backendSchemaHasObject(ctx, q, "column", "users", "email") &&
-		backendSchemaHasObject(ctx, q, "column", "users", "role") &&
-		backendSchemaHasObject(ctx, q, "table", "password_resets", "")
+func backendSchemaHasAccountACL(ctx context.Context, q queries, backend Backend) bool {
+	return backendSchemaHasObject(ctx, q, backend, "column", "users", "email") &&
+		backendSchemaHasObject(ctx, q, backend, "column", "users", "role") &&
+		backendSchemaHasObject(ctx, q, backend, "table", "password_resets", "")
 }
 
 func applySchemaFile(ctx context.Context, q queries, filename string) error {
