@@ -200,12 +200,18 @@ func (s *Store) EditIncidentUpdate(ctx context.Context, incidentID, updateID int
 	return requireOneRow(res)
 }
 
+const publishedOnPage = "i.project_id = ? and i.published = 1 and (i.started_at_ms >= ? or i.resolved_at_ms is null)"
+
 // PublishedIncidents returns a project's public incidents that started at or
 // after sinceMs or are still open, newest first.
 func (s *Store) PublishedIncidents(ctx context.Context, projectID, sinceMs int64) ([]Incident, error) {
-	return s.incidents(ctx,
-		"i.project_id = ? and i.published = 1 and (i.started_at_ms >= ? or i.resolved_at_ms is null)",
-		projectID, sinceMs, maxIncidentsPerPage)
+	return s.incidents(ctx, publishedOnPage, projectID, sinceMs, maxIncidentsPerPage)
+}
+
+// PageIncidentSummaries uses the same window and limit as PublishedIncidents
+// without loading updates or affected monitors.
+func (s *Store) PageIncidentSummaries(ctx context.Context, projectID, sinceMs int64) ([]Incident, error) {
+	return s.incidentSummaries(ctx, publishedOnPage+newestIncidentsFirst+" limit ?", projectID, sinceMs, maxIncidentsPerPage)
 }
 
 // IncidentsByProject returns the newest incidents of a project, drafts included.

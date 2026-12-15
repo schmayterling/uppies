@@ -15,7 +15,7 @@ func TestUserAppearanceMigrationSeedsPreviousInstanceSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacySchema := strings.Join(migrations[:40], "\n") + "\npragma user_version = 40;"
+	legacySchema := strings.Join(migrations[:41], "\n") + "\npragma user_version = 41;"
 	if _, err := db.ExecContext(ctx, legacySchema); err != nil {
 		t.Fatal(err)
 	}

@@ -159,7 +159,7 @@ removes its history and placements.
 | --- | --- | --- |
 | `name` | 1 to 120 characters | Required on create |
 | `tags` | Array of strings split at commas, with whitespace collapsed and case-insensitive duplicates removed. Up to 1,000 characters joined with comma-space. | `[]` |
-| `kind` | `http`, `quic`, `tcp`, `smtp`, `postgres`, `dns`, `ping`, `push`, `group` | `http` |
+| `kind` | `http`, `quic`, `tcp`, `smtp`, `postgres`, `dns`, `ping`, `container`, `push`, `group` | `http` |
 | `target` | Write-only, up to 2,048 characters. Required on create or kind change for checks other than push and group. | Omit or use `""` for push and group |
 | `keyword` | Write-only HTTP response text to match, up to 200 characters. Use `""` to clear it. | `""` |
 | `ignore_tls_errors` | Boolean. Lets HTTP, QUIC and SMTP over TLS accept a certificate that is self-signed, expired or for another name. | `false` |
@@ -192,6 +192,13 @@ ping, use a hostname or address without a scheme or port.
 - A PostgreSQL monitor reports up when the listener gives a valid one-byte
   SSL negotiation reply. The check ends before authentication and runs no
   SQL.
+
+For Docker and Podman, use `{"name":"Web","kind":"container","target":"local/web"}`.
+The target is a [configured host alias](README.md#container-monitors) followed
+by a slash and a container name or ID. Unknown aliases return `422`.
+A running container passes if it has no health check or reports healthy.
+Starting, unhealthy, paused, restarting, stopped and missing containers fail,
+as do engine errors. The usual retry and recovery settings apply.
 
 A group monitor makes no connection. On each check it reads the confirmed
 state of its members. Paused members and members still in the `unknown`

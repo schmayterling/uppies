@@ -428,6 +428,25 @@ var badgeWords = map[overallStatus]string{
 	overallIncident: "incident", overallWaiting: "unknown", overallMaintenance: "maintenance",
 }
 
+func (s *Server) badgeStatus(ctx context.Context, project store.Project) (overallStatus, error) {
+	monitors, err := s.store.PageMonitorStates(ctx, project.ID)
+	if err != nil {
+		return "", err
+	}
+	nowMs := s.now().UnixMilli()
+	sinceMs := store.DayStartMs(nowMs) - int64(project.HistoryDays-1)*dayMs
+	incidents, err := s.store.PageIncidentSummaries(ctx, project.ID, sinceMs)
+	if err != nil {
+		return "", err
+	}
+	maintenance, err := s.store.ActiveMaintenanceCoverage(ctx, nowMs, project.ID)
+	if err != nil {
+		return "", err
+	}
+	status, _ := pageOverall(monitors, maintenance[project.ID], incidents)
+	return status, nil
+}
+
 // handleBadge serves a project's current state as a small image for readmes and other sites.
 func (s *Server) handleBadge(w http.ResponseWriter, r *http.Request) {
 	project, err := s.store.ProjectBySlug(r.Context(), r.PathValue("slug"))
@@ -435,12 +454,12 @@ func (s *Server) handleBadge(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	page, err := s.statusPage(r, project)
+	status, err := s.badgeStatus(r.Context(), project)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	word := badgeWords[page.Overall]
+	word := badgeWords[status]
 	const labelWidth, height = 48, 20
 	// 6.5 units per character is close enough for the 11-unit sans-serif used below.
 	wordWidth := 14 + len(word)*13/2
@@ -452,7 +471,7 @@ func (s *Server) handleBadge(w http.ResponseWriter, r *http.Request) {
 		`<g fill="#fff" font-family="Verdana,Geneva,sans-serif" font-size="11" text-anchor="middle">`+
 		`<text x="%d" y="14">status</text><text x="%d" y="14">%s</text></g></svg>`,
 		labelWidth+wordWidth, height, word, word, labelWidth+wordWidth, height,
-		labelWidth, height, labelWidth, wordWidth, height, badgeColours[page.BannerState],
+		labelWidth, height, labelWidth, wordWidth, height, badgeColours[overallViews[status].state],
 		labelWidth/2, labelWidth+wordWidth/2, word)
 	if err != nil {
 		s.log.Error("write badge", "path", r.URL.Path, "error", err)
@@ -552,17 +571,9 @@ func (s *Server) statusPage(r *http.Request, project store.Project) (statusPage,
 		}
 		page.Maintenance = append(page.Maintenance, view)
 	}
-	var contributors []store.Monitor
-	excluded := make(map[int64]bool)
 	lastCategory := ""
 	for _, m := range monitors {
 		underMaintenance := coverage.Covers(m.ID)
-		if m.ExcludeFromStatus || underMaintenance {
-			excluded[m.ID] = true
-		}
-		if !m.ExcludeFromStatus {
-			contributors = append(contributors, m.Monitor)
-		}
 		page.LastCheckAtMs = max(page.LastCheckAtMs, m.LastCheckAtMs)
 		state, word := componentState(m.Monitor)
 		if underMaintenance {
@@ -589,16 +600,11 @@ func (s *Server) statusPage(r *http.Request, project store.Project) (statusPage,
 		page.Components = append(page.Components, view)
 	}
 	views := make([]incidentView, 0, len(incidents))
-	countedIncidents := 0
 	for _, in := range incidents {
 		view := newIncidentView(in, names)
 		views = append(views, view)
-		if in.ResolvedAtMs.Valid {
-			continue
-		}
-		page.Active = append(page.Active, view)
-		if !in.SourceMonitorID.Valid || !excluded[in.SourceMonitorID.Int64] {
-			countedIncidents++
+		if !in.ResolvedAtMs.Valid {
+			page.Active = append(page.Active, view)
 		}
 	}
 	page.Recent = recentDayGroups(views, now, zone)
@@ -608,7 +614,7 @@ func (s *Server) statusPage(r *http.Request, project store.Project) (statusPage,
 	page.Calm = !slices.ContainsFunc(page.Recent, func(g dayGroup) bool { return g.QuietDays == 0 })
 	// Saved links were checked when they were saved, so a problem here is not expected and shows none.
 	page.NavLinks, _ = parseNavLinks(project.NavLinks)
-	status, counted := currentPageStatus(contributors, coverage, countedIncidents)
+	status, counted := pageOverall(monitors, coverage, incidents)
 	page.Overall = status
 	page.BannerState, page.BannerText = overallViews[status].state, overallViews[status].text
 	page.BannerIcon = overallIcons[page.Overall]
@@ -670,6 +676,32 @@ var overallViews = map[overallStatus]struct{ state, text string }{
 func banner(monitors []store.Monitor, activeIncidents int) (state, text string) {
 	view := overallViews[overall(monitors, activeIncidents)]
 	return view.state, view.text
+}
+
+func pageOverall(
+	monitors []store.PlacedMonitor, coverage store.MaintenanceCoverage, incidents []store.Incident,
+) (overallStatus, []store.Monitor) {
+	contributors := make([]store.Monitor, 0, len(monitors))
+	excluded := make(map[int64]bool)
+	for i := range monitors {
+		m := &monitors[i]
+		if m.ExcludeFromStatus || coverage.Covers(m.ID) {
+			excluded[m.ID] = true
+		}
+		if !m.ExcludeFromStatus {
+			contributors = append(contributors, m.Monitor)
+		}
+	}
+	active := 0
+	for _, in := range incidents {
+		if in.ResolvedAtMs.Valid {
+			continue
+		}
+		if !in.SourceMonitorID.Valid || !excluded[in.SourceMonitorID.Int64] {
+			active++
+		}
+	}
+	return currentPageStatus(contributors, coverage, active)
 }
 
 // currentPageStatus counts contributors outside this page's active maintenance windows.

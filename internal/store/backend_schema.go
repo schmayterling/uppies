@@ -11,7 +11,7 @@ import (
 //go:embed schema/*.sql
 var backendSchemas embed.FS
 
-const backendSchemaVersion = 41
+const backendSchemaVersion = 42
 
 const schemaTable = `create table if not exists uppies_schema (
 	id integer primary key check (id = 1),
@@ -81,6 +81,16 @@ func (s *Store) applyBackendSchema(ctx context.Context, q queries) error {
 	if s.Backend() == TursoPG {
 		upgradeDialect = "tursopg"
 	}
+	oldVersionedAuthSchema := version >= 39 && version <= 41 &&
+		backendSchemaHasObject(ctx, q, s.Backend(), "table", "oidc_identities", "") &&
+		!backendSchemaHasContainerMonitor(ctx, q, s.Backend())
+	if oldVersionedAuthSchema {
+		// Before container monitors, this branch used versions 39–41 for OIDC,
+		// account ACL and appearance. Apply the upstream v39 migration first.
+		if err := applySchemaFile(ctx, q, "schema/v39_"+upgradeDialect+".sql"); err != nil {
+			return err
+		}
+	}
 	for version != backendSchemaVersion {
 		var filename string
 		target := backendSchemaVersion
@@ -93,7 +103,22 @@ func (s *Store) applyBackendSchema(ctx context.Context, q queries) error {
 		default:
 			return fmt.Errorf("schema version %d is unsupported for %s by this build (expected %d)", version, s.Backend(), backendSchemaVersion)
 		}
-		if version > 0 && target == 40 && backendSchemaHasAccountACL(ctx, q, s.Backend()) {
+		if version > 0 && target == 40 &&
+			backendSchemaHasObject(ctx, q, s.Backend(), "table", "oidc_identities", "") {
+			if _, err := q.ExecContext(ctx, "update uppies_schema set version = ? where id = 1", target); err != nil {
+				return err
+			}
+			version = target
+			continue
+		}
+		if version > 0 && target == 41 && backendSchemaHasAccountACL(ctx, q, s.Backend()) {
+			if _, err := q.ExecContext(ctx, "update uppies_schema set version = ? where id = 1", target); err != nil {
+				return err
+			}
+			version = target
+			continue
+		}
+		if version > 0 && target == 42 && backendSchemaHasUserAppearance(ctx, q, s.Backend()) {
 			if _, err := q.ExecContext(ctx, "update uppies_schema set version = ? where id = 1", target); err != nil {
 				return err
 			}
@@ -149,6 +174,53 @@ func backendSchemaHasAccountACL(ctx context.Context, q queries, backend Backend)
 	return backendSchemaHasObject(ctx, q, backend, "column", "users", "email") &&
 		backendSchemaHasObject(ctx, q, backend, "column", "users", "role") &&
 		backendSchemaHasObject(ctx, q, backend, "table", "password_resets", "")
+}
+
+func backendSchemaHasUserAppearance(ctx context.Context, q queries, backend Backend) bool {
+	return backendSchemaHasObject(ctx, q, backend, "column", "users", "theme") &&
+		backendSchemaHasObject(ctx, q, backend, "column", "users", "accent_hue")
+}
+
+func backendSchemaHasContainerMonitor(ctx context.Context, q queries, backend Backend) bool {
+	switch backend {
+	case SQLite, TursoSQLite:
+		var definition string
+		err := q.QueryRowContext(ctx,
+			"select sql from sqlite_master where type = 'table' and name = 'monitors'").Scan(&definition)
+		return err == nil && strings.Contains(definition, "'container'")
+	case Postgres, TursoPG:
+		var exists bool
+		err := q.QueryRowContext(ctx, `
+			select exists (
+				select 1
+				from information_schema.table_constraints tc
+				join information_schema.check_constraints cc
+				  on tc.constraint_schema = cc.constraint_schema
+				 and tc.constraint_name = cc.constraint_name
+				where tc.table_schema = current_schema()
+				  and tc.table_name = 'monitors'
+				  and tc.constraint_type = 'CHECK'
+				  and cc.check_clause like '%container%'
+			)`).Scan(&exists)
+		return err == nil && exists
+	case MariaDB:
+		var exists bool
+		err := q.QueryRowContext(ctx, `
+			select exists (
+				select 1
+				from information_schema.table_constraints tc
+				join information_schema.check_constraints cc
+				  on tc.constraint_schema = cc.constraint_schema
+				 and tc.constraint_name = cc.constraint_name
+				where tc.table_schema = database()
+				  and tc.table_name = 'monitors'
+				  and tc.constraint_type = 'CHECK'
+				  and cc.check_clause like '%container%'
+			)`).Scan(&exists)
+		return err == nil && exists
+	default:
+		return false
+	}
 }
 
 func applySchemaFile(ctx context.Context, q queries, filename string) error {

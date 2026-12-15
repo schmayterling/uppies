@@ -226,7 +226,7 @@ func TestLegacyAuthSchemaRebasesOverUpstreamMigrations(t *testing.T) {
 				"insert into sessions (token_hash, user_id, expires_at_ms) values ('old-session', 7, 5000)"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := old.ExecContext(ctx, migrations[38]); err != nil {
+			if _, err := old.ExecContext(ctx, migrations[39]); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := old.ExecContext(ctx, `
@@ -238,7 +238,7 @@ func TestLegacyAuthSchemaRebasesOverUpstreamMigrations(t *testing.T) {
 				t.Fatal(err)
 			}
 			if legacyVersion == 28 {
-				if _, err := old.ExecContext(ctx, migrations[39]); err != nil {
+				if _, err := old.ExecContext(ctx, migrations[40]); err != nil {
 					t.Fatal(err)
 				}
 			}

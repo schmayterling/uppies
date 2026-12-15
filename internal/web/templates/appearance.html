@@ -61,9 +61,9 @@
       <div class="srow-control">
         {{with .LogoVersion}}<img class="logo-preview" src="/logo?v={{.}}" width="48" height="48" alt="the current logo">{{end}}
         <input id="logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"{{if index .Problems "logo"}} aria-invalid="true"{{end}}>
+        {{if .LogoVersion}}<button class="button quiet" type="submit" name="remove_logo" value="on">remove logo</button>{{end}}
       </div>
       {{with index .Problems "logo"}}<p class="problem srow-problem">{{.}}</p>{{end}}
-      {{if .LogoVersion}}<label class="check srow-problem"><input type="checkbox" name="remove_logo"> remove the current logo</label>{{end}}
     </div>
   </div>
   <div class="savebar"><button class="button" type="submit">save logo</button></div>
@@ -76,9 +76,9 @@
       <div class="srow-control">
         {{with .FaviconVersion}}<img class="favicon-preview" src="/favicon.ico?v={{.}}" alt="the current favicon">{{end}}
         <input id="favicon" name="favicon" type="file" accept="image/png,image/x-icon,image/svg+xml,image/gif,image/webp,image/jpeg"{{if index .Problems "favicon"}} aria-invalid="true"{{end}}>
+        {{if .FaviconVersion}}<button class="button quiet" type="submit" name="remove_favicon" value="on">remove favicon</button>{{end}}
       </div>
       {{with index .Problems "favicon"}}<p class="problem srow-problem">{{.}}</p>{{end}}
-      {{if .FaviconVersion}}<label class="check srow-problem"><input type="checkbox" name="remove_favicon"> remove the current favicon</label>{{end}}
     </div>
   </div>
   <div class="savebar"><button class="button" type="submit">save favicon</button></div>

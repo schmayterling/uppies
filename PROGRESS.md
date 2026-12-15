@@ -15,12 +15,14 @@ timeline view and public status pages for several projects from one install.
 go build ./... && go vet ./... && go test -race ./...
 ```
 
-Last run: 2026-12-05, build, vet and race tests passed for schema 38.
+Last run: 2026-12-15, build, vet and race tests passed for schema 39.
 
 ## Done and verified
 
 Each line names how it was verified.
 
+- Schema 39 adds Docker and Podman monitors (issue 56). Operators configure engine aliases so monitor writers cannot select arbitrary sockets or URLs. Fixture tests cover inspection, connection reuse, socket isolation, timeouts and redaction. Form and API tests passed. SQLite and Turso SQLite upgrades from version 38 preserved all 15 demo monitors and 3,757 checks in each database.
+- Docker 26.1.5 and Podman 5.4.2 on Debian 13 passed 56 scheduled checks over Unix sockets and local TCP and HTTPS relays. The checks covered independent health changes, pause, stop, restart, removal, replacement and a certificate hostname mismatch. The monitor status and saved check agreed in each case.
 - Schema 38 adds group monitors (issue 8). A group combines the confirmed states of its members, and a monitor can belong to several groups. With the `any` rule the group is down when any counted member is down, and with `all` only when every counted member is down. Paused members and members still unknown are not counted, and a group with no counted member records nothing. The check's latency is the slowest up member's last latency, and its error names the down members. Groups cannot contain groups, and changing a group to another kind clears its members. The form has a members list and a "group is down when" select, and the API has `member_ids` and `group_rule`. Verified by engine tests for each rule and the error text, form and API tests, each new rule seen failing when broken, the backend workflow on fresh SQLite, Turso SQLite, PostgreSQL 18, MariaDB 11.4 and TursoPG, and a populated schema 37 to 38 upgrade of the demo data on all five, which kept 15 monitors and every check and then saved a new group with members.
 - Schema 37 lets an https HTTP monitor validate its certificate with DANE (issue 22). With the "validate with dane" switch or the API's `dane` field on, the check asks the first nameserver in `/etc/resolv.conf` for the `_<port>._tcp.<host>` TLSA records and trusts them only when the answer has the AD flag. A certificate passes only by matching a record under the RFC 7671 rules, even when no public CA signed it. The check still records the certificate's expiry. DANE refuses http:// targets, other kinds and ignoring TLS errors, and a kind change clears it. Verified by check tests against a fake DNS server and a TLS server with a test CA, form and API tests, each new branch seen failing when broken, the backend workflow on fresh SQLite, Turso SQLite, PostgreSQL 18, MariaDB 11.4 and TursoPG, and a populated schema 36 to 37 upgrade of the demo data on all five.
 - Pull requests and pushes to `main` run `go build ./... && go vet ./... && go test -race ./...` in `.github/workflows/test.yml` (issue 23), with PostgreSQL 18 and MariaDB 11.4 service containers so `TestDatabaseBackendWorkflow` covers those backends too. TursoPG still needs a local run. Verified by actionlint 1.7.12, zizmor with no findings, pinned SHAs checked against the tags, and the workflow passing on its own pull request.
@@ -164,6 +166,7 @@ Each line names how it was verified.
 
 ## Done but not verified
 
+- The schema 38 to 39 upgrade on a live TursoPG database still needs verification.
 - Round 11 in a browser covered the editor, autosave on one settings field, and that the monitors and alerts pages open. Not driven in a browser: making a category, the alert channel boxes on the monitor form, moving status pages, autosave on the appearance, instance and monitor forms.
 - The editor's drag reorder has no touch support. The arrows work everywhere.
 - The monitors page can only be rearranged by dragging with a mouse: there are no arrows there and no touch support. A monitor's category can still be set in its settings.
@@ -178,6 +181,7 @@ Each line names how it was verified.
 
 ## Decisions
 
+- 2026-12-15. Container monitors reuse connections per HTTP origin or configured Unix socket. Each check still requests a fresh inspection. All Unix requests use the same HTTP host, so sharing one transport across sockets could report the wrong engine's state.
 - 2026-11-22: Go, embedded SQLite through `modernc.org/sqlite` (no cgo), server-rendered pages. Chosen by the user. Rejected: TypeScript on Bun or Node.js, Rust, a single-page app.
 - 2026-11-22: SQLite stays the default database. PostgreSQL is the only planned second backend. Turso and KineDB were considered and set aside: Turso's embedded engine is not at 1.0, Turso Cloud would add a network service, and KineDB is not publicly available.
 - 2026-11-22: One goroutine per monitor in place of a shared time-ordered queue. It is simpler, and the expected size is 5 to 200 monitors.
@@ -234,6 +238,7 @@ Each line names how it was verified.
 
 ## Do not repeat
 
+- Go's default transport limits TLS handshakes to 10 seconds. An 11-second container check against a stalled handshake must report `no answer within 11s`. Keep transport timeouts above the 60-second monitor limit.
 - Do not put the raw check error into text that can become public. A test caught this once (`TestStatusPageShowsOnlyWhatIsPublic`).
 - `sqlite3 .lint fkey-indexes` reports `daily_rollups(monitor_id)` and `incident_monitors(incident_id)` as unindexed. Both are the leading column of a WITHOUT ROWID primary key, so the report is a false positive.
 - Do not undo a temporary test edit with `git checkout <file>` while that file has other uncommitted changes. It discarded a new migration once. Copy the file aside and copy it back.

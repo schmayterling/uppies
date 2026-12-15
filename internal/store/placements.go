@@ -72,6 +72,28 @@ func (s *Store) MonitorsByProject(ctx context.Context, projectID int64) ([]Place
 		where p.project_id = ? order by p.position, m.id`, projectID)
 }
 
+// PageMonitorStates loads only the fields needed to calculate a page's status.
+// Excluded monitors still matter because they can be the source of an incident.
+func (s *Store) PageMonitorStates(ctx context.Context, projectID int64) ([]PlacedMonitor, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		select m.id, m.paused, m.status, p.exclude_from_status
+		from page_monitors p join monitors m on m.id = p.monitor_id
+		where p.project_id = ?`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var monitors []PlacedMonitor
+	for rows.Next() {
+		var m PlacedMonitor
+		if err := rows.Scan(&m.ID, &m.Paused, &m.Tracker.Status, &m.ExcludeFromStatus); err != nil {
+			return nil, err
+		}
+		monitors = append(monitors, m)
+	}
+	return monitors, rows.Err()
+}
+
 // PlacedMonitors lists every monitor on every status page, page by page in each page's order.
 func (s *Store) PlacedMonitors(ctx context.Context) ([]PlacedMonitor, error) {
 	return s.placed(ctx, `

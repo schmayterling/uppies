@@ -670,15 +670,16 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 
 // kindLabels names each monitor kind in the form.
 var kindLabels = map[string]string{
-	check.KindHTTP:     "http or https request",
-	check.KindQUIC:     "quic",
-	check.KindTCP:      "tcp port",
-	check.KindSMTP:     "smtp",
-	check.KindPostgres: "postgresql",
-	check.KindDNS:      "dns name",
-	check.KindPing:     "ping",
-	check.KindPush:     "push",
-	check.KindGroup:    "group",
+	check.KindHTTP:      "http or https request",
+	check.KindQUIC:      "quic",
+	check.KindTCP:       "tcp port",
+	check.KindSMTP:      "smtp",
+	check.KindPostgres:  "postgresql",
+	check.KindDNS:       "dns name",
+	check.KindPing:      "ping",
+	check.KindContainer: "docker or podman container",
+	check.KindPush:      "push",
+	check.KindGroup:     "group",
 }
 
 // displayLabels says what each status page display shows.
@@ -693,7 +694,7 @@ var displayLabels = map[string]string{
 var kindIcons = map[string]string{
 	check.KindHTTP: "globe", check.KindTCP: "plug", check.KindDNS: "network",
 	check.KindPing: "activity", check.KindPush: "timer", check.KindQUIC: "network",
-	check.KindSMTP: "mail", check.KindPostgres: "plug", check.KindGroup: "folder",
+	check.KindSMTP: "mail", check.KindPostgres: "plug", check.KindGroup: "folder", check.KindContainer: "server",
 }
 
 var channelIcons = map[string]string{"webhook": "webhook", "discord": "discord", "slack": "hash", "email": "mail"}

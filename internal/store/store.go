@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 )
 
 // ErrNotFound is returned when a row asked for by id or slug does not exist.
@@ -600,7 +601,15 @@ create table monitor_group_members (
 ) strict, without rowid;
 create index monitor_group_members_member on monitor_group_members(member_id);
 `,
-	// Step 39 stores OIDC-linked identities and one-time login transactions.
+	// Step 39 adds Docker and Podman container monitors.
+	`
+alter table monitors rename column kind to previous_kind;
+alter table monitors add column kind text not null default 'http'
+	check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic', 'smtp', 'postgres', 'group', 'container'));
+update monitors set kind = previous_kind;
+alter table monitors drop column previous_kind;
+	`,
+	// Step 40 stores OIDC-linked identities and one-time login transactions.
 	`
 	create table if not exists oidc_identities (
 		identity_hash text primary key check (length(identity_hash) = 64),
@@ -623,7 +632,7 @@ create index monitor_group_members_member on monitor_group_members(member_id);
 	) strict;
 	create index if not exists oidc_transactions_expires on oidc_transactions(expires_at_ms);
 	`,
-	// Step 40 adds account roles, contact email, and password reset links.
+	// Step 41 adds account roles, contact email, and password reset links.
 	`
 	alter table users add column email text not null default '' check (length(email) <= 320);
 	alter table users add column role text not null default 'admin' check (role in ('admin', 'editor', 'viewer'));
@@ -635,7 +644,7 @@ create index monitor_group_members_member on monitor_group_members(member_id);
 	) strict;
 	create index password_resets_user on password_resets(user_id);
 	`,
-	// Step 41 makes the admin-interface theme personal to each account.
+	// Step 42 makes the admin-interface theme personal to each account.
 	`
 	alter table users add column theme text not null default 'auto' check (theme in ('auto', 'light', 'dark'));
 	alter table users add column accent_hue integer not null default 200 check (accent_hue between 0 and 360);
@@ -702,6 +711,9 @@ func (s *Store) migrate(ctx context.Context, path string) error {
 	legacyAuthSchema := (version == 27 || version == 28) &&
 		sqliteTableExists(ctx, s.db, "oidc_identities") &&
 		!sqliteColumnExists(ctx, s.db, "projects", "description")
+	oldVersionedAuthSchema := version >= 39 && version <= 41 &&
+		sqliteTableExists(ctx, s.db, "oidc_identities") &&
+		!sqliteHasContainerMonitors(ctx, s.db)
 
 	// Steps that rebuild a table need foreign keys switched off, and that
 	// setting cannot change inside a transaction. So every step runs on one
@@ -722,15 +734,32 @@ func (s *Store) migrate(ctx context.Context, path string) error {
 		}
 		version = 26
 	}
+	if oldVersionedAuthSchema {
+		// Before container monitors, this branch used versions 39–41 for OIDC,
+		// account ACL and appearance. Apply the upstream v39 migration, then
+		// translate the completed auth migrations to their new version numbers.
+		targetVersion := version
+		switch version {
+		case 40:
+			targetVersion = 41
+		case 41:
+			targetVersion = 42
+		}
+		if err = applyMigrationVersion(ctx, conn, 38, targetVersion); err != nil {
+			err = fmt.Errorf("schema step 39 compatibility migration: %w", err)
+		} else {
+			version = targetVersion
+		}
+	}
 	for step := version; step < len(migrations) && err == nil; step++ {
-		if step == 39 {
+		if step == 40 {
 			hasAccountACL, checkErr := sqliteHasAccountACL(ctx, conn)
 			if checkErr != nil {
 				err = checkErr
 				break
 			}
 			if hasAccountACL {
-				_, err = conn.ExecContext(ctx, "pragma user_version = 40")
+				_, err = conn.ExecContext(ctx, "pragma user_version = 41")
 				continue
 			}
 		}
@@ -751,6 +780,13 @@ func sqliteTableExists(ctx context.Context, q sqliteSchemaQueryer, table string)
 	var exists int
 	err := q.QueryRowContext(ctx, "select count(*) from sqlite_master where type = 'table' and name = ?", table).Scan(&exists)
 	return err == nil && exists == 1
+}
+
+func sqliteHasContainerMonitors(ctx context.Context, q sqliteSchemaQueryer) bool {
+	var definition string
+	err := q.QueryRowContext(ctx,
+		"select sql from sqlite_master where type = 'table' and name = 'monitors'").Scan(&definition)
+	return err == nil && strings.Contains(definition, "'container'")
 }
 
 func sqliteColumnExists(ctx context.Context, q sqliteSchemaQueryer, table, column string) bool {
@@ -795,17 +831,25 @@ func (s *Store) backup(ctx context.Context, target string) error {
 }
 
 func applyMigration(ctx context.Context, conn *sql.Conn, step int) error {
+	return applyMigrationVersion(ctx, conn, step, step+1)
+}
+
+func applyMigrationVersion(ctx context.Context, conn *sql.Conn, step, targetVersion int) error {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if err := runMigration(ctx, tx, step); err != nil {
+	if err := runMigrationToVersion(ctx, tx, step, targetVersion); err != nil {
 		return errors.Join(err, tx.Rollback())
 	}
 	return tx.Commit()
 }
 
 func runMigration(ctx context.Context, tx *sql.Tx, step int) error {
+	return runMigrationToVersion(ctx, tx, step, step+1)
+}
+
+func runMigrationToVersion(ctx context.Context, tx *sql.Tx, step, targetVersion int) error {
 	if _, err := tx.ExecContext(ctx, migrations[step]); err != nil {
 		return err
 	}
@@ -821,7 +865,7 @@ func runMigration(ctx context.Context, tx *sql.Tx, step int) error {
 		return errors.New("the step left rows that point at missing rows")
 	}
 	// PRAGMA takes no bound parameters. The value is a loop counter, not input.
-	_, err = tx.ExecContext(ctx, fmt.Sprintf("pragma user_version = %d", step+1))
+	_, err = tx.ExecContext(ctx, fmt.Sprintf("pragma user_version = %d", targetVersion))
 	return err
 }
 

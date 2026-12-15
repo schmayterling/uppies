@@ -1,13 +1,11 @@
-alter table users add column if not exists theme varchar(8) not null default 'auto';
-alter table users add column if not exists accent_hue integer not null default 200;
+alter table users add column if not exists email varchar(320) not null default '';
 
-update users set
-	theme = case (select value from instance_settings where `key` = 'theme')
-		when 'light' then 'light'
-		when 'dark' then 'dark'
-		else 'auto'
-	end,
-	accent_hue = cast(coalesce(
-		(select value from instance_settings where `key` = 'accent_hue'),
-		'200'
-	) as unsigned);
+alter table users add column if not exists role varchar(16) not null default 'admin';
+
+create table if not exists password_resets (
+	token_hash char(64) not null primary key,
+	user_id bigint not null,
+	expires_at_ms bigint not null,
+	key password_resets_user (user_id),
+	constraint password_reset_user foreign key (user_id) references users(id) on delete cascade
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;

@@ -154,22 +154,6 @@
 </div>
 
 {{if ne .Chrome.Role "viewer"}}
-<div class="pane" id="pane-delete" data-pane="delete">
-<section aria-labelledby="danger-heading">
-  <h2 id="danger-heading">delete this status page</h2>
-  <div class="panel list-row">
-    <span class="muted">deleting this status page also deletes its incidents and maintenance windows. its monitors stay available.</span>
-    <button class="button danger" type="button" data-open-dialog="delete-project">{{template "icon" "trash"}}delete status page</button>
-  </div>
-  <dialog id="delete-project" aria-labelledby="delete-project-heading">
-    <h2 id="delete-project-heading">delete {{.Project.Name}}?</h2>
-    <p>its incidents, maintenance windows and settings are deleted with it. its monitors stay under monitors. this cannot be undone.</p>
-    <form class="actions" method="post" action="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/delete">
-      <button class="button danger" type="submit">delete status page</button>
-      <button class="button quiet" type="button" data-close-dialog>cancel</button>
-    </form>
-  </dialog>
-</section>
-</div>
+{{template "delete-project" .}}
 {{end}}
 {{end}}

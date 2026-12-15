@@ -121,7 +121,7 @@ func (s *Server) handleSaveLogo(w http.ResponseWriter, r *http.Request) {
 }
 
 // saveInstanceImage stores or removes the install's favicon or logo from the
-// appearance form whose file field and remove box are named after the kind.
+// appearance form whose file field and remove button are named after the kind.
 func (s *Server) saveInstanceImage(w http.ResponseWriter, r *http.Request, kind string) {
 	page, err := s.instancePage(r, "appearance")
 	if err != nil {

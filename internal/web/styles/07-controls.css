@@ -83,7 +83,6 @@ select {
 .select-list [role="option"] { position: relative; display: flex; align-items: center; min-block-size: var(--field-height); padding-inline: var(--space-3) var(--space-6); border-radius: var(--radius-control); cursor: pointer; overflow-wrap: anywhere; }
 .select-list [role="option"].active {
   background: color-mix(in oklab, var(--accent) 20%, var(--elevated));
-  box-shadow: inset var(--space-0-5) 0 var(--accent);
 }
 .select:has(> .user-role-select) .select-list [role="option"].active { box-shadow: none; }
 @media (hover: hover) {
@@ -113,6 +112,8 @@ input[type="file"].file-native { position: absolute; inline-size: 1px; min-block
 .file .button { cursor: pointer; }
 .file-name { color: var(--muted); font-size: var(--text-ui); overflow-wrap: anywhere; }
 .file-chosen .file-name { color: var(--ink); }
+.srow-control:has(> button[name^="remove_"]) { flex-wrap: wrap; }
+.srow-control:has(> button[name^="remove_"]) .file:not(.file-chosen) .file-name { display: none; }
 /* with script, a date and time field is a button and a panel with a month in it */
 .datetime { position: relative; display: grid; }
 .datetime-button[aria-expanded="true"] .icon { rotate: none; }

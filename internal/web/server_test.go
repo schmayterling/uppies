@@ -734,6 +734,14 @@ func (s *site) upload(t *testing.T, client *http.Client, path string, files map[
 	return resp
 }
 
+func checkRemoveButton(t *testing.T, s *site, path, kind string) {
+	t.Helper()
+	_, html := s.get(t, s.admin, path)
+	if !strings.Contains(html, `type="submit" name="remove_`+kind+`" value="on"`) {
+		t.Errorf("%s missing remove %s button", path, kind)
+	}
+}
+
 func TestLogoAndFaviconUploads(t *testing.T) {
 	ctx := context.Background()
 	s := newSite(t)
@@ -747,6 +755,16 @@ func TestLogoAndFaviconUploads(t *testing.T) {
 	}
 	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><script>alert(1)</script></svg>`)
 	images := fmt.Sprintf("/admin/status-pages/%d/images", projectID)
+	settings := fmt.Sprintf("/admin/status-pages/%d/settings", projectID)
+	_, initial := s.get(t, s.admin, settings)
+	for _, want := range []string{`href="#pane-delete"`, `data-open-dialog="delete-project"`, fmt.Sprintf(`action="/admin/status-pages/%d/delete"`, projectID)} {
+		if !strings.Contains(initial, want) {
+			t.Errorf("settings missing %s", want)
+		}
+	}
+	if strings.Contains(initial, `name="remove_logo"`) || strings.Contains(initial, `name="remove_favicon"`) {
+		t.Error("settings offer to remove images before upload")
+	}
 
 	if resp := s.upload(t, s.anonymous, images, map[string][]byte{"logo": png}, nil); resp.Header.Get("Location") != "/admin/login" {
 		t.Fatalf("anonymous upload: got %d to %q, want a redirect to /admin/login", resp.StatusCode, resp.Header.Get("Location"))
@@ -767,6 +785,8 @@ func TestLogoAndFaviconUploads(t *testing.T) {
 	if resp := s.upload(t, s.admin, images, map[string][]byte{"logo": svg, "favicon": png}, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("upload: got %d, want 303", resp.StatusCode)
 	}
+	checkRemoveButton(t, s, settings, "logo")
+	checkRemoveButton(t, s, settings, "favicon")
 	_, page := s.get(t, s.anonymous, "/s/acme")
 	for _, want := range []string{`src="/s/acme/images/logo?v=`, `<link rel="icon" href="/s/acme/images/favicon?v=`} {
 		if !strings.Contains(page, want) {
@@ -848,6 +868,7 @@ func TestTheInstallHasAFaviconOfItsOwn(t *testing.T) {
 	if _, page := s.get(t, s.anonymous, "/s/acme"); !strings.Contains(page, `<link rel="icon" href="/favicon.ico?v=`) {
 		t.Error("a status page without its own favicon does not link the install's")
 	}
+	checkRemoveButton(t, s, "/admin/appearance", "favicon")
 	if resp := s.upload(t, s.admin, save, nil, map[string]string{"remove_favicon": "on"}); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("remove: got %d, want 303", resp.StatusCode)
 	}
@@ -917,6 +938,7 @@ func TestTheInstallLogoTakesTheStatusIconsPlaceOnThePublicList(t *testing.T) {
 	if !bytes.Equal(served, png) || !strings.Contains(resp.Header.Get("Content-Security-Policy"), "sandbox") {
 		t.Errorf("the logo must be served as uploaded and sandboxed, got %d bytes and policy %q", len(served), resp.Header.Get("Content-Security-Policy"))
 	}
+	checkRemoveButton(t, s, "/admin/appearance", "logo")
 	if resp := s.upload(t, s.admin, save, nil, map[string]string{"remove_logo": "on"}); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("remove: got %d, want 303", resp.StatusCode)
 	}

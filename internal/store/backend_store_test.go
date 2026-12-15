@@ -177,6 +177,16 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 				Published: true, StartedAtMs: now,
 			}, IncidentUpdate{Body: "Checking reports."}, now)
 			check(err)
+			states, err := s.PageMonitorStates(ctx, project)
+			check(err)
+			if len(states) != 1 || states[0].ID != monitor || states[0].Tracker.Status != health.Up || !states[0].ExcludeFromStatus {
+				t.Fatalf("unexpected badge monitor states: %+v", states)
+			}
+			summaries, err := s.PageIncidentSummaries(ctx, project, now)
+			check(err)
+			if len(summaries) != 1 || summaries[0].Title != "Investigating" || len(summaries[0].Updates) != 0 {
+				t.Fatalf("unexpected badge incident summaries: %+v", summaries)
+			}
 			counts, err := s.ActiveIncidentCounts(ctx, nil)
 			check(err)
 			if counts[project] != 1 {
@@ -194,9 +204,13 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 				t.Fatal("the monitor did not load its custom webhook body")
 			}
 
-			for _, kind := range []string{"quic", "smtp", "postgres"} {
+			for _, kind := range []string{"quic", "smtp", "postgres", "container"} {
+				target := "127.0.0.1:443"
+				if kind == "container" {
+					target = "local/web"
+				}
 				service := Monitor{
-					Name: kind, Kind: kind, Target: "127.0.0.1:443",
+					Name: kind, Kind: kind, Target: target,
 					IntervalS: 60, TimeoutMs: 1000, RetryIntervalS: 10, RecoveryChecks: 1,
 				}
 				service.ID, err = s.CreateMonitor(ctx, service, now)
