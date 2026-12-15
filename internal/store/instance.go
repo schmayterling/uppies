@@ -213,6 +213,9 @@ var ErrUsernameTaken = errors.New("username already in use")
 // ErrLastUser is returned when deleting the only account, which would lock everyone out.
 var ErrLastUser = errors.New("the last account cannot be deleted")
 
+// ErrLastAdmin is returned when changing or deleting the last administrator.
+var ErrLastAdmin = errors.New("the last administrator cannot be removed")
+
 // Users lists accounts, oldest first.
 func (s *Store) Users(ctx context.Context) ([]User, error) {
 	rows, err := s.db.QueryContext(ctx, "select id, username, email, role, theme, accent_hue, created_at_ms from users order by id")
@@ -299,6 +302,23 @@ func (s *Store) UpdateUserProfile(ctx context.Context, id int64, username string
 
 func (s *Store) updateUserFields(ctx context.Context, id int64, username, email, role string, updateEmail bool) error {
 	return s.write(ctx, func(tx *transaction) error {
+		if updateEmail {
+			var currentRole string
+			if err := tx.QueryRowContext(ctx, "select role from users where id = ?", id).Scan(&currentRole); errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			} else if err != nil {
+				return err
+			}
+			if currentRole == RoleAdmin && role != RoleAdmin {
+				var admins int
+				if err := tx.QueryRowContext(ctx, "select count(*) from users where role = ?", RoleAdmin).Scan(&admins); err != nil {
+					return err
+				}
+				if admins <= 1 {
+					return ErrLastAdmin
+				}
+			}
+		}
 		var result sql.Result
 		var err error
 		if !updateEmail {
@@ -325,12 +345,27 @@ func (s *Store) updateUserFields(ctx context.Context, id int64, username, email,
 // when it is the only account, and ErrNotFound when it does not exist.
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 	return s.write(ctx, func(tx *transaction) error {
+		var role string
+		if err := tx.QueryRowContext(ctx, "select role from users where id = ?", id).Scan(&role); errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
 		var count int
 		if err := tx.QueryRowContext(ctx, "select count(*) from users").Scan(&count); err != nil {
 			return err
 		}
 		if count <= 1 {
 			return ErrLastUser
+		}
+		if role == RoleAdmin {
+			var admins int
+			if err := tx.QueryRowContext(ctx, "select count(*) from users where role = ?", RoleAdmin).Scan(&admins); err != nil {
+				return err
+			}
+			if admins <= 1 {
+				return ErrLastAdmin
+			}
 		}
 		res, err := tx.ExecContext(ctx, "delete from users where id = ?", id)
 		if err != nil {

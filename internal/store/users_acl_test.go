@@ -39,6 +39,32 @@ func TestUserRolesAndProfileFields(t *testing.T) {
 	}
 }
 
+func TestCannotRemoveOrDemoteTheLastAdministrator(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	if _, err := s.CreateFirstUser(ctx, "admin", "hash", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateUserWithRole(ctx, "viewer", "", RoleViewer, "hash", 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateUser(ctx, 1, "admin", "", RoleEditor); !errors.Is(err, ErrLastAdmin) {
+		t.Fatalf("demote the only admin: %v, want ErrLastAdmin", err)
+	}
+	if err := s.DeleteUser(ctx, 1); !errors.Is(err, ErrLastAdmin) {
+		t.Fatalf("delete the only admin: %v, want ErrLastAdmin", err)
+	}
+	if err := s.UpdateUser(ctx, 2, "viewer", "", RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateUser(ctx, 1, "admin", "", RoleEditor); err != nil {
+		t.Fatalf("demote an admin when another admin remains: %v", err)
+	}
+	if err := s.DeleteUser(ctx, 2); !errors.Is(err, ErrLastAdmin) {
+		t.Fatalf("delete the remaining admin: %v, want ErrLastAdmin", err)
+	}
+}
+
 func TestUserAppearanceIsAccountScoped(t *testing.T) {
 	ctx := context.Background()
 	s := openTemp(t)

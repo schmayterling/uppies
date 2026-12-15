@@ -273,6 +273,25 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	}
 }
 
+func TestCannotDemoteTheLastAdministrator(t *testing.T) {
+	s := newSite(t)
+	ctx := context.Background()
+	adminID, _, err := s.store.UserPasswordHash(ctx, "may")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := s.post(t, s.admin, "/admin/users/"+int64Path(adminID), url.Values{
+		"username": {"may"}, "email": {""}, "role": {store.RoleEditor},
+	}, nil)
+	if response.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("demote last administrator: got %d, want 422", response.StatusCode)
+	}
+	user, err := s.store.UserByID(ctx, adminID)
+	if err != nil || user.Role != store.RoleAdmin {
+		t.Fatalf("last administrator changed: user=%+v err=%v", user, err)
+	}
+}
+
 func TestAdminCanManageRolesAndSetPasswords(t *testing.T) {
 	s := newSite(t)
 	ctx := context.Background()

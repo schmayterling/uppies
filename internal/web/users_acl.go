@@ -187,6 +187,8 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		err := s.store.UpdateUser(r.Context(), id, username, email, role)
 		if errors.Is(err, store.ErrUsernameTaken) {
 			problems["username"] = "another account already has this username."
+		} else if errors.Is(err, store.ErrLastAdmin) {
+			problems["role"] = "the last administrator cannot be demoted."
 		} else if err != nil {
 			s.fail(w, r, err)
 			return
@@ -261,6 +263,11 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteUser(r.Context(), id); errors.Is(err, store.ErrLastUser) {
 		s.renderUsersProblem(w, r, "delete", id, "", "", "", map[string]string{
 			"delete": "the last account cannot be removed.",
+		})
+		return
+	} else if errors.Is(err, store.ErrLastAdmin) {
+		s.renderUsersProblem(w, r, "delete", id, "", "", "", map[string]string{
+			"delete": "the last administrator cannot be removed.",
 		})
 		return
 	} else if err != nil {
@@ -455,26 +462,21 @@ func (s *Server) handleDeleteOwnUser(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	userID, _, ok, err := s.sessionUser(r)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
+	account, ok := requestAccount(r)
 	if !ok {
 		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 		return
 	}
-	user, err := s.store.UserByID(r.Context(), userID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if r.PostForm.Get("confirmation") != user.Username {
+	userID := account.user.ID
+	if r.PostForm.Get("confirmation") != account.user.Username {
 		s.renderProfileProblems(w, r, map[string]string{"delete": "type your exact username to confirm deletion."})
 		return
 	}
 	if err := s.store.DeleteUser(r.Context(), userID); errors.Is(err, store.ErrLastUser) {
 		s.renderProfileProblems(w, r, map[string]string{"delete": "the last account cannot be removed."})
+		return
+	} else if errors.Is(err, store.ErrLastAdmin) {
+		s.renderProfileProblems(w, r, map[string]string{"delete": "the last administrator cannot be removed."})
 		return
 	} else if err != nil {
 		s.fail(w, r, err)
