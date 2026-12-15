@@ -23,18 +23,14 @@ func rolePath(r *http.Request, suffix string) string {
 }
 
 func (s *Server) sessionRolePrefix(r *http.Request) (string, error) {
-	userID, _, ok, err := s.sessionUser(r)
+	account, ok, err := s.accountForRequest(r)
 	if err != nil {
 		return "", err
 	}
 	if !ok {
 		return "", store.ErrNotFound
 	}
-	user, err := s.store.UserByID(r.Context(), userID)
-	if err != nil {
-		return "", err
-	}
-	return rolePrefix(user.Role), nil
+	return rolePrefix(account.user.Role), nil
 }
 
 // roleResourceAliases redirects old admin URLs and mismatched role prefixes to
@@ -56,19 +52,15 @@ func (s *Server) roleResourceAliases(next http.Handler, resources ...string) htt
 				if legacyProjectsPath {
 					canonicalResource = "status-pages"
 				}
-				userID, _, ok, err := s.sessionUser(r)
+				account, ok, err := s.accountForRequest(r)
 				if err != nil {
 					s.fail(w, r, err)
 					return
 				}
 				role := store.RoleAdmin
 				if ok {
-					user, err := s.store.UserByID(r.Context(), userID)
-					if err != nil {
-						s.fail(w, r, err)
-						return
-					}
-					role = user.Role
+					role = account.user.Role
+					r = withRequestAccount(r, account)
 				} else if prefix != "/admin" || !legacyProjectsPath {
 					next.ServeHTTP(w, r)
 					return
