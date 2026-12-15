@@ -69,6 +69,12 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		Chrome: s.signInChrome(r, "reset password"),
 		Token:  r.PostForm.Get("token"),
 	}
+	if !s.resetAttempts.allowAttempt(clientAddress(r), s.now()) {
+		page.Problem = "too many reset attempts. wait five minutes before trying again."
+		w.Header().Set("Retry-After", "300")
+		s.render(w, r, http.StatusTooManyRequests, "reset_password.html", page)
+		return
+	}
 	password := r.PostForm.Get("password")
 	confirmation := r.PostForm.Get("confirmation")
 	switch {
@@ -79,9 +85,21 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 	case password != confirmation:
 		page.Problems = map[string]string{"confirmation": "the passwords do not match."}
 	default:
-		err := s.store.ConsumePasswordReset(r.Context(), hashToken(page.Token), hashPassword(password), s.now().UnixMilli())
+		tokenHash := hashToken(page.Token)
+		nowMs := s.now().UnixMilli()
+		valid, err := s.store.HasValidPasswordReset(r.Context(), tokenHash, nowMs)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if !valid {
+			page.Problem = "this reset link is invalid or has expired. ask an administrator for a new one."
+			break
+		}
+		err = s.store.ConsumePasswordReset(r.Context(), tokenHash, hashPassword(password), nowMs)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
+			// A second request may consume the link after the check above.
 			page.Problem = "this reset link is invalid or has expired. ask an administrator for a new one."
 		case err != nil:
 			s.fail(w, r, err)

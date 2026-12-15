@@ -121,8 +121,17 @@ func TestPasswordResetIsOneTimeExpiresAndRevokesSessions(t *testing.T) {
 	if err := s.CreatePasswordReset(ctx, userID, token, 2_000, 1_000); err != nil {
 		t.Fatal(err)
 	}
+	if valid, err := s.HasValidPasswordReset(ctx, token, 1_999); err != nil || !valid {
+		t.Fatalf("live reset token: valid=%t err=%v", valid, err)
+	}
+	if valid, err := s.HasValidPasswordReset(ctx, token, 2_000); err != nil || valid {
+		t.Fatalf("expired reset token: valid=%t err=%v", valid, err)
+	}
 	if err := s.ConsumePasswordReset(ctx, token, "reset-hash", 1_999); err != nil {
 		t.Fatal(err)
+	}
+	if valid, err := s.HasValidPasswordReset(ctx, token, 1_999); err != nil || valid {
+		t.Fatalf("consumed reset token remains valid: valid=%t err=%v", valid, err)
 	}
 	if _, hash, err := s.UserPasswordHash(ctx, "may"); err != nil || hash != "reset-hash" {
 		t.Fatalf("reset password hash = %q, err=%v", hash, err)

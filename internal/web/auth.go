@@ -20,9 +20,10 @@ const (
 	sessionLifetime = 30 * 24 * time.Hour
 	minPasswordLen  = 10
 
-	maxLoginFailures   = 5
-	loginAttemptWindow = 5 * time.Minute
-	maxOIDCStarts      = 10
+	maxLoginFailures         = 5
+	loginAttemptWindow       = 5 * time.Minute
+	maxOIDCStarts            = 10
+	maxPasswordResetAttempts = 5
 	// maxTrackedClients bounds the limiter's memory. Past it, old entries are dropped.
 	maxTrackedClients = 10_000
 )
@@ -52,6 +53,22 @@ func (l *attemptLimiter) recordAttempt(client string, now time.Time) {
 		clear(l.attempts)
 	}
 	l.attempts[client] = append(l.recent(client, now), now)
+}
+
+// allowAttempt atomically records one attempt unless the client reached its limit.
+func (l *attemptLimiter) allowAttempt(client string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	recent := l.recent(client, now)
+	if len(recent) >= l.limit {
+		l.attempts[client] = recent
+		return false
+	}
+	if _, exists := l.attempts[client]; !exists && len(l.attempts) >= maxTrackedClients {
+		clear(l.attempts)
+	}
+	l.attempts[client] = append(recent, now)
+	return true
 }
 
 // recent returns client's attempts inside the window. The caller holds mu.

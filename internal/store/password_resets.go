@@ -35,6 +35,16 @@ func (s *Store) DeletePasswordReset(ctx context.Context, tokenHash string) error
 	return err
 }
 
+// HasValidPasswordReset reports whether an unexpired reset token is outstanding.
+// ConsumePasswordReset still checks it atomically when committing the password.
+func (s *Store) HasValidPasswordReset(ctx context.Context, tokenHash string, nowMs int64) (bool, error) {
+	var exists bool
+	err := s.db.QueryRowContext(ctx,
+		"select exists (select 1 from password_resets where token_hash = ? and expires_at_ms > ?)",
+		tokenHash, nowMs).Scan(&exists)
+	return exists, err
+}
+
 // ConsumePasswordReset sets the password once and ends every existing session.
 func (s *Store) ConsumePasswordReset(ctx context.Context, tokenHash, passwordHash string, nowMs int64) error {
 	return s.write(ctx, func(tx *transaction) error {

@@ -457,6 +457,25 @@ func TestAdminEmailsOneTimePasswordResetLink(t *testing.T) {
 	}
 }
 
+func TestPasswordResetRateLimitsInvalidTokens(t *testing.T) {
+	s := newSite(t)
+	s.resetAttempts = newAttemptLimiter(2)
+	form := url.Values{
+		"token":        {strings.Repeat("x", 43)},
+		"password":     {"a-long-enough-password"},
+		"confirmation": {"a-long-enough-password"},
+	}
+	for i := 0; i < 2; i++ {
+		if response := s.post(t, s.anonymous, "/admin/reset-password", form, nil); response.StatusCode != http.StatusUnprocessableEntity {
+			t.Fatalf("invalid reset attempt %d: got %d, want 422", i+1, response.StatusCode)
+		}
+	}
+	response := s.post(t, s.anonymous, "/admin/reset-password", form, nil)
+	if response.StatusCode != http.StatusTooManyRequests || response.Header.Get("Retry-After") != "300" {
+		t.Fatalf("over-limit reset attempt: got %d with Retry-After %q", response.StatusCode, response.Header.Get("Retry-After"))
+	}
+}
+
 func int64Path(id int64) string {
 	return strconv.FormatInt(id, 10)
 }
