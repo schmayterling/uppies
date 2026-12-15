@@ -196,7 +196,7 @@ func TestRoleAuthorizationAndViewerReadOnlyUI(t *testing.T) {
 	status, page = s.get(t, viewer, "/viewer/monitors/"+int64Path(monitorID))
 	if status != http.StatusOK || strings.Contains(page, "https://example.test") ||
 		strings.Contains(page, `action="/admin/monitors/`) || strings.Contains(page, `name="target"`) ||
-		!strings.Contains(page, `shown on <a href="/admin/projects/`+int64Path(projectID)+`">Status</a>`) {
+		!strings.Contains(page, `shown on <a href="/viewer/status-pages/`+int64Path(projectID)+`">Status</a>`) {
 		t.Fatalf("viewer monitor detail is not read-only or exposes monitor configuration: status=%d page=%q", status, page)
 	}
 	for _, path := range []string{
