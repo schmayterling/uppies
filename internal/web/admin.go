@@ -101,7 +101,9 @@ func (s *Server) adminChrome(r *http.Request, title string) chrome {
 		strings.HasPrefix(r.URL.Path, "/viewer/profile") {
 		c.Nav.Section = "profile"
 	}
-	if userID, _, ok, err := s.sessionUser(r); err != nil {
+	if account, ok := requestAccount(r); ok {
+		c.Role = account.user.Role
+	} else if userID, _, ok, err := s.sessionUser(r); err != nil {
 		s.log.Error("load signed-in user for navigation", "path", r.URL.Path, "error", err)
 	} else if ok {
 		if user, err := s.store.UserByID(r.Context(), userID); err != nil {

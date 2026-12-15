@@ -85,6 +85,11 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 			if sessionUser != user {
 				t.Fatalf("session owner = %d, want %d", sessionUser, user)
 			}
+			sessionAccount, err := s.SessionAccount(ctx, "test session", now)
+			check(err)
+			if sessionAccount.ID != user || sessionAccount.Role != RoleAdmin {
+				t.Fatalf("session account = %+v, want admin %d", sessionAccount, user)
+			}
 			check(s.LinkOIDCIdentity(ctx, user, "https://issuer.example.test", "subject-1", "", now))
 			oidcUser, err := s.OIDCUser(ctx, "https://issuer.example.test", "subject-1")
 			check(err)

@@ -78,6 +78,18 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+type authenticatedAccountKey struct{}
+
+type authenticatedAccount struct {
+	user      store.User
+	tokenHash string
+}
+
+func requestAccount(r *http.Request) (authenticatedAccount, bool) {
+	account, ok := r.Context().Value(authenticatedAccountKey{}).(authenticatedAccount)
+	return account, ok
+}
+
 // signedIn reports whether the request carries a live session.
 func (s *Server) signedIn(r *http.Request) (bool, error) {
 	_, _, ok, err := s.sessionUser(r)
@@ -87,6 +99,9 @@ func (s *Server) signedIn(r *http.Request) (bool, error) {
 // sessionUser returns the account behind the request's session and the hash
 // of its session token. ok is false when there is no live session.
 func (s *Server) sessionUser(r *http.Request) (userID int64, tokenHash string, ok bool, err error) {
+	if account, ok := requestAccount(r); ok {
+		return account.user.ID, account.tokenHash, true, nil
+	}
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil {
 		return 0, "", false, nil
@@ -102,20 +117,24 @@ func (s *Server) sessionUser(r *http.Request) (userID int64, tokenHash string, o
 // requireRoles admits signed-in users with one of the listed roles.
 func (s *Server) requireRoles(next http.HandlerFunc, roles ...string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		userID, _, ok, err := s.sessionUser(r)
+		cookie, err := r.Cookie(sessionCookie)
 		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if !ok {
 			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 			return
 		}
-		user, err := s.store.UserByID(r.Context(), userID)
+		tokenHash := hashToken(cookie.Value)
+		user, err := s.store.SessionAccount(r.Context(), tokenHash, s.now().UnixMilli())
+		if errors.Is(err, store.ErrNotFound) {
+			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+			return
+		}
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
+		r = r.WithContext(context.WithValue(r.Context(), authenticatedAccountKey{}, authenticatedAccount{
+			user: user, tokenHash: tokenHash,
+		}))
 		for _, role := range roles {
 			if user.Role == role {
 				next(w, r)

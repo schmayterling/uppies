@@ -287,18 +287,13 @@ type profilePage struct {
 }
 
 func (s *Server) profilePage(r *http.Request) (profilePage, error) {
-	userID, _, ok, err := s.sessionUser(r)
-	if err != nil {
-		return profilePage{}, err
-	}
+	account, ok := requestAccount(r)
 	if !ok {
 		return profilePage{}, store.ErrNotFound
 	}
+	userID := account.user.ID
 	page := profilePage{Chrome: s.adminChrome(r, "profile"), OIDCEnabled: s.oidc != nil}
-	page.User, err = s.store.UserByID(r.Context(), userID)
-	if err != nil {
-		return page, err
-	}
+	page.User = account.user
 	passwordHash, err := s.store.PasswordHashByID(r.Context(), userID)
 	if err != nil {
 		return page, err

@@ -68,6 +68,20 @@ func (s *Store) SessionUser(ctx context.Context, tokenHash string, nowMs int64) 
 	return userID, err
 }
 
+// SessionAccount returns the account behind a live session, or ErrNotFound.
+func (s *Store) SessionAccount(ctx context.Context, tokenHash string, nowMs int64) (User, error) {
+	var user User
+	err := s.db.QueryRowContext(ctx, `
+		select users.id, users.username, users.email, users.role, users.theme, users.accent_hue, users.created_at_ms
+		from sessions join users on users.id = sessions.user_id
+		where sessions.token_hash = ? and sessions.expires_at_ms > ?`, tokenHash, nowMs).
+		Scan(&user.ID, &user.Username, &user.Email, &user.Role, &user.Theme, &user.AccentHue, &user.CreatedAtMs)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	return user, err
+}
+
 // DeleteSession ends a session.
 func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
 	_, err := s.db.ExecContext(ctx, "delete from sessions where token_hash = ?", tokenHash)
