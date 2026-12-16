@@ -28,15 +28,20 @@
   <table class="dense project-rows">
     <thead><tr><th scope="col">monitor</th><th scope="col">state</th><th scope="col">last {{len (index .Monitors 0).Days}} days</th><th scope="col" class="number">uptime</th><th scope="col">last check</th><th scope="col" class="number">response time</th></tr></thead>
     <tbody>
+      {{$showDetails := .Chrome.CanViewMonitorDetails}}
       {{range .Monitors}}
       <tr>
         <th scope="row">
           <a class="with-icon" href="{{$.Chrome.RolePrefix}}/monitors/{{.ID}}" title="{{.Name}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a>
-          {{template "monitor-target-note" (pair .Monitor .Category)}}
+          {{if $showDetails}}
+            {{template "monitor-target-note" (pair .Monitor .Category)}}
+          {{else if .Category}}
+            {{template "table-note" .Category}}
+          {{end}}
         </th>
         <td class="condition">
           {{template "state" .}}
-          {{if and .LastError (eq .State "down")}}{{template "table-note" .LastError}}{{end}}
+          {{if and $showDetails .LastError (eq .State "down")}}{{template "table-note" .LastError}}{{end}}
           {{if .CertExpiresAtMs}}{{template "table-note" (printf "days until certificate expiry: %d" (daysUntil .CertExpiresAtMs))}}{{end}}
         </td>
         {{template "table-uptime" .}}

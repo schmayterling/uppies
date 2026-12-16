@@ -2,8 +2,11 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-/* no rubber-band bounce past the ends of the page, the sidebar or a scrolling table */
-html, body, .sidebar, .table-scroll, .heat-scroll, dialog { overscroll-behavior: none; }
+/* Keep the page, sidebar and dialogs from bouncing at their edges. */
+html, body, .sidebar, dialog { overscroll-behavior: none; }
+
+/* Tables and calendars scroll sideways. Vertical gestures should scroll the page. */
+.table-scroll, .heat-scroll { overscroll-behavior-x: none; }
 
 body {
   margin: 0;

@@ -21,6 +21,8 @@ Last run: 2026-12-15, build, vet and race tests passed for schema 39.
 
 Each line names how it was verified.
 
+- Viewers can see monitor names, categories and outages. Only admins and editors see targets and raw check errors. `TestRoleAuthorizationAndViewerReadOnlyUI` checks the overview, monitor list, monitor detail, status page and timeline with distinct errors for the first and latest failed checks.
+
 - Schema 39 adds Docker and Podman monitors (issue 56). Operators configure engine aliases so monitor writers cannot select arbitrary sockets or URLs. Fixture tests cover inspection, connection reuse, socket isolation, timeouts and redaction. Form and API tests passed. SQLite and Turso SQLite upgrades from version 38 preserved all 15 demo monitors and 3,757 checks in each database.
 - Docker 26.1.5 and Podman 5.4.2 on Debian 13 passed 56 scheduled checks over Unix sockets and local TCP and HTTPS relays. The checks covered independent health changes, pause, stop, restart, removal, replacement and a certificate hostname mismatch. The monitor status and saved check agreed in each case.
 - Schema 38 adds group monitors (issue 8). A group combines the confirmed states of its members, and a monitor can belong to several groups. With the `any` rule the group is down when any counted member is down, and with `all` only when every counted member is down. Paused members and members still unknown are not counted, and a group with no counted member records nothing. The check's latency is the slowest up member's last latency, and its error names the down members. Groups cannot contain groups, and changing a group to another kind clears its members. The form has a members list and a "group is down when" select, and the API has `member_ids` and `group_rule`. Verified by engine tests for each rule and the error text, form and API tests, each new rule seen failing when broken, the backend workflow on fresh SQLite, Turso SQLite, PostgreSQL 18, MariaDB 11.4 and TursoPG, and a populated schema 37 to 38 upgrade of the demo data on all five, which kept 15 monitors and every check and then saved a new group with members.
@@ -221,7 +223,7 @@ Each line names how it was verified.
 - 2026-11-23: The incident history shows one calendar year at a time, in the project's timezone.
 - 2026-11-23: Look settings that a form does not send keep their value, so older forms and scripts still save.
 
-- 2026-11-23: There are no roles. Every account can manage everything. Roles wait for a real need.
+- 2026-11-23 (superseded by PR #47): There are no roles. Every account can manage everything. Roles wait for a real need.
 - 2026-11-23: Maintenance windows stay on each status page's own page, because a window belongs to one status page.
 - 2026-11-23: The sidebar's width is the one animated size in the app. Everything else animates only opacity, colour and scale.
 - 2026-11-23: A measurement taken in a background browser tab can show a transition's start value, because the tab draws no frames. Finish the animations before reading sizes.

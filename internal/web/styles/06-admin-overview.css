@@ -64,7 +64,7 @@ table.dense tbody th a, .quiet-link { display: inline-block; min-block-size: var
   [data-sidebar="rail"] .nav-heading::after { opacity: 0; }
   [data-sidebar="rail"] .sidebar .wordmark { position: static; visibility: visible; }
   .shell { display: block; }
-  .sidebar { position: static; block-size: auto; gap: 0; padding-block: 0; border-inline-end: 0; border-block-end: 1px solid var(--border); }
+  .sidebar { position: static; block-size: auto; overscroll-behavior-y: auto; gap: 0; padding-block: 0; border-inline-end: 0; border-block-end: 1px solid var(--border); }
   .sidebar-head .wordmark { min-inline-size: 0; min-block-size: var(--control-height-touch); }
   .sidebar-head .nav-label { overflow: hidden; text-overflow: ellipsis; }
   .has-script .sidebar-head .sidebar-menu { display: inline-flex; flex: none; block-size: var(--control-height-touch); border-color: transparent; }

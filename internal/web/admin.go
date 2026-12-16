@@ -195,6 +195,10 @@ func (s *Server) pagesByMonitor(ctx context.Context) (map[int64][]store.Project,
 	return pages, nil
 }
 
+func (c chrome) CanViewMonitorDetails() bool {
+	return c.Role == store.RoleAdmin || c.Role == store.RoleEditor
+}
+
 func monitorRows(monitors []store.Monitor) []monitorRow {
 	rows := make([]monitorRow, 0, len(monitors))
 	for _, m := range monitors {
@@ -257,6 +261,7 @@ func (s *Server) dashboard(r *http.Request) (dashboardPage, error) {
 		}
 	}
 	listed := make(map[int64]bool)
+	showDetails := page.Chrome.CanViewMonitorDetails()
 	for _, row := range monitorRows(monitors) {
 		switch {
 		case row.Paused:
@@ -264,13 +269,15 @@ func (s *Server) dashboard(r *http.Request) (dashboardPage, error) {
 		case row.State == stateDown:
 			page.Down++
 			item := attentionItem{
-				State: stateDown, Text: row.Name + " is down", Note: row.LastError,
+				State: stateDown, Text: row.Name + " is down",
 				Href: fmt.Sprintf("%s/monitors/%d", page.Chrome.RolePrefix, row.ID),
 			}
 			if draftID, drafted := draftOf[row.ID]; drafted {
 				listed[draftID] = true
 				item.Note = "unpublished incident draft"
 				item.Href = fmt.Sprintf("/admin/incidents/%d", draftID)
+			} else if showDetails {
+				item.Note = row.LastError
 			}
 			page.Attention = append(page.Attention, item)
 		case row.State == stateOK:
@@ -648,7 +655,11 @@ func (s *Server) projectPage(r *http.Request) (projectPage, error) {
 		events = events[:timelinePageSize]
 		page.OlderID = events[timelinePageSize-1].ID
 	}
+	showDetails := page.Chrome.CanViewMonitorDetails()
 	for _, e := range events {
+		if e.MonitorID.Valid && !showDetails {
+			e.Detail = ""
+		}
 		page.Events = append(page.Events, eventRow{Event: e, Word: eventWords[e.Kind]})
 	}
 	return page, nil

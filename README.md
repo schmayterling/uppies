@@ -2,7 +2,7 @@
 
 uppies is a self-hosted uptime monitor with **a public status page for each project**. the same monitor can appear on several pages, and the homepage shows uptime and recent incidents across them.
 
-[see it live](https://status.ryana.dev/) • [try the demo](https://tryuppies.ryana.dev/) • [user guide](https://uppies.ryana.dev/docs/) • [api reference](https://uppies.ryana.dev/api/)
+[see it live](https://status.ryana.dev/) • [try the demo](https://tryuppies.ryana.dev/) • [user guide](https://uppies.ryana.dev/docs/) • [api reference](https://uppies.ryana.dev/api/) •  [join the discord](https://discord.gg/k2fbt8aCc2)
 
 ![Uppies homepage with uptime bars for Linkbed, Pawl and Domains](docs/status-page.png)
 
