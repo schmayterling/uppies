@@ -46,3 +46,23 @@ func TestRunStopsWhenMonitorLoadingFails(t *testing.T) {
 		t.Fatal("server stayed up after the monitor engine stopped")
 	}
 }
+
+func TestResolveVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		buildTime string
+		module    string
+		want      string
+	}{
+		{"build-time value wins", "v1.2.3", "v1.0.0", "v1.2.3"},
+		{"module version", "", "v1.0.0", "v1.0.0"},
+		{"devel module version", "", "(devel)", "dev"},
+		{"no version at all", "", "", "dev"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveVersion(tc.buildTime, tc.module); got != tc.want {
+				t.Fatalf("resolveVersion(%q, %q) = %q, want %q", tc.buildTime, tc.module, got, tc.want)
+			}
+		})
+	}
+}
