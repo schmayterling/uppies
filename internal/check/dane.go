@@ -40,6 +40,13 @@ type tlsaRecord struct {
 	data         []byte
 }
 
+// ownedRecord is a TLSA record kept with the lower-cased name it arrived under,
+// until the CNAME chains in the same answer say whether that name counts.
+type ownedRecord struct {
+	owner  string
+	record tlsaRecord
+}
+
 // errDANEMismatch is the timeline error when no TLSA record accepts the presented certificates.
 var errDANEMismatch = errors.New("certificate does not match the tlsa records")
 
@@ -239,33 +246,70 @@ func lookupTLSA(ctx context.Context, name string) ([]tlsaRecord, error) {
 	if err := parser.SkipAllQuestions(); err != nil {
 		return nil, err
 	}
-	var records []tlsaRecord
+	var owned []ownedRecord
+	aliases := map[string]string{}
 	for {
 		resource, err := parser.AnswerHeader()
 		if errors.Is(err, dnsmessage.ErrSectionDone) {
-			return records, nil
+			break
 		}
 		if err != nil {
 			return nil, err
 		}
-		// The answer may also hold the CNAMEs and signatures that lead to the TLSA records.
-		if resource.Type != typeTLSA || resource.Class != dnsmessage.ClassINET {
+		if resource.Class != dnsmessage.ClassINET {
 			if err := parser.SkipAnswer(); err != nil {
 				return nil, err
 			}
 			continue
 		}
-		unknown, err := parser.UnknownResource()
-		if err != nil {
-			return nil, err
+		switch resource.Type {
+		case typeTLSA:
+			unknown, err := parser.UnknownResource()
+			if err != nil {
+				return nil, err
+			}
+			if len(unknown.Data) < 4 {
+				continue
+			}
+			owned = append(owned, ownedRecord{
+				owner: strings.ToLower(resource.Name.String()),
+				record: tlsaRecord{
+					usage: unknown.Data[0], selector: unknown.Data[1], matchingType: unknown.Data[2], data: unknown.Data[3:],
+				},
+			})
+		case dnsmessage.TypeCNAME:
+			cname, err := parser.CNAMEResource()
+			if err != nil {
+				return nil, err
+			}
+			aliases[strings.ToLower(resource.Name.String())] = strings.ToLower(cname.CNAME.String())
+		default:
+			// The answer may also hold signatures that lead to the TLSA records.
+			if err := parser.SkipAnswer(); err != nil {
+				return nil, err
+			}
 		}
-		if len(unknown.Data) < 4 {
-			continue
-		}
-		records = append(records, tlsaRecord{
-			usage: unknown.Data[0], selector: unknown.Data[1], matchingType: unknown.Data[2], data: unknown.Data[3:],
-		})
 	}
+	// A TLSA record counts only under the queried name or a name it reaches
+	// through the CNAMEs in this answer, so follow each alias chain from the
+	// queried name before taking any records.
+	allowed := map[string]bool{strings.ToLower(queryName.String()): true}
+	for changed := true; changed; {
+		changed = false
+		for owner, target := range aliases {
+			if allowed[owner] && !allowed[target] {
+				allowed[target] = true
+				changed = true
+			}
+		}
+	}
+	var records []tlsaRecord
+	for _, record := range owned {
+		if allowed[record.owner] {
+			records = append(records, record.record)
+		}
+	}
+	return records, nil
 }
 
 // tlsaQuery builds a recursive query with the DNSSEC OK and AD bits set, so a validating
@@ -363,6 +407,8 @@ func exchangeOn(conn net.Conn, network string, query []byte, id uint16, question
 }
 
 // answersQuery reports whether message is a response to the query with this ID and question.
+// DNS names are case-insensitive (RFC 4343), and a resolver may randomize the case
+// of the name it echoes back, so the names are compared without regard to case.
 func answersQuery(message []byte, id uint16, question dnsmessage.Question) bool {
 	var parser dnsmessage.Parser
 	header, err := parser.Start(message)
@@ -370,5 +416,6 @@ func answersQuery(message []byte, id uint16, question dnsmessage.Question) bool 
 		return false
 	}
 	answered, err := parser.Question()
-	return err == nil && answered == question
+	return err == nil && answered.Type == question.Type && answered.Class == question.Class &&
+		strings.EqualFold(answered.Name.String(), question.Name.String())
 }

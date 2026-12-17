@@ -41,6 +41,16 @@ type fakeTLSAServer struct {
 	strayFirst bool
 	// onlyStray sends the strayAnswers over UDP and never the real answer.
 	onlyStray bool
+	// strayTCP answers TCP with the first stray answer instead of the real one.
+	strayTCP bool
+	// upperCaseName changes only the case of the question name in answers, as a
+	// resolver doing 0x20 randomization would.
+	upperCaseName bool
+	// aliases are CNAME records (owner, target) sent with every answer. An empty
+	// owner is the question's name.
+	aliases [][2]string
+	// otherOwner puts the TLSA records under this name instead of the question's.
+	otherOwner string
 }
 
 // strayAnswers each spoil one part of an answer, so it no longer answers the query that was sent.
@@ -102,7 +112,11 @@ func (f fakeTLSAServer) start(t *testing.T) string {
 				conn.Close()
 				continue
 			}
-			answer := f.answer(t, query, false, nil)
+			var spoil func(*dnsmessage.Header, *dnsmessage.Question)
+			if f.strayTCP {
+				spoil = strayAnswers[0]
+			}
+			answer := f.answer(t, query, false, spoil)
 			conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(answer))), answer...))
 			conn.Close()
 		}
@@ -129,6 +143,9 @@ func (f fakeTLSAServer) answer(t *testing.T, query []byte, truncated bool, spoil
 	if spoil != nil {
 		spoil(&reply, &question)
 	}
+	if f.upperCaseName {
+		question.Name = dnsmessage.MustNewName(strings.ToUpper(question.Name.String()))
+	}
 	builder := dnsmessage.NewBuilder(nil, reply)
 	if err := builder.StartQuestions(); err != nil {
 		t.Error(err)
@@ -140,8 +157,22 @@ func (f fakeTLSAServer) answer(t *testing.T, query []byte, truncated bool, spoil
 		t.Error(err)
 	}
 	if !truncated {
+		for _, alias := range f.aliases {
+			owner := question.Name
+			if alias[0] != "" {
+				owner = dnsmessage.MustNewName(alias[0])
+			}
+			header := dnsmessage.ResourceHeader{Name: owner, Type: dnsmessage.TypeCNAME, Class: dnsmessage.ClassINET, TTL: 60}
+			if err := builder.CNAMEResource(header, dnsmessage.CNAMEResource{CNAME: dnsmessage.MustNewName(alias[1])}); err != nil {
+				t.Error(err)
+			}
+		}
 		for _, r := range f.records {
-			resource := dnsmessage.ResourceHeader{Name: question.Name, Type: typeTLSA, Class: dnsmessage.ClassINET, TTL: 60}
+			owner := question.Name
+			if f.otherOwner != "" {
+				owner = dnsmessage.MustNewName(f.otherOwner)
+			}
+			resource := dnsmessage.ResourceHeader{Name: owner, Type: typeTLSA, Class: dnsmessage.ClassINET, TTL: 60}
 			data := append([]byte{r.usage, r.selector, r.matchingType}, r.data...)
 			if err := builder.UnknownResource(resource, dnsmessage.UnknownResource{Type: typeTLSA, Data: data}); err != nil {
 				t.Error(err)
@@ -320,6 +351,43 @@ func TestRunHTTPWithDANE(t *testing.T) {
 			leaf: leaf, leafKey: leafKey,
 			dns: fakeTLSAServer{
 				authenticated: true, truncateUDP: true,
+				records: []tlsaRecord{{3, 1, 1, sha256Of(leaf.RawSubjectPublicKeyInfo)}},
+			},
+			wantOK: true,
+		},
+		{
+			name: "an answer whose question name differs only in case passes",
+			leaf: leaf, leafKey: leafKey,
+			dns: fakeTLSAServer{
+				authenticated: true, upperCaseName: true,
+				records: []tlsaRecord{{3, 1, 1, sha256Of(leaf.RawSubjectPublicKeyInfo)}},
+			},
+			wantOK: true,
+		},
+		{
+			name: "an answer to a different query over TCP fails",
+			leaf: leaf, leafKey: leafKey,
+			dns: fakeTLSAServer{
+				authenticated: true, truncateUDP: true, strayTCP: true,
+				records: []tlsaRecord{{3, 1, 1, sha256Of(leaf.RawSubjectPublicKeyInfo)}},
+			},
+			wantError: "the nameserver answered a different query",
+		},
+		{
+			name: "a TLSA record under an unrelated name is not trusted",
+			leaf: leaf, leafKey: leafKey,
+			dns: fakeTLSAServer{
+				authenticated: true, otherOwner: "_443._tcp.other.example.test.",
+				records: []tlsaRecord{{3, 1, 1, sha256Of(leaf.RawSubjectPublicKeyInfo)}},
+			},
+			wantError: "no dnssec-validated tlsa records for _PORT._tcp.127.0.0.1",
+		},
+		{
+			name: "a TLSA record under a CNAME target passes",
+			leaf: leaf, leafKey: leafKey,
+			dns: fakeTLSAServer{
+				authenticated: true, otherOwner: "other.example.test.",
+				aliases: [][2]string{{"", "other.example.test."}},
 				records: []tlsaRecord{{3, 1, 1, sha256Of(leaf.RawSubjectPublicKeyInfo)}},
 			},
 			wantOK: true,
