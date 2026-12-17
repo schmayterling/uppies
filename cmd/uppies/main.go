@@ -28,6 +28,9 @@ const (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "import-kuma" {
+		os.Exit(importKuma(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "reset-password" {
 		os.Exit(resetPassword(os.Args[2:]))
 	}
@@ -39,7 +42,7 @@ func main() {
 	smtpFrom := flag.String("smtp-from", "", "sender address for email and password-reset messages")
 	demoData := flag.Bool("demo", false, "fill an empty database with demo data that shows every part of the interface")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: uppies [flags]\n       uppies reset-password [flags] username\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: uppies [flags]\n       uppies reset-password [flags] username\n       uppies import-kuma [flags] backup\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
