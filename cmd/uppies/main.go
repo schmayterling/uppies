@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 
@@ -27,6 +28,31 @@ const (
 	heartbeatEvery = time.Minute
 )
 
+// version can be set at build time with -ldflags "-X main.version=v1.2.3".
+// When it is empty, the module version embedded by the Go toolchain is used.
+var version string
+
+// resolveVersion picks the version to report: an explicit build-time value
+// first, then the module version from the build info, then "dev" for local
+// builds that carry neither.
+func resolveVersion(buildTime, module string) string {
+	if buildTime != "" {
+		return buildTime
+	}
+	if module != "" && module != "(devel)" {
+		return module
+	}
+	return "dev"
+}
+
+func currentVersion() string {
+	module := ""
+	if info, ok := debug.ReadBuildInfo(); ok {
+		module = info.Main.Version
+	}
+	return resolveVersion(version, module)
+}
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "reset-password" {
 		os.Exit(resetPassword(os.Args[2:]))
@@ -38,11 +64,16 @@ func main() {
 	smtpAddr := flag.String("smtp-addr", "", "host:port of an smtp server for email and password-reset messages")
 	smtpFrom := flag.String("smtp-from", "", "sender address for email and password-reset messages")
 	demoData := flag.Bool("demo", false, "fill an empty database with demo data that shows every part of the interface")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "usage: uppies [flags]\n       uppies reset-password [flags] username\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if *showVersion {
+		fmt.Printf("uppies %s\n", currentVersion())
+		return
+	}
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	oidcConfig := identity.Config{
