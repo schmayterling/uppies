@@ -95,3 +95,38 @@ func TestAPITokenGrantsExpireAtTheDeadlineAndFollowTheOwner(t *testing.T) {
 		t.Fatalf("deleted owner: err=%v, want ErrNotFound", err)
 	}
 }
+
+func TestAPITokenStopsWorkingWhileItsOwnerIsNotAnAdmin(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	if err := s.CreateUser(ctx, "owner", "fixture", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateUser(ctx, "other", "fixture", 1); err != nil {
+		t.Fatal(err)
+	}
+	userID, _, err := s.UserPasswordHash(ctx, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("demoted token fixture"))
+	hash := hex.EncodeToString(sum[:])
+	const permission = "monitors:read"
+	if err := s.CreateAPIToken(ctx, userID, "build", hash, 1000, 2000, []string{permission}); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"editor", "viewer"} {
+		if err := s.UpdateUser(ctx, userID, "owner", "", role); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.APITokenAllows(ctx, hash, permission, 1500); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s owner: err=%v, want ErrNotFound", role, err)
+		}
+	}
+	if err := s.UpdateUser(ctx, userID, "owner", "", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.APITokenAllows(ctx, hash, permission, 1500); !ok || err != nil {
+		t.Fatalf("admin again: allowed=%v err=%v", ok, err)
+	}
+}

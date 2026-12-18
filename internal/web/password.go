@@ -36,7 +36,11 @@ func hashPassword(password string) string {
 }
 
 // verifyPassword reports whether password matches a hash from hashPassword.
+var verifySlots = make(chan struct{}, 4)
+
 func verifyPassword(hash, password string) (bool, error) {
+	verifySlots <- struct{}{}
+	defer func() { <-verifySlots }()
 	parts := strings.Split(hash, "$")
 	if len(parts) != 6 || parts[0] != "argon2id" {
 		return false, errBadHash

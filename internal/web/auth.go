@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ const (
 	minPasswordLen  = 10
 
 	maxLoginFailures         = 5
+	maxUserLoginFailures     = 20
 	loginAttemptWindow       = 5 * time.Minute
 	maxOIDCStarts            = 10
 	maxPasswordResetAttempts = 5
@@ -39,24 +41,39 @@ func newAttemptLimiter(limit int) *attemptLimiter {
 	return &attemptLimiter{attempts: make(map[string][]time.Time), limit: limit}
 }
 
+func limiterKey(client string) string {
+	addr, err := netip.ParseAddr(client)
+	if err != nil || addr.Unmap().Is4() {
+		return client
+	}
+	prefix, err := addr.Prefix(64)
+	if err != nil {
+		return client
+	}
+	return prefix.String()
+}
+
 // blocked reports whether client has used up its attempts.
 func (l *attemptLimiter) blocked(client string, now time.Time) bool {
+	client = limiterKey(client)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return len(l.recent(client, now)) >= l.limit
 }
 
 func (l *attemptLimiter) recordAttempt(client string, now time.Time) {
+	client = limiterKey(client)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.attempts) >= maxTrackedClients {
-		clear(l.attempts)
+	if _, exists := l.attempts[client]; !exists {
+		l.makeRoom(now)
 	}
 	l.attempts[client] = append(l.recent(client, now), now)
 }
 
 // allowAttempt atomically records one attempt unless the client reached its limit.
 func (l *attemptLimiter) allowAttempt(client string, now time.Time) bool {
+	client = limiterKey(client)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	recent := l.recent(client, now)
@@ -64,11 +81,25 @@ func (l *attemptLimiter) allowAttempt(client string, now time.Time) bool {
 		l.attempts[client] = recent
 		return false
 	}
-	if _, exists := l.attempts[client]; !exists && len(l.attempts) >= maxTrackedClients {
-		clear(l.attempts)
+	if _, exists := l.attempts[client]; !exists {
+		l.makeRoom(now)
 	}
 	l.attempts[client] = append(recent, now)
 	return true
+}
+
+func (l *attemptLimiter) makeRoom(now time.Time) {
+	if len(l.attempts) < maxTrackedClients {
+		return
+	}
+	for client := range l.attempts {
+		if len(l.recent(client, now)) == 0 {
+			delete(l.attempts, client)
+		}
+	}
+	if len(l.attempts) >= maxTrackedClients {
+		clear(l.attempts)
+	}
 }
 
 // recent returns client's attempts inside the window. The caller holds mu.
@@ -325,7 +356,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	username := strings.TrimSpace(r.PostForm.Get("username"))
 	page := credentialsPage{Chrome: s.signInChrome(r, "sign in"), Username: username, OIDCEnabled: s.oidc != nil}
 	client := clientAddress(r)
-	if s.loginAttempts.blocked(client, s.now()) {
+	userKey := "user:" + strings.ToLower(username)
+	if s.loginAttempts.blocked(client, s.now()) || s.userLoginAttempts.blocked(userKey, s.now()) {
 		page.Problem = "too many failed attempts. wait five minutes and try again."
 		w.Header().Set("Retry-After", "300")
 		s.render(w, r, http.StatusTooManyRequests, "login.html", page)
@@ -349,6 +381,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if unknownUser || passwordDisabled || !matches {
 		s.loginAttempts.recordAttempt(client, s.now())
+		s.userLoginAttempts.recordAttempt(userKey, s.now())
 		page.Problem = "that username and password do not match."
 		s.render(w, r, http.StatusUnauthorized, "login.html", page)
 		return
