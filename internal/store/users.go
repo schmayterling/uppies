@@ -119,14 +119,14 @@ func (s *Store) SessionUser(ctx context.Context, tokenHash string, nowMs int64) 
 // SessionAccount returns the account behind a live session, or ErrNotFound.
 func (s *Store) SessionAccount(ctx context.Context, tokenHash string, nowMs int64) (User, error) {
 	var user User
-	var expiresAtMs, lastSeenMs int64
+	var expiresAtMs, lastSeenMs, enrolledAtMs int64
 	err := s.db.QueryRowContext(ctx, `
 		select users.id, users.username, users.email, users.role, users.theme, users.accent_hue, users.created_at_ms,
-			sessions.expires_at_ms, sessions.last_seen_at_ms
+			sessions.expires_at_ms, sessions.last_seen_at_ms, users.totp_enrolled_at_ms
 		from sessions join users on users.id = sessions.user_id
 		where sessions.token_hash = ?`, tokenHash).
 		Scan(&user.ID, &user.Username, &user.Email, &user.Role, &user.Theme, &user.AccentHue, &user.CreatedAtMs,
-			&expiresAtMs, &lastSeenMs)
+			&expiresAtMs, &lastSeenMs, &enrolledAtMs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -136,6 +136,7 @@ func (s *Store) SessionAccount(ctx context.Context, tokenHash string, nowMs int6
 	if !sessionLive(nowMs, expiresAtMs, lastSeenMs) {
 		return User{}, ErrNotFound
 	}
+	user.MFAEnrolled = enrolledAtMs != 0
 	if sessionShouldTouch(nowMs, lastSeenMs) {
 		s.touchSession(ctx, tokenHash, nowMs)
 	}

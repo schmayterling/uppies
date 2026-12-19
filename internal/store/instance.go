@@ -205,6 +205,9 @@ type User struct {
 	Theme       string
 	AccentHue   int
 	CreatedAtMs int64
+	// MFAEnrolled is populated only by SessionAccount (the request path);
+	// other loaders leave it false. Used for the mandatory-admin gate.
+	MFAEnrolled bool
 }
 
 // ErrUsernameTaken is returned when a username is already in use.
