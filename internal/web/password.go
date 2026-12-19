@@ -23,6 +23,18 @@ const (
 	argonSaltLen   = 16
 )
 
+// Envelope for stored parameters accepted at verify time: generous headroom
+// over the current cost for future raises, but bounded so a tampered hash
+// row cannot force excessive allocation or CPU on the login path (AUTH-20).
+const (
+	maxArgonMemoryKiB = 256 * 1024 // 256 MiB vs current 19 MiB
+	maxArgonPasses    = 10         // vs current 2
+	maxArgonThreads   = 8          // vs current 1
+	minArgonSaltLen   = 8          // vs current 16; also rejects empty salt
+	minArgonKeyLen    = 16         // vs current 32; also rejects empty key
+	maxArgonKeyLen    = 64
+)
+
 var errBadHash = errors.New("stored password hash is malformed")
 
 // hashPassword returns "argon2id$<memory>$<passes>$<threads>$<salt>$<key>".
@@ -52,6 +64,13 @@ func verifyPassword(hash, password string) (bool, error) {
 	}
 	want, err := base64.RawStdEncoding.DecodeString(parts[5])
 	if err != nil {
+		return false, errBadHash
+	}
+	if memory == 0 || memory > maxArgonMemoryKiB ||
+		passes == 0 || passes > maxArgonPasses ||
+		threads == 0 || threads > maxArgonThreads ||
+		len(salt) < minArgonSaltLen ||
+		len(want) < minArgonKeyLen || len(want) > maxArgonKeyLen {
 		return false, errBadHash
 	}
 	got := argon2.IDKey([]byte(password), salt, passes, memory, threads, uint32(len(want)))
