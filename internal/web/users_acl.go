@@ -326,7 +326,9 @@ func (s *Server) handleAdminSetPassword(w http.ResponseWriter, r *http.Request) 
 		w.Header().Set("Retry-After", "300")
 		problems["current"] = "too many failed attempts. wait five minutes and try again."
 	case stepUpSSOOnly:
-		problems["current"] = "this admin has no local password to confirm with."
+		// SSO-only admin: fresh IdP assertion first, then resubmit.
+		s.startOIDCFlowAction(w, r, me, "/admin/users", "stepup", "", "")
+		return
 	case stepUpBad:
 		problems["current"] = "confirm your current password."
 	}

@@ -190,7 +190,8 @@ func (s *Server) handleCreateAPIToken(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusTooManyRequests
 		page.Problems["current"] = "too many failed attempts. wait five minutes and try again."
 	case stepUpSSOOnly:
-		page.Problems["current"] = "this admin has no local password to confirm with."
+		s.startOIDCFlowAction(w, r, userID, "/admin/api-tokens", "stepup", "", "")
+		return
 	case stepUpBad:
 		page.Problems["current"] = "confirm your current password."
 	}
@@ -295,7 +296,8 @@ func (s *Server) handleAPITokenPermissions(w http.ResponseWriter, r *http.Reques
 			status = http.StatusTooManyRequests
 			page.Problems["current"] = "too many failed attempts. wait five minutes and try again."
 		} else if outcome == stepUpSSOOnly {
-			page.Problems["current"] = "this admin has no local password to confirm with."
+			s.startOIDCFlowAction(w, r, userID, fmt.Sprintf("/admin/api-tokens/%d", id), "stepup", "", "")
+			return
 		}
 		s.render(w, r, status, "api_tokens.html", page)
 		return
@@ -352,7 +354,8 @@ func (s *Server) handleRevokeAPIToken(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusTooManyRequests
 			page.Problems["current"] = "too many failed attempts. wait five minutes and try again."
 		} else if outcome == stepUpSSOOnly {
-			page.Problems["current"] = "this admin has no local password to confirm with."
+			s.startOIDCFlowAction(w, r, userID, fmt.Sprintf("/admin/api-tokens/%d", id), "stepup", "", "")
+			return
 		}
 		s.render(w, r, status, "api_tokens.html", page)
 		return

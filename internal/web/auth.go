@@ -154,6 +154,17 @@ func (s *Server) checkStepUp(r *http.Request, userID int64) (stepUpOutcome, erro
 		return stepUpBad, err
 	}
 	if hash == store.OIDCPasswordDisabledHash {
+		// SSO-only account: a fresh IdP step-up proof is the
+		// re-authentication (single-use, AUTH-06).
+		if cookie, err := r.Cookie(stepUpCookie); err == nil && cookie.Value != "" {
+			used, err := s.store.ConsumeAuthStepUp(r.Context(), userID, hashToken(cookie.Value), s.now().UnixMilli())
+			if err != nil {
+				return stepUpBad, err
+			}
+			if used {
+				return stepUpOK, nil
+			}
+		}
 		return stepUpSSOOnly, nil
 	}
 	client := s.clientAddress(r)
