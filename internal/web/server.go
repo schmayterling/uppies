@@ -262,6 +262,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	signedIn("POST /admin/profile/mfa/disable", s.handleMFADisable)
 	signedIn("POST /admin/profile/mfa/recovery", s.handleMFARecovery)
 	signedIn("POST /admin/profile/delete", s.handleDeleteOwnUser)
+	signedIn("POST /admin/profile/sessions/revoke", s.handleRevokeSession)
+	signedIn("POST /admin/profile/sessions/revoke-others", s.handleRevokeOtherSessions)
 	signedIn("POST /admin/auth/oidc/link", s.handleOIDCLinkStart)
 	signedIn("POST /admin/auth/oidc/unlink", s.handleOIDCUnlink)
 	for _, profileRoute := range []struct {
@@ -283,6 +285,8 @@ func (s *Server) Handler() (http.Handler, error) {
 		registerProfile("POST "+profile+"/mfa/disable", s.handleMFADisable)
 		registerProfile("POST "+profile+"/mfa/recovery", s.handleMFARecovery)
 		registerProfile("POST "+profile+"/delete", s.handleDeleteOwnUser)
+		registerProfile("POST "+profile+"/sessions/revoke", s.handleRevokeSession)
+		registerProfile("POST "+profile+"/sessions/revoke-others", s.handleRevokeOtherSessions)
 		registerProfile("POST "+profileRoute.prefix+"/auth/oidc/link", s.handleOIDCLinkStart)
 		registerProfile("POST "+profileRoute.prefix+"/auth/oidc/unlink", s.handleOIDCUnlink)
 	}

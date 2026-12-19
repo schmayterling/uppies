@@ -407,6 +407,8 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 type profilePage struct {
 	Chrome           chrome
 	User             store.User
+	Sessions         []store.SessionInfo
+	CurrentTokenHash string
 	MFAEnrolled      bool
 	MFAKeyConfigured bool
 	OIDCEnabled      bool
@@ -430,6 +432,11 @@ func (s *Server) profilePage(r *http.Request) (profilePage, error) {
 		return page, err
 	}
 	page.PasswordDisabled = passwordHash == store.OIDCPasswordDisabledHash
+	page.CurrentTokenHash = account.tokenHash
+	page.Sessions, err = s.store.UserSessions(r.Context(), userID, s.now().UnixMilli())
+	if err != nil {
+		return page, err
+	}
 	page.MFAKeyConfigured = s.mfaKey != nil
 	if state, err := s.store.MFAState(r.Context(), userID); err == nil {
 		page.MFAEnrolled = state.Enrolled()
@@ -453,6 +460,10 @@ func (s *Server) profilePage(r *http.Request) (profilePage, error) {
 		page.Notice = "your account was removed."
 	case "mfa-disabled":
 		page.Notice = "two-factor authentication was disabled. other sessions were signed out."
+	case "session-revoked":
+		page.Notice = "that session was signed out."
+	case "sessions-revoked":
+		page.Notice = "your other sessions were signed out."
 	}
 	switch r.URL.Query().Get("oidc") {
 	case "failed":
@@ -642,6 +653,63 @@ func (s *Server) handleDeleteOwnUser(w http.ResponseWriter, r *http.Request) {
 	s.auditAuth(r, "user_deleted", userID, "success", "", "target_user_id", userID, "username", account.user.Username)
 	s.expireSessionCookie(w, r)
 	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+}
+
+// handleRevokeSession ends one of the signed-in user's own sessions
+// (AUTH-08 session management).
+func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
+	userID, _, ok, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !ok {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.store.RevokeSession(r.Context(), userID, r.PostForm.Get("token_hash")); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			s.renderProfileProblems(w, r, map[string]string{"sessions": "that session is already gone."})
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+	s.auditAuth(r, "session_revoked", userID, "success", "")
+	profile, err := s.profilePathForUserID(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, profile+"?done=session-revoked", http.StatusSeeOther)
+}
+
+// handleRevokeOtherSessions signs out every other session of the user.
+func (s *Server) handleRevokeOtherSessions(w http.ResponseWriter, r *http.Request) {
+	userID, tokenHash, ok, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !ok {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	if err := s.store.RevokeOtherSessions(r.Context(), userID, tokenHash); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditAuth(r, "sessions_revoked", userID, "success", "")
+	profile, err := s.profilePathForUserID(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, profile+"?done=sessions-revoked", http.StatusSeeOther)
 }
 
 func (s *Server) expireSessionCookie(w http.ResponseWriter, r *http.Request) {

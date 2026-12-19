@@ -351,7 +351,7 @@ func (s *Server) startSession(ctx context.Context, w http.ResponseWriter, r *htt
 	token := rand.Text()
 	now := s.now()
 	expires := now.Add(sessionLifetime)
-	if err := s.store.CreateSession(ctx, hashToken(token), userID, now.UnixMilli(), expires.UnixMilli()); err != nil {
+	if err := s.store.CreateSessionInfo(ctx, hashToken(token), userID, now.UnixMilli(), expires.UnixMilli(), s.clientAddress(r), r.UserAgent()); err != nil {
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{

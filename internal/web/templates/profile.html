@@ -86,6 +86,33 @@
   </form>
   {{end}}
 
+  <h2 class="group-title" id="sessions-heading">signed-in sessions</h2>
+  {{with index .Problems "sessions"}}<p class="problem">{{.}}</p>{{end}}
+  {{if .Sessions}}
+  <div class="group">
+    {{range .Sessions}}
+    <div class="srow">
+      <span class="srow-copy"><span>{{if eq .TokenHash $.CurrentTokenHash}}this device{{else}}signed in <time datetime="{{rfc3339 .CreatedAtMs}}">{{local $.Chrome.Location .CreatedAtMs}}</time>{{end}}</span><small>last active <time datetime="{{rfc3339 .LastSeenAtMs}}">{{local $.Chrome.Location .LastSeenAtMs}}</time> · expires <time datetime="{{rfc3339 .ExpiresAtMs}}">{{local $.Chrome.Location .ExpiresAtMs}}</time>{{if .IPAddress}} · {{.IPAddress}}{{end}}{{if .UserAgent}} · {{.UserAgent}}{{end}}</small></span>
+      {{if ne .TokenHash $.CurrentTokenHash}}
+      <span class="srow-control">
+        <form method="post" action="{{$.Chrome.ProfilePath}}/sessions/revoke">
+          <input type="hidden" name="token_hash" value="{{.TokenHash}}">
+          <button class="button quiet" type="submit">revoke</button>
+        </form>
+      </span>
+      {{end}}
+    </div>
+    {{end}}
+  </div>
+  {{if gt (len .Sessions) 1}}
+  <form method="post" action="{{.Chrome.ProfilePath}}/sessions/revoke-others">
+    <div class="savebar"><button class="button" type="submit">sign out all other sessions</button></div>
+  </form>
+  {{end}}
+  {{else}}
+  <p class="muted">no other sessions.</p>
+  {{end}}
+
   {{if .OIDCEnabled}}
   <h2 class="group-title" id="sso-heading">single sign-on</h2>
   <p class="muted">Linking requires your current Uppies password and a fresh sign-in at the identity provider.</p>
