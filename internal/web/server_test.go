@@ -2169,6 +2169,9 @@ func TestPushTokenRegenerateInvalidatesPreviousURL(t *testing.T) {
 	if _, js := s.get(t, s.anonymous, "/static/admin.js"); !strings.Contains(js, `endsWith("/push-token")`) {
 		t.Error("admin.js does not canonicalize the push-token URL after a regenerate render")
 	}
+	if _, js := s.get(t, s.anonymous, "/static/admin.js"); !strings.Contains(js, `scrollRestoration = "manual"`) {
+		t.Error("admin.js does not take manual scroll control on pane pages (reload jump)")
+	}
 	if resp := s.post(t, s.anonymous, "/push/"+token1, nil, nil); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("old token after regenerate: got %d, want 404", resp.StatusCode)
 	}
