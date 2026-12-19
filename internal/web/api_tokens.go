@@ -178,6 +178,27 @@ func (s *Server) handleCreateAPIToken(w http.ResponseWriter, r *http.Request) {
 		s.renderAPITokenList(w, r, http.StatusUnprocessableEntity, page)
 		return
 	}
+	outcome, err := s.checkStepUp(r, userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	status := http.StatusUnprocessableEntity
+	switch outcome {
+	case stepUpLimited:
+		w.Header().Set("Retry-After", "300")
+		status = http.StatusTooManyRequests
+		page.Problems["current"] = "too many failed attempts. wait five minutes and try again."
+	case stepUpSSOOnly:
+		s.startOIDCFlowAction(w, r, userID, "/admin/api-tokens", "stepup", "", "")
+		return
+	case stepUpBad:
+		page.Problems["current"] = "confirm your current password."
+	}
+	if len(page.Problems) != 0 {
+		s.renderAPITokenList(w, r, status, page)
+		return
+	}
 
 	var random [apiTokenBytes]byte
 	rand.Read(random[:])
@@ -190,6 +211,7 @@ func (s *Server) handleCreateAPIToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.auditAuth(r, "api_token_created", userID, "success", "", "token_name", page.Name, "permissions", permissions, "expires_at_ms", expiresMs)
 	page.Secret, page.ExpiresMs = secret, expiresMs
 	s.render(w, r, http.StatusCreated, "api_tokens.html", page)
 }
@@ -245,10 +267,50 @@ func (s *Server) handleAPITokenPermissions(w http.ResponseWriter, r *http.Reques
 		s.render(w, r, http.StatusUnprocessableEntity, "api_tokens.html", page)
 		return
 	}
+	userID, _, signedIn, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !signedIn {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	outcome, err := s.checkStepUp(r, userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	switch outcome {
+	case stepUpOK:
+	default:
+		page, err := s.apiTokenDetail(r)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		status := http.StatusUnprocessableEntity
+		page.Problems = map[string]string{"current": "confirm your current password."}
+		if outcome == stepUpLimited {
+			w.Header().Set("Retry-After", "300")
+			status = http.StatusTooManyRequests
+			page.Problems["current"] = "too many failed attempts. wait five minutes and try again."
+		} else if outcome == stepUpSSOOnly {
+			s.startOIDCFlowAction(w, r, userID, fmt.Sprintf("/admin/api-tokens/%d", id), "stepup", "", "")
+			return
+		}
+		s.render(w, r, status, "api_tokens.html", page)
+		return
+	}
 	if err := s.store.SetAPITokenPermissions(r.Context(), id, s.now().UnixMilli(), permissions); err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	actorID := int64(0)
+	if account, ok := requestAccount(r); ok {
+		actorID = account.user.ID
+	}
+	s.auditAuth(r, "api_token_permissions_updated", actorID, "success", "", "token_id", id, "permissions", permissions)
 	http.Redirect(w, r, fmt.Sprintf("/admin/api-tokens/%d?saved=1", id), http.StatusSeeOther)
 }
 
@@ -259,9 +321,53 @@ func (s *Server) handleRevokeAPIToken(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	userID, _, signedIn, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !signedIn {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	outcome, err := s.checkStepUp(r, userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	switch outcome {
+	case stepUpOK:
+	default:
+		page, err := s.apiTokenDetail(r)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		status := http.StatusUnprocessableEntity
+		page.Problems = map[string]string{"current": "confirm your current password."}
+		if outcome == stepUpLimited {
+			w.Header().Set("Retry-After", "300")
+			status = http.StatusTooManyRequests
+			page.Problems["current"] = "too many failed attempts. wait five minutes and try again."
+		} else if outcome == stepUpSSOOnly {
+			s.startOIDCFlowAction(w, r, userID, fmt.Sprintf("/admin/api-tokens/%d", id), "stepup", "", "")
+			return
+		}
+		s.render(w, r, status, "api_tokens.html", page)
+		return
+	}
 	if err := s.store.RevokeAPIToken(r.Context(), id, s.now().UnixMilli()); err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	actorID := int64(0)
+	if account, ok := requestAccount(r); ok {
+		actorID = account.user.ID
+	}
+	s.auditAuth(r, "api_token_revoked", actorID, "success", "", "token_id", id)
 	http.Redirect(w, r, "/admin/api-tokens?revoked=1", http.StatusSeeOther)
 }

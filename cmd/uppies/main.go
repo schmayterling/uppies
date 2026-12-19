@@ -31,6 +31,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "reset-password" {
 		os.Exit(resetPassword(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "reset-mfa" {
+		os.Exit(resetMFA(os.Args[2:]))
+	}
 	addr := flag.String("addr", ":8080", "address to listen on")
 	dbBackend := flag.String("db-backend", os.Getenv("UPPIES_DB_BACKEND"), "sqlite (default), postgres, mariadb, turso-sqlite, or tursopg")
 	dbPath := flag.String("db", "uppies.db", "database file for sqlite and turso-sqlite")
@@ -39,7 +42,7 @@ func main() {
 	smtpFrom := flag.String("smtp-from", "", "sender address for email and password-reset messages")
 	demoData := flag.Bool("demo", false, "fill an empty database with demo data that shows every part of the interface")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: uppies [flags]\n       uppies reset-password [flags] username\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: uppies [flags]\n       uppies reset-password [flags] username\n       uppies reset-mfa [flags] username\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -53,6 +56,9 @@ func main() {
 	}
 	oidcAllowedDomains := os.Getenv("UPPIES_OIDC_ALLOWED_DOMAINS")
 	publicURL := os.Getenv("UPPIES_PUBLIC_URL")
+	trustedProxies := os.Getenv("UPPIES_TRUSTED_PROXIES")
+	setupToken := os.Getenv("UPPIES_SETUP_TOKEN")
+	mfaKey := os.Getenv("UPPIES_MFA_ENCRYPTION_KEY")
 	mailer, err := newMailer(*smtpAddr, *smtpFrom)
 	if err != nil {
 		log.Error("uppies cannot start", "error", err)
@@ -60,47 +66,59 @@ func main() {
 	}
 	dsn := os.Getenv("UPPIES_DATABASE_URL")
 	if err := run(*addr, store.Backend(*dbBackend), *dbPath, dsn, *heartbeatURL, *demoData,
-		oidcConfig, oidcAllowedDomains, publicURL, mailer, log); err != nil {
+		oidcConfig, oidcAllowedDomains, publicURL, trustedProxies, setupToken, mfaKey, mailer, log); err != nil {
 		log.Error("uppies stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-// resetPassword runs "uppies reset-password", which sets a new random
-// password for an account and prints it. It returns the exit code.
-func resetPassword(args []string) int {
-	flags := flag.NewFlagSet("reset-password", flag.ContinueOnError)
+// cliStore parses the shared -db/-db-backend flags of the one-shot
+// account commands and opens their database. A zero exit code means
+// the store is open and username is the single positional argument;
+// otherwise the caller returns that code directly (usage and errors
+// are already printed). The caller owns closing the store.
+func cliStore(args []string, name, about string) (*store.Store, string, int) {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	dbBackend := flags.String("db-backend", os.Getenv("UPPIES_DB_BACKEND"), "sqlite (default), postgres, mariadb, turso-sqlite, or tursopg")
 	dbPath := flags.String("db", "uppies.db", "database file for sqlite and turso-sqlite")
 	flags.Usage = func() {
-		fmt.Fprintf(flags.Output(), "usage: uppies reset-password [flags] username\n\n"+
-			"Sets a new random password for the account, signs it out on every device and prints the password.\n"+
-			"Point it at the same database as the server, for example -db /data/uppies.db in the container.\n\n")
+		fmt.Fprintf(flags.Output(), "usage: uppies %s [flags] username\n\n"+about+"\n"+
+			"Point it at the same database as the server, for example -db /data/uppies.db in the container.\n\n", name)
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
-		return 2
+		return nil, "", 2
 	}
 	if flags.NArg() != 1 {
 		flags.Usage()
-		return 2
+		return nil, "", 2
 	}
-	username := flags.Arg(0)
 	backend := store.Backend(*dbBackend)
 	// Opening a file that does not exist would create an empty database, and
 	// the account would then seem not to exist.
 	if backend == "" || backend == store.SQLite || backend == store.TursoSQLite {
 		if _, err := os.Stat(*dbPath); err != nil {
 			fmt.Fprintf(os.Stderr, "uppies: no database at %s. pass -db with the server's database file.\n", *dbPath)
-			return 1
+			return nil, "", 1
 		}
 	}
-	ctx := context.Background()
-	st, err := store.OpenBackend(ctx, backend, *dbPath, os.Getenv("UPPIES_DATABASE_URL"))
+	st, err := store.OpenBackend(context.Background(), backend, *dbPath, os.Getenv("UPPIES_DATABASE_URL"))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "uppies: open the database: %v\n", err)
-		return 1
+		return nil, "", 1
 	}
+	return st, flags.Arg(0), 0
+}
+
+// resetPassword runs "uppies reset-password", which sets a new random
+// password for an account and prints it. It returns the exit code.
+func resetPassword(args []string) int {
+	st, username, code := cliStore(args, "reset-password",
+		"Sets a new random password for the account, signs it out on every device and prints the password.")
+	if code != 0 {
+		return code
+	}
+	ctx := context.Background()
 	password, err := web.ResetPassword(ctx, st, username)
 	if err := errors.Join(err, st.Close()); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -112,6 +130,30 @@ func resetPassword(args []string) int {
 	}
 	fmt.Printf("new password for %s: %s\n", username, password)
 	fmt.Println("the account is signed out everywhere. sign in with this password, then change it under profile.")
+	return 0
+}
+
+// resetMFA runs "uppies reset-mfa", the break-glass path for a lost
+// authenticator (or a lost MFA encryption key): it clears the
+// account's two-factor enrollment and signs it out everywhere.
+// It returns the exit code.
+func resetMFA(args []string) int {
+	st, username, code := cliStore(args, "reset-mfa",
+		"Clears the account's two-factor authentication enrollment and signs it out on every device. The account can re-enroll from its profile afterwards.")
+	if code != 0 {
+		return code
+	}
+	ctx := context.Background()
+	err := web.ResetMFA(ctx, st, username)
+	if err := errors.Join(err, st.Close()); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			fmt.Fprintf(os.Stderr, "uppies: no account is named %q.\n", username)
+		} else {
+			fmt.Fprintf(os.Stderr, "uppies: reset two-factor authentication: %v\n", err)
+		}
+		return 1
+	}
+	fmt.Printf("two-factor authentication reset for %s. the account is signed out everywhere; sign in with its password and re-enroll from the profile.\n", username)
 	return 0
 }
 
@@ -138,7 +180,7 @@ func newMailer(addr, from string) (*alert.Mailer, error) {
 	}, nil
 }
 
-func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, demoData bool, oidcConfig identity.Config, oidcAllowedDomains, publicURL string, mailer *alert.Mailer, log *slog.Logger) (err error) {
+func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, demoData bool, oidcConfig identity.Config, oidcAllowedDomains, publicURL, trustedProxies, setupToken, mfaKey string, mailer *alert.Mailer, log *slog.Logger) (err error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -172,7 +214,7 @@ func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, d
 
 	checks := engine.New(st, log, mailer)
 	site, err := web.NewWithOptions(st, log, checks.Reload, mailer, web.Options{
-		OIDC: oidcProvider, OIDCAllowedDomains: oidcAllowedDomains, PublicURL: publicURL,
+		OIDC: oidcProvider, OIDCAllowedDomains: oidcAllowedDomains, PublicURL: publicURL, TrustedProxies: trustedProxies, SetupToken: setupToken, MFAEncryptionKey: mfaKey,
 	})
 	if err != nil {
 		return err

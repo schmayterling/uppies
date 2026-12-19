@@ -58,3 +58,11 @@ The `discord` icon in `internal/web/static/icons.svg` comes from Simple Icons,
 https://simpleicons.org, which is released under CC0 1.0 Universal. The
 Discord mark itself is a trademark of its owner and is used only to label the
 Discord alert channel.
+
+## Common password list
+
+`internal/web/common_passwords.txt` is a curated selection of commonly
+used and previously breached passwords, compiled from widely published
+top-password corpora (for example the rockyou top-password lists and
+Have I Been Pwned top-passwords data). Entries are single words drawn
+from those public lists; no third-party code is included.

@@ -11,7 +11,7 @@ import (
 //go:embed schema/*.sql
 var backendSchemas embed.FS
 
-const backendSchemaVersion = 43
+const backendSchemaVersion = 46
 
 const schemaTable = `create table if not exists uppies_schema (
 	id integer primary key check (id = 1),
@@ -124,6 +124,13 @@ func (s *Store) applyBackendSchema(ctx context.Context, q queries) error {
 			}
 			version = target
 			continue
+		}
+		if target == 46 && version > 0 {
+			// Hash legacy plaintext push tokens before v46 drops
+			// the column (same interlock as the SQLite loop).
+			if err := backfillPushTokens(ctx, q); err != nil {
+				return fmt.Errorf("hash legacy push tokens before schema v46: %w", err)
+			}
 		}
 		if err := applySchemaFile(ctx, q, filename); err != nil {
 			return err

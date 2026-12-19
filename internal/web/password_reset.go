@@ -14,6 +14,9 @@ import (
 
 const passwordResetLifetime = 30 * time.Minute
 
+// emailChangeLifetime bounds a pending two-address email change (AUTH-14).
+const emailChangeLifetime = 24 * time.Hour
+
 func normalizePublicURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -69,7 +72,8 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		Chrome: s.signInChrome(r, "reset password"),
 		Token:  r.PostForm.Get("token"),
 	}
-	if !s.resetAttempts.allowAttempt(clientAddress(r), s.now()) {
+	if !s.resetAttempts.allowAttempt(s.clientAddress(r), s.now()) {
+		s.auditAuth(r, "password_reset", 0, "throttled", "rate_limited")
 		page.Problem = "too many reset attempts. wait five minutes before trying again."
 		w.Header().Set("Retry-After", "300")
 		s.render(w, r, http.StatusTooManyRequests, "reset_password.html", page)
@@ -79,9 +83,10 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 	confirmation := r.PostForm.Get("confirmation")
 	switch {
 	case len(page.Token) != 43:
+		s.auditAuth(r, "password_reset", 0, "failure", "invalid_token")
 		page.Problem = "this reset link is invalid or has expired. ask an administrator for a new one."
-	case len(password) < minPasswordLen:
-		page.Problems = map[string]string{"password": "choose a password of at least 10 characters."}
+	case passwordProblem(password) != "":
+		page.Problems = map[string]string{"password": passwordProblem(password)}
 	case password != confirmation:
 		page.Problems = map[string]string{"confirmation": "the passwords do not match."}
 	default:
@@ -93,6 +98,7 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !valid {
+			s.auditAuth(r, "password_reset", 0, "failure", "invalid_token")
 			page.Problem = "this reset link is invalid or has expired. ask an administrator for a new one."
 			break
 		}
@@ -100,11 +106,13 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			// A second request may consume the link after the check above.
+			s.auditAuth(r, "password_reset", 0, "failure", "invalid_token")
 			page.Problem = "this reset link is invalid or has expired. ask an administrator for a new one."
 		case err != nil:
 			s.fail(w, r, err)
 			return
 		default:
+			s.auditAuth(r, "password_reset", 0, "success", "")
 			http.Redirect(w, r, "/admin/login?reset=done", http.StatusSeeOther)
 			return
 		}
@@ -127,7 +135,12 @@ func (s *Server) handleSendPasswordReset(w http.ResponseWriter, r *http.Request)
 		s.fail(w, r, err)
 		return
 	}
+	actorID := int64(0)
+	if account, ok := requestAccount(r); ok {
+		actorID = account.user.ID
+	}
 	if user.Email == "" || s.mailer == nil || s.publicURL == "" {
+		s.auditAuth(r, "password_reset_send", actorID, "failure", "unavailable", "target_user_id", user.ID)
 		http.Redirect(w, r, "/admin/users?reset=unavailable", http.StatusSeeOther)
 		return
 	}
@@ -146,8 +159,10 @@ func (s *Server) handleSendPasswordReset(w http.ResponseWriter, r *http.Request)
 	if err := s.mailer.SendPasswordReset(r.Context(), user.Email, user.Username, resetURL, expires); err != nil {
 		_ = s.store.DeletePasswordReset(r.Context(), tokenHash)
 		s.log.Error("send password reset email", "user_id", user.ID, "error", err)
+		s.auditAuth(r, "password_reset_send", actorID, "failure", "mail_failed", "target_user_id", user.ID)
 		http.Redirect(w, r, "/admin/users?reset=failed", http.StatusSeeOther)
 		return
 	}
+	s.auditAuth(r, "password_reset_send", actorID, "success", "", "target_user_id", user.ID)
 	http.Redirect(w, r, "/admin/users?done=reset", http.StatusSeeOther)
 }

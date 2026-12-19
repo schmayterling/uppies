@@ -36,7 +36,9 @@ go build -o uppies ./cmd/uppies
 
 open [localhost:8080](http://localhost:8080) to create your admin account, then add a monitor and put it on a status page.
 
-for a public install, use an https reverse proxy that forwards `Host` and `X-Forwarded-Proto`.
+for a public install, use an https reverse proxy that forwards `Host` and `X-Forwarded-Proto`, and set `UPPIES_TRUSTED_PROXIES` to the proxy's IP or CIDR (for example `172.18.0.1` or `172.18.0.0/16` in compose). Forwarded headers are honored only from trusted proxies; without this setting cookies are not marked `Secure` behind a proxy.
+
+On a fresh install anyone who can reach the setup page can claim the first admin account, so complete setup immediately — and for any install exposed beyond loopback before setup, set `UPPIES_SETUP_TOKEN` to a random ≥32-byte value first; the setup form then requires that code (remove the variable afterwards).
 
 ## Optional OpenID Connect sign-in
 
@@ -76,6 +78,7 @@ Each signed-in user can choose a personal admin-page theme and accent under
 updates only that account. Sign-in and public-page settings remain
 administrator-managed.
 All pre-existing accounts are migrated as admins to preserve their current access.
+User and API-token IDs are sequential integers used only in admin-only URLs (`/admin/users/{id}`, `/admin/api-tokens/{id}`). They never appear in API responses or public links, and access never depends on their secrecy — every such route requires an admin session. Predictable IDs are accepted (AUTH-25); revisit if IDs are ever exposed outside the admin UI.
 Every user has a separate **Profile** page for changing their username and
 password, linking identities, and deleting their own account. Contact email is
 administrator-managed because it is the destination for password-reset links.
@@ -85,7 +88,19 @@ resets require SMTP (`-smtp-addr`, `-smtp-from`, and optionally
 `UPPIES_SMTP_USERNAME` / `UPPIES_SMTP_PASSWORD`), a contact email on the
 account, and `UPPIES_PUBLIC_URL` set to the install's HTTPS origin (HTTP is
 allowed for localhost development). Reset links expire after 30 minutes and
-can be used once.
+can be used once. Changing an account's contact email address follows a
+two-address confirmation when mail is configured: the new address must
+confirm via an emailed link (valid 24 hours, single use) before it becomes
+live, and the previous address is notified of the request and of the
+change. Without mail configuration, admins set the address directly as
+before.
+
+**Profile** also lists your signed-in sessions (device IP and browser,
+sign-in and last-active times) with per-session revoke and a
+sign-out-everywhere-else action; sessions idle out after 24 hours even
+though they can live 30 days in total. SSO-only accounts re-authenticate
+with their identity provider to unlink an identity or perform
+admin/token actions that would otherwise ask for a local password.
 
 `UPPIES_OIDC_ALLOWED_DOMAINS` can set the same comma-separated or newline-
 separated list through the environment. A non-empty environment value
@@ -100,6 +115,33 @@ docker compose -f compose.sqlite.yaml exec uppies /uppies reset-password -db /da
 ```
 
 [API reference](API.md) · [Roadmap](ROADMAP.md)
+
+## Two-factor authentication (optional, recommended)
+
+Set `UPPIES_MFA_ENCRYPTION_KEY` to a base64-encoded 32-byte key to enable
+TOTP two-factor sign-in:
+
+```sh
+UPPIES_MFA_ENCRYPTION_KEY=$(head -c 32 /dev/urandom | base64)
+```
+
+TOTP secrets are encrypted with this key at rest (AES-256-GCM, one per
+account). **Back the key up somewhere safe and treat it like a master
+password:** without it, enrolled accounts cannot complete sign-in (the
+server fails closed rather than falling back to password-only), and
+rotating to a new key requires resetting each enrolled account first.
+Accounts re-enroll from **Profile**; enrollment shows recovery codes
+once, so save them. When a key is configured, **admin accounts must
+enroll** — sign-in diverts them to enrollment and the admin interface
+stays locked until they finish. SSO-only accounts are exempt (their
+identity provider owns second-factor assurance) but password accounts
+that linked an identity are challenged too. If someone loses their
+authenticator, reset enrollment from the host (also signs the account
+out everywhere; its password is unchanged):
+
+```sh
+docker compose -f compose.sqlite.yaml exec uppies /uppies reset-mfa <username>
+```
 
 ## container monitors
 

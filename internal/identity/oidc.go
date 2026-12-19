@@ -4,10 +4,12 @@ package identity
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +32,13 @@ type Identity struct {
 	Subject       string
 	Email         string
 	EmailVerified bool
+	// AuthTime is the ID token's auth_time claim (0 when absent).
+	// ACR/AMR record the IdP's authentication context/methods when
+	// present; vocabularies are IdP-specific, so callers audit them
+	// and enforce freshness via AuthTime rather than exact values.
+	AuthTime int64
+	ACR      string
+	AMR      []string
 }
 
 // Provider starts an authorization-code flow and validates its response.
@@ -143,9 +152,11 @@ func (c *client) Authenticate(ctx context.Context, code, verifier, nonce string,
 	}
 
 	var claims struct {
-		Email         string `json:"email"`
-		EmailVerified bool   `json:"email_verified"`
-		AuthTime      int64  `json:"auth_time"`
+		Email         string          `json:"email"`
+		EmailVerified bool            `json:"email_verified"`
+		AuthTime      int64           `json:"auth_time"`
+		ACR           string          `json:"acr"`
+		AMR           json.RawMessage `json:"amr"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		return Identity{}, fmt.Errorf("read OIDC ID token claims: %w", err)
@@ -161,6 +172,9 @@ func (c *client) Authenticate(ctx context.Context, code, verifier, nonce string,
 		Subject:       idToken.Subject,
 		Email:         claims.Email,
 		EmailVerified: claims.EmailVerified,
+		AuthTime:      claims.AuthTime,
+		ACR:           claims.ACR,
+		AMR:           parseAMR(claims.AMR),
 	}, nil
 }
 
@@ -182,9 +196,36 @@ func (c *client) ensure(ctx context.Context) (*oauth2.Config, *oidc.IDTokenVerif
 			ClientSecret: c.config.ClientSecret,
 			Endpoint:     endpoint,
 			RedirectURL:  c.config.RedirectURL,
-			Scopes:       []string{oidc.ScopeOpenID, "email", "profile"},
+			// Only the claims actually read (email, email_verified,
+			// auth_time): requesting profile would widen IdP consent
+			// for data this client never uses (AUTH-12).
+			Scopes: []string{oidc.ScopeOpenID, "email"},
 		}
-		c.verifier = provider.Verifier(&oidc.Config{ClientID: c.config.ClientID})
+		// Pin accepted signing algorithms explicitly to the
+		// asymmetric set the provider advertises, instead of relying
+		// on library defaults (AUTH-12). Symmetric/none algorithms
+		// are never admitted; RS256 remains the fail-closed fallback.
+		var discovery struct {
+			Algorithms []string `json:"id_token_signing_alg_values_supported"`
+		}
+		if err := provider.Claims(&discovery); err != nil {
+			return nil, nil, fmt.Errorf("read OIDC discovery claims: %w", err)
+		}
+		allowed := []string{oidc.RS256, oidc.RS384, oidc.RS512, oidc.ES256, oidc.ES384,
+			oidc.ES512, oidc.PS256, oidc.PS384, oidc.PS512, oidc.EdDSA}
+		var pinned []string
+		for _, alg := range discovery.Algorithms {
+			if slices.Contains(allowed, alg) {
+				pinned = append(pinned, alg)
+			}
+		}
+		if len(pinned) == 0 {
+			pinned = []string{oidc.RS256}
+		}
+		c.verifier = provider.Verifier(&oidc.Config{
+			ClientID:             c.config.ClientID,
+			SupportedSigningAlgs: pinned,
+		})
 	}
 	return c.oauth, c.verifier, nil
 }
@@ -213,4 +254,21 @@ func (t secureTransport) RoundTrip(request *http.Request) (*http.Response, error
 		return nil, errors.New("OIDC endpoints must use HTTPS")
 	}
 	return t.base.RoundTrip(request)
+}
+
+// parseAMR accepts both the spec array form and the single-string form
+// some providers emit; anything else yields no methods.
+func parseAMR(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err == nil {
+		return list
+	}
+	var single string
+	if err := json.Unmarshal(raw, &single); err == nil && single != "" {
+		return []string{single}
+	}
+	return nil
 }

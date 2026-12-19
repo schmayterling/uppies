@@ -16,16 +16,21 @@ type APIToken struct {
 	ExpiresAtMs     int64
 	RevokedAtMs     int64
 	PermissionCount int
+	// LastUsedAtMs is when the token last authenticated successfully
+	// (0 = never used). Tracked so a leaked-but-unused token is visible
+	// as such in the admin UI (AUTH-16).
+	LastUsedAtMs int64
 }
 
 const apiTokenMetadata = `
 	select t.id, t.name, u.username, t.created_at_ms, t.expires_at_ms, coalesce(t.revoked_at_ms, 0),
-		(select count(*) from api_token_permissions p where p.token_id = t.id)
+		(select count(*) from api_token_permissions p where p.token_id = t.id),
+		coalesce(t.last_used_at_ms, 0)
 	from api_tokens t join users u on u.id = t.user_id`
 
 func scanAPIToken(row rowScanner) (APIToken, error) {
 	var t APIToken
-	err := row.Scan(&t.ID, &t.Name, &t.Owner, &t.CreatedAtMs, &t.ExpiresAtMs, &t.RevokedAtMs, &t.PermissionCount)
+	err := row.Scan(&t.ID, &t.Name, &t.Owner, &t.CreatedAtMs, &t.ExpiresAtMs, &t.RevokedAtMs, &t.PermissionCount, &t.LastUsedAtMs)
 	return t, err
 }
 
@@ -123,16 +128,42 @@ func (s *Store) RevokeAPIToken(ctx context.Context, id, nowMs int64) error {
 	return requireOneRow(res)
 }
 
+// apiTokenLastUsedThrottleMs bounds last-used writes to one per hour
+// per token: API clients poll, and the credential row must not become
+// a hot write on every request (AUTH-16).
+const apiTokenLastUsedThrottleMs = 60 * 60 * 1000
+
+func shouldRecordLastUsed(nowMs, lastUsedMs int64) bool {
+	if lastUsedMs == 0 {
+		return true
+	}
+	return nowMs-lastUsedMs > apiTokenLastUsedThrottleMs
+}
+
 // APITokenAllows checks a live credential and one exact permission in the same
 // read. It returns ErrNotFound for unknown, expired or revoked credentials.
+// A successful check with a concrete permission records last-used
+// (throttled); the empty-permission authentication probe used for
+// 405/404 handling does not count as use.
 func (s *Store) APITokenAllows(ctx context.Context, tokenHash, permission string, nowMs int64) (bool, error) {
+	var id, lastUsedMs int64
 	var allowed bool
 	err := s.db.QueryRowContext(ctx, `
-		select exists (select 1 from api_token_permissions p where p.token_id = t.id and p.permission = ?)
+		select t.id, coalesce(t.last_used_at_ms, 0),
+			exists (select 1 from api_token_permissions p where p.token_id = t.id and p.permission = ?)
 		from api_tokens t where t.token_hash = ? and t.expires_at_ms > ? and t.revoked_at_ms is null`,
-		permission, tokenHash, nowMs).Scan(&allowed)
+		permission, tokenHash, nowMs).Scan(&id, &lastUsedMs, &allowed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrNotFound
 	}
-	return allowed, err
+	if err != nil {
+		return false, err
+	}
+	if allowed && permission != "" && shouldRecordLastUsed(nowMs, lastUsedMs) {
+		// Best effort like session touch: a failed bookkeeping write
+		// must not deny a valid credential.
+		_, _ = s.db.ExecContext(ctx,
+			"update api_tokens set last_used_at_ms = ? where id = ?", nowMs, id)
+	}
+	return allowed, nil
 }

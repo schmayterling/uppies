@@ -1,11 +1,17 @@
 package web
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"uppies/internal/store"
 )
 
 func TestAPITokenManagementNeedsAnAdminSessionAndSameOrigin(t *testing.T) {
@@ -35,7 +41,7 @@ func TestAPITokenManagementNeedsAnAdminSessionAndSameOrigin(t *testing.T) {
 
 func createAPIToken(t *testing.T, site *site, permissions ...string) string {
 	t.Helper()
-	form := url.Values{"name": {"CI"}, "lifetime": {"30"}, "permission": permissions}
+	form := url.Values{"name": {"CI"}, "lifetime": {"30"}, "permission": permissions, "current": {"correct-horse-battery"}}
 	resp, err := site.admin.PostForm(site.server.URL+"/admin/api-tokens", form)
 	if err != nil {
 		t.Fatal(err)
@@ -96,5 +102,52 @@ func TestAPITokenSecretIsShownOnlyAfterCreation(t *testing.T) {
 	status, body = site.get(t, site.admin, "/admin/api-tokens")
 	if status != http.StatusOK || strings.Contains(body, token) {
 		t.Fatalf("list tokens: got %d, want 200 without the credential", status)
+	}
+}
+
+func TestAPITokenAdministrationRequiresStepUp(t *testing.T) {
+	site := newSite(t)
+
+	// Create without/with wrong current password mints nothing.
+	for _, current := range []string{"", "wrong-password-value"} {
+		form := url.Values{"name": {"CI"}, "lifetime": {"30"}, "permission": {"monitors:read"}, "current": {current}}
+		if resp := site.post(t, site.admin, "/admin/api-tokens", form, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+			t.Fatalf("create token current=%q: got %d, want 422", current, resp.StatusCode)
+		}
+	}
+	if tokens, err := site.store.APITokens(context.Background()); err != nil || len(tokens) != 0 {
+		t.Fatalf("tokens after refused creates: %d err=%v, want 0", len(tokens), err)
+	}
+	token := createAPIToken(t, site, monitorsRead)
+	tokens, err := site.store.APITokens(context.Background())
+	if err != nil || len(tokens) != 1 {
+		t.Fatalf("tokens: %d err=%v, want 1", len(tokens), err)
+	}
+	id := tokens[0].ID
+
+	// Permission change without step-up leaves grants untouched.
+	form := url.Values{"permission": {"monitors:create"}}
+	if resp := site.post(t, site.admin, fmt.Sprintf("/admin/api-tokens/%d/permissions", id), form, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("permissions without current: got %d, want 422", resp.StatusCode)
+	}
+	if _, grants, err := site.store.APIToken(context.Background(), id); err != nil || len(grants) != 1 || grants[0] != monitorsRead {
+		t.Fatalf("grants after refused edit: %v err=%v, want unchanged", grants, err)
+	}
+
+	// Revoke without step-up keeps the token live.
+	if resp := site.post(t, site.admin, fmt.Sprintf("/admin/api-tokens/%d/revoke", id), url.Values{}, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("revoke without current: got %d, want 422", resp.StatusCode)
+	}
+	if ok, err := site.store.APITokenAllows(context.Background(), hashToken(token), monitorsRead, time.Now().UnixMilli()); !ok || err != nil {
+		t.Fatalf("token after refused revoke: allowed=%v err=%v, want live", ok, err)
+	}
+
+	// With the correct current password the revocation goes through.
+	if resp := site.post(t, site.admin, fmt.Sprintf("/admin/api-tokens/%d/revoke", id),
+		url.Values{"current": {"correct-horse-battery"}}, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("revoke with current: got %d, want 303", resp.StatusCode)
+	}
+	if ok, err := site.store.APITokenAllows(context.Background(), hashToken(token), monitorsRead, time.Now().UnixMilli()); ok || !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("token after revoke: allowed=%v err=%v, want revoked", ok, err)
 	}
 }

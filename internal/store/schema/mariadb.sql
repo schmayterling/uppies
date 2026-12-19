@@ -57,7 +57,7 @@ create table if not exists monitors (
 	last_latency_ms bigint not null default 0,
 	last_error longtext not null default '',
 	created_at_ms bigint not null,
-	push_token longtext not null default '',
+	push_token_hash varchar(64) not null default '',
 	last_push_at_ms bigint not null default 0,
 	cert_expires_at_ms bigint not null default 0,
 	cert_warned_days bigint not null default 0,
@@ -71,11 +71,7 @@ create table if not exists monitors (
 	http_headers text not null default '',
 	socks_proxy text not null default '',
 	dane smallint not null default 0 check (dane in (0, 1)),
-	group_rule text not null default 'any' check (group_rule in ('any', 'all')),
-	-- Empty push tokens do not participate in the unique index.
-	unique_push_token longtext as (nullif(push_token, '')) virtual invisible,
-	unique key monitors_push_token (unique_push_token),
-	key monitors_push_token_lookup (push_token(64))
+	group_rule text not null default 'any' check (group_rule in ('any', 'all'))
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
 
 create table if not exists checks (
@@ -166,13 +162,25 @@ create table if not exists users (
 	theme varchar(8) not null default 'auto',
 	accent_hue integer not null default 200,
 	password_hash longtext not null,
-	created_at_ms bigint not null
+	created_at_ms bigint not null,
+	totp_pending_secret_enc varchar(512) not null default '',
+	totp_pending_expires_at_ms bigint not null default 0,
+	totp_secret_enc varchar(512) not null default '',
+	totp_enrolled_at_ms bigint not null default 0,
+	totp_last_used_step bigint not null default 0,
+	pending_email varchar(320) not null default '',
+	pending_email_token_hash char(64) not null default '',
+	pending_email_expires_at_ms bigint not null default 0
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
 
 create table if not exists sessions (
 	token_hash varchar(191) primary key,
 	user_id bigint not null,
 	expires_at_ms bigint not null,
+	created_at_ms bigint not null default 0,
+	last_seen_at_ms bigint not null default 0,
+	ip_address varchar(64) not null default '',
+	user_agent varchar(512) not null default '',
 	key sessions_user (user_id),
 	foreign key (user_id) references users(id) on delete cascade
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
@@ -183,6 +191,24 @@ create table if not exists password_resets (
 	expires_at_ms bigint not null,
 	key password_resets_user (user_id),
 	constraint password_reset_user foreign key (user_id) references users(id) on delete cascade
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
+
+create table if not exists mfa_pending_logins (
+	token_hash char(64) not null primary key,
+	user_id bigint not null,
+	expires_at_ms bigint not null,
+	attempts integer not null default 0,
+	key mfa_pending_logins_expires (expires_at_ms),
+	constraint mfa_pending_login_user foreign key (user_id) references users(id) on delete cascade
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
+
+create table if not exists mfa_recovery_codes (
+	code_hash char(64) not null primary key,
+	user_id bigint not null,
+	created_at_ms bigint not null,
+	used_at_ms bigint,
+	key mfa_recovery_codes_user (user_id),
+	constraint mfa_recovery_code_user foreign key (user_id) references users(id) on delete cascade
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
 
 create table if not exists oidc_identities (
@@ -204,8 +230,27 @@ create table if not exists oidc_transactions (
 	user_id bigint null,
 	return_to text not null,
 	expires_at_ms bigint not null,
+	action varchar(16) not null default 'link',
+	target_issuer varchar(2048) not null default '',
+	target_subject varchar(255) not null default '',
 	key oidc_transactions_expires (expires_at_ms),
 	constraint oidc_transaction_user foreign key (user_id) references users(id) on delete cascade
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
+
+create table if not exists login_attempts (
+	key_hash char(64) not null primary key,
+	failures integer not null default 0,
+	window_start_ms bigint not null,
+	updated_at_ms bigint not null,
+	key login_attempts_updated (updated_at_ms)
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
+
+create table if not exists auth_stepups (
+	token_hash char(64) not null primary key,
+	user_id bigint not null,
+	expires_at_ms bigint not null,
+	key auth_stepups_expires (expires_at_ms),
+	constraint auth_stepup_user foreign key (user_id) references users(id) on delete cascade
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
 
 create table if not exists project_images (
@@ -319,6 +364,7 @@ create table if not exists api_tokens (
 	created_at_ms bigint not null,
 	expires_at_ms bigint not null check (expires_at_ms > created_at_ms),
 	revoked_at_ms bigint,
+	last_used_at_ms bigint,
 	key api_tokens_user (user_id),
 	foreign key (user_id) references users(id) on delete cascade
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;

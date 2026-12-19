@@ -260,7 +260,7 @@ func (s *Server) handleMonitorPage(w http.ResponseWriter, r *http.Request) {
 	// Saved links were checked when they were saved, so a problem here is not expected and shows none.
 	page.NavLinks, _ = parseNavLinks(project.NavLinks)
 	page.Chrome.Description = "Current status, uptime, and response times for " + m.Name + " on " + project.Name + "."
-	origin := publicOrigin(r, instance.PublicURL)
+	origin := s.publicOrigin(r, instance.PublicURL)
 	path := "/monitors/" + strconv.FormatInt(m.ID, 10)
 	page.Chrome.BrandLink = navbarDestination(project, page.TZ, instance.PublicURL)
 	page.Chrome.setPublicMetadata(projectURL(origin, project, path, nil), project.Name, project.NoIndex)
@@ -391,6 +391,6 @@ func (s *Server) writeBadge(w http.ResponseWriter, r *http.Request, spec badgeSp
 		_, err = io.WriteString(w, drawBadge(spec))
 	}
 	if err != nil {
-		s.log.Error("write badge", "path", r.URL.Path, "error", err)
+		s.log.Error("write badge", "path", logPath(r), "error", err)
 	}
 }

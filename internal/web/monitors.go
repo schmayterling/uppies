@@ -1,6 +1,7 @@
 package web
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/http"
@@ -84,7 +85,7 @@ type badgeBuilder struct {
 
 // newBadgeBuilder reads the badge form's choices from the address and works
 // out the badge's own address. Without a status page there is no badge.
-func newBadgeBuilder(r *http.Request, monitorID int64, pages []store.Project) badgeBuilder {
+func (s *Server) newBadgeBuilder(r *http.Request, monitorID int64, pages []store.Project) badgeBuilder {
 	query := r.URL.Query()
 	b := badgeBuilder{
 		Kinds: badgeKinds, Swatches: accentSwatches,
@@ -118,7 +119,7 @@ func newBadgeBuilder(r *http.Request, monitorID int64, pages []store.Project) ba
 	}
 	b.Path = fmt.Sprintf("/s/%s/monitors/%d/88x31.png?%s", b.Slug, monitorID, options.Encode())
 	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+	if s.isHTTPS(r) {
 		scheme = "https"
 	}
 	b.URL = scheme + "://" + r.Host + b.Path
@@ -180,14 +181,14 @@ func groupProblem(err error, problems map[string]string) error {
 func (s *Server) monitorOverview(r *http.Request, page *monitorFormPage) error {
 	ctx := r.Context()
 	page.Editing = true
-	page.PushURL = pushURL(r, page.Monitor)
+	page.PushURL = s.pushURL(r, page.Monitor)
 	page.State, page.Word = componentState(page.Monitor)
 	pages, err := s.pagesByMonitor(ctx)
 	if err != nil {
 		return err
 	}
 	page.Pages = pages[page.Monitor.ID]
-	page.Badge = newBadgeBuilder(r, page.Monitor.ID, page.Pages)
+	page.Badge = s.newBadgeBuilder(r, page.Monitor.ID, page.Pages)
 	instance, err := s.store.Instance(ctx)
 	if err != nil {
 		return err
@@ -285,8 +286,22 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 	s.monitorsChanged()
 	switch {
 	case m.Kind == check.KindPush:
-		// Go to the monitor's page, which shows the address the job must call.
-		http.Redirect(w, r, fmt.Sprintf("/admin/monitors/%d#pane-settings", monitorID), http.StatusSeeOther)
+		// The push URL can only be shown once (only its hash is stored),
+		// so render the monitor page directly with the just-minted
+		// plaintext still in hand instead of redirecting (AUTH-18).
+		m.ID = monitorID
+		page, err := s.monitorForm(r, m.Name, m)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if err := s.monitorOverview(r, &page); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		page.Saved = true
+		s.renderMonitorForm(w, r, http.StatusOK, page)
+		return
 	case placeOn > 0:
 		http.Redirect(w, r, fmt.Sprintf("/admin/projects/%d", placeOn), http.StatusSeeOther)
 	default:
@@ -409,6 +424,44 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	s.monitorsChanged()
 	http.Redirect(w, r, fmt.Sprintf("/admin/monitors/%d?saved=1#pane-settings", m.ID), http.StatusSeeOther)
+}
+
+// handleRegeneratePushToken mints a fresh push credential, stores only
+// its hash, and re-renders the monitor page showing the new URL once
+// (AUTH-18). The previous URL stops working immediately.
+func (s *Server) handleRegeneratePushToken(w http.ResponseWriter, r *http.Request) {
+	m, err := s.pathMonitor(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if m.Kind != check.KindPush {
+		http.NotFound(w, r)
+		return
+	}
+	m.PushToken = rand.Text()
+	m.PushTokenHash = ""
+	if err := s.store.UpdateMonitor(r.Context(), m); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	actorID := int64(0)
+	if account, ok := requestAccount(r); ok {
+		actorID = account.user.ID
+	}
+	s.auditAuth(r, "push_token_regenerated", actorID, "success", "", "monitor_id", m.ID)
+	s.monitorsChanged()
+	page, err := s.monitorForm(r, m.Name, m)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.monitorOverview(r, &page); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	page.Saved = true
+	s.renderMonitorForm(w, r, http.StatusOK, page)
 }
 
 func (s *Server) handleDeleteMonitor(w http.ResponseWriter, r *http.Request) {

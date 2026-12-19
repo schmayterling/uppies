@@ -3,14 +3,20 @@
 <p class="muted">create the first admin account.</p>
 <form class="form" method="post" action="/admin/setup">
   {{with .Problem}}{{template "error" .}}{{end}}
+  {{if .SetupTokenRequired}}
+  <div class="field">
+    <label for="setup_token">setup code</label>
+    <input id="setup_token" name="setup_token" type="password" autocomplete="off" required>
+  </div>
+  {{end}}
   <div class="field">
     <label for="username">username</label>
     <input id="username" name="username" value="{{.Username}}" autocomplete="username" required maxlength="64" autofocus>
   </div>
   <div class="field">
     <label for="password">password</label>
-    <input id="password" name="password" type="password" autocomplete="new-password" required minlength="10" aria-describedby="password-hint">
-    <p class="hint" id="password-hint">use at least 10 characters.</p>
+    <input id="password" name="password" type="password" autocomplete="new-password" required minlength="15" aria-describedby="password-hint">
+    <p class="hint" id="password-hint" data-password-meter="password">use at least 15 characters.</p>
   </div>
   <button class="button wide" type="submit">create account</button>
 </form>

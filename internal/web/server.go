@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,6 +51,9 @@ type Server struct {
 	oidc                       identity.Provider
 	oidcAllowedDomainsOverride string
 	publicURL                  string
+	trustedProxies             []netip.Prefix
+	setupToken                 string
+	mfaKey                     []byte
 	now                        func() time.Time
 	startedAt                  time.Time
 }
@@ -59,6 +63,17 @@ type Options struct {
 	OIDC               identity.Provider
 	OIDCAllowedDomains string
 	PublicURL          string
+	// TrustedProxies is a comma-separated list of IPs/CIDRs whose
+	// X-Forwarded-For/X-Forwarded-Proto headers are honored. Empty
+	// trusts nobody.
+	TrustedProxies string
+	// SetupToken, when set, must be presented to claim the first
+	// admin account on a fresh install (UPPIES_SETUP_TOKEN).
+	SetupToken string
+	// MFAEncryptionKey is the base64 32-byte key encrypting TOTP
+	// secrets at rest (UPPIES_MFA_ENCRYPTION_KEY). Empty disables
+	// enrollment and fails closed for enrolled accounts.
+	MFAEncryptionKey string
 }
 
 // New builds the server. monitorsChanged is called after every monitor
@@ -81,6 +96,14 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 	if err != nil {
 		return nil, fmt.Errorf("invalid public URL: %w", err)
 	}
+	trustedProxies, err := parseTrustedProxies(options.TrustedProxies)
+	if err != nil {
+		return nil, fmt.Errorf("invalid trusted proxies: %w", err)
+	}
+	mfaKey, err := parseMFAKey(options.MFAEncryptionKey)
+	if err != nil {
+		return nil, err
+	}
 	s := &Server{
 		store:                      st,
 		log:                        log,
@@ -89,6 +112,9 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 		oidc:                       options.OIDC,
 		oidcAllowedDomainsOverride: allowedDomainsOverride,
 		publicURL:                  publicURL,
+		trustedProxies:             trustedProxies,
+		setupToken:                 options.SetupToken,
+		mfaKey:                     mfaKey,
 		pages:                      make(map[string]*template.Template),
 		loginAttempts:              newAttemptLimiter(maxLoginFailures),
 		oidcStarts:                 newAttemptLimiter(maxOIDCStarts),
@@ -97,7 +123,7 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 		startedAt:                  time.Now(),
 	}
 	names := []string{
-		"index.html", "index_incidents_archive.html", "status.html", "error.html", "setup.html", "login.html", "reset_password.html", "dashboard.html",
+		"index.html", "index_incidents_archive.html", "status.html", "error.html", "setup.html", "login.html", "reset_password.html", "mfa_challenge.html", "mfa_enroll.html", "dashboard.html",
 		"project.html", "monitor_form.html", "monitor_view.html", "incident_new.html", "incident.html", "settings.html", "history.html", "monitor.html", "alerts.html", "monitors.html", "maintenance.html", "maintenance_history.html", "editor.html", "projects.html", "appearance.html", "instance.html", "users.html", "profile.html", "api_tokens.html",
 	}
 	icons, err := staticFiles.ReadFile("static/icons.svg")
@@ -190,7 +216,12 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /admin/setup", s.handleSetup)
 	mux.HandleFunc("GET /admin/login", s.handleLoginForm)
 	mux.HandleFunc("POST /admin/login", s.handleLogin)
+	mux.HandleFunc("GET /admin/login/mfa", s.handleMFAChallengeForm)
+	mux.HandleFunc("POST /admin/login/mfa", s.handleMFAChallenge)
+	mux.HandleFunc("GET /admin/login/mfa/enroll", s.handleMFAEnrollChallengeForm)
+	mux.HandleFunc("POST /admin/login/mfa/enroll", s.handleMFAEnrollChallenge)
 	mux.HandleFunc("GET /admin/reset-password", s.handleResetPasswordForm)
+	mux.HandleFunc("GET /admin/email-change/confirm", s.handleConfirmEmailChange)
 	mux.HandleFunc("POST /admin/reset-password", s.handleResetPassword)
 	mux.HandleFunc("POST /auth/oidc/start", s.handleOIDCStart)
 	mux.HandleFunc("GET /auth/oidc/callback", s.handleOIDCCallback)
@@ -226,7 +257,13 @@ func (s *Server) Handler() (http.Handler, error) {
 	signedIn("GET /admin/profile", s.handleProfile)
 	signedIn("POST /admin/profile", s.handleUpdateProfile)
 	signedIn("POST /admin/profile/password", s.handleChangePassword)
+	signedIn("GET /admin/profile/mfa/enroll", s.handleMFAEnrollPage)
+	signedIn("POST /admin/profile/mfa/enroll", s.handleMFAEnroll)
+	signedIn("POST /admin/profile/mfa/disable", s.handleMFADisable)
+	signedIn("POST /admin/profile/mfa/recovery", s.handleMFARecovery)
 	signedIn("POST /admin/profile/delete", s.handleDeleteOwnUser)
+	signedIn("POST /admin/profile/sessions/revoke", s.handleRevokeSession)
+	signedIn("POST /admin/profile/sessions/revoke-others", s.handleRevokeOtherSessions)
 	signedIn("POST /admin/auth/oidc/link", s.handleOIDCLinkStart)
 	signedIn("POST /admin/auth/oidc/unlink", s.handleOIDCUnlink)
 	for _, profileRoute := range []struct {
@@ -243,7 +280,13 @@ func (s *Server) Handler() (http.Handler, error) {
 		registerProfile("GET "+profile, s.handleProfile)
 		registerProfile("POST "+profile, s.handleUpdateProfile)
 		registerProfile("POST "+profile+"/password", s.handleChangePassword)
+		registerProfile("GET "+profile+"/mfa/enroll", s.handleMFAEnrollPage)
+		registerProfile("POST "+profile+"/mfa/enroll", s.handleMFAEnroll)
+		registerProfile("POST "+profile+"/mfa/disable", s.handleMFADisable)
+		registerProfile("POST "+profile+"/mfa/recovery", s.handleMFARecovery)
 		registerProfile("POST "+profile+"/delete", s.handleDeleteOwnUser)
+		registerProfile("POST "+profile+"/sessions/revoke", s.handleRevokeSession)
+		registerProfile("POST "+profile+"/sessions/revoke-others", s.handleRevokeOtherSessions)
 		registerProfile("POST "+profileRoute.prefix+"/auth/oidc/link", s.handleOIDCLinkStart)
 		registerProfile("POST "+profileRoute.prefix+"/auth/oidc/unlink", s.handleOIDCUnlink)
 	}
@@ -282,6 +325,11 @@ func (s *Server) Handler() (http.Handler, error) {
 	monitorEditor("POST /admin/monitors/order", s.handleOrderMonitors)
 	monitorReader("GET /admin/monitors/{id}", s.handleMonitorAccess)
 	monitorEditor("POST /admin/monitors/{id}", s.handleUpdateMonitor)
+	monitorEditor("POST /admin/monitors/{id}/push-token", s.handleRegeneratePushToken)
+	// The regenerate POST renders in place at this URL, so a refresh
+	// (e.g. after switching panes) re-requests it with GET: render the
+	// monitor page without minting or re-showing the address.
+	monitorEditor("GET /admin/monitors/{id}/push-token", s.handleEditMonitorForm)
 	monitorEditor("POST /admin/monitors/{id}/delete", s.handleDeleteMonitor)
 	monitorEditor("GET /admin/projects/{id}/incidents/new", s.handleNewIncidentForm)
 	monitorEditor("POST /admin/projects/{id}/incidents", s.handleCreateIncident)
@@ -303,18 +351,32 @@ func (s *Server) Handler() (http.Handler, error) {
 	}))
 	// Scheduled jobs are not browsers, and the token already proves who calls.
 	crossOrigin.AddInsecureBypassPattern("POST /push/{token}")
-	return crossOrigin.Handler(securityHeaders(limitBody(mux))), nil
+	return crossOrigin.Handler(s.securityHeaders(limitBody(mux))), nil
 }
 
-func securityHeaders(next http.Handler) http.Handler {
+// isPrivatePath reports whether a path belongs to the authenticated
+// interface (or the sign-in/OIDC entry points), where responses must be
+// neither indexed nor cached by shared browsers or proxies (AUTH-09).
+func isPrivatePath(path string) bool {
+	return path == "/admin" || path == "/overview" ||
+		strings.HasPrefix(path, "/admin/") ||
+		strings.HasPrefix(path, "/editor/") ||
+		strings.HasPrefix(path, "/viewer/") ||
+		strings.HasPrefix(path, "/auth/")
+}
+
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
-		if r.URL.Path == "/admin" || r.URL.Path == "/overview" || strings.HasPrefix(r.URL.Path, "/admin/") ||
-			strings.HasPrefix(r.URL.Path, "/editor/") || strings.HasPrefix(r.URL.Path, "/viewer/") {
+		if s.isHTTPS(r) {
+			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		if isPrivatePath(r.URL.Path) {
 			h.Set("X-Robots-Tag", "noindex")
+			h.Set("Cache-Control", "no-store")
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -336,12 +398,22 @@ func limitBody(next http.Handler) http.Handler {
 	})
 }
 
+// logPath returns the request path safe for logs: push-monitor
+// capability URLs carry their credential in the path, so the token
+// segment is redacted wherever a path is logged (AUTH-18).
+func logPath(r *http.Request) string {
+	if strings.HasPrefix(r.URL.Path, "/push/") {
+		return "/push/{token}"
+	}
+	return r.URL.Path
+}
+
 // render writes a page. data must have the fields base.html reads.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := s.pages[page].Execute(w, data); err != nil {
-		s.log.Error("render page", "page", page, "path", r.URL.Path, "error", err)
+		s.log.Error("render page", "page", page, "path", logPath(r), "error", err)
 	}
 }
 
@@ -369,7 +441,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 			Message: "shorten the text or choose a smaller file, then try again.",
 		})
 	default:
-		s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+		s.log.Error("request failed", "method", r.Method, "path", logPath(r), "error", err)
 		s.render(w, r, http.StatusInternalServerError, "error.html", errorPage{
 			Chrome:  chrome{Title: "error", Auth: true},
 			Heading: "something broke on our side.",

@@ -6,6 +6,16 @@ if (localStorage.getItem("uppies-sidebar") === "rail") {
 }
 document.documentElement.classList.add("has-script");
 
+// Pane pages own their scroll position: the hash only selects the tab.
+// Stop the browser's anchor jump and scroll restoration from fighting
+// the tab switch on reload — with every pane rendered visible first,
+// restoration lands mid-layout, the panes then collapse, and the page
+// visibly jumps (twice on double refresh). This script runs in <head>
+// before the body parses, early enough to take control.
+if (location.hash.startsWith("#pane-")) {
+  history.scrollRestoration = "manual";
+}
+
 document.addEventListener("click", (event) => {
   const opener = event.target.closest("[data-open-dialog]");
   if (opener) {
@@ -56,7 +66,7 @@ function showPane(preferFlagged) {
   if (panes.length === 0) {
     return;
   }
-  const flagged = preferFlagged && panes.find((pane) => pane.querySelector("[aria-invalid], .problem, dialog[data-open-on-load]"));
+  const flagged = preferFlagged && panes.find((pane) => pane.hasAttribute("data-pane-flagged") || pane.querySelector("[aria-invalid], .problem, dialog[data-open-on-load]"));
   const asked = panes.find((pane) => "#pane-" + pane.dataset.pane === location.hash);
   const active = flagged || asked || panes[0];
   for (const pane of panes) {
@@ -77,6 +87,17 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   showPane(true);
   document.documentElement.classList.add("panes-ready");
+  // Settle at the top once the asked-for pane is the visible one;
+  // any restoration the browser queued is superseded by "manual".
+  if (location.hash.startsWith("#pane-")) {
+    window.scrollTo(0, 0);
+  }
+  // A just-generated push address is rendered by its POST at
+  // .../push-token; canonicalize the address to the monitor page
+  // (keeping the pane hash) so refreshes and shared links use it.
+  if (location.pathname.endsWith("/push-token")) {
+    history.replaceState(null, "", location.pathname.slice(0, -"/push-token".length) + location.hash);
+  }
 });
 window.addEventListener("hashchange", () => showPane(false));
 document.addEventListener("click", (event) => {
@@ -802,5 +823,21 @@ document.addEventListener("DOMContentLoaded", () => {
 document.addEventListener("change", (event) => {
   if (event.target.name === "kind" && event.target.form) {
     showKindRows(event.target.form);
+  }
+});
+
+// Length meter for password fields that carry a data-password-meter
+// hint: visual progress only, updated while typing without live
+// announcements. The server-side policy stays authoritative.
+document.addEventListener("input", (event) => {
+  const target = event.target;
+  if (target.type !== "password" || !target.id) return;
+  for (const hint of document.querySelectorAll("[data-password-meter]")) {
+    if (hint.dataset.passwordMeter !== target.id) continue;
+    const min = Number(target.minLength) || 0;
+    const len = [...target.value].length;
+    hint.textContent = len >= min
+      ? `${len} characters \u2014 long enough.`
+      : `${len} of at least ${min} characters.`;
   }
 });
