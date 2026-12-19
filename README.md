@@ -104,6 +104,33 @@ docker compose -f compose.sqlite.yaml exec uppies /uppies reset-password -db /da
 
 [API reference](API.md) · [Roadmap](ROADMAP.md)
 
+## Two-factor authentication (optional, recommended)
+
+Set `UPPIES_MFA_ENCRYPTION_KEY` to a base64-encoded 32-byte key to enable
+TOTP two-factor sign-in:
+
+```sh
+UPPIES_MFA_ENCRYPTION_KEY=$(head -c 32 /dev/urandom | base64)
+```
+
+TOTP secrets are encrypted with this key at rest (AES-256-GCM, one per
+account). **Back the key up somewhere safe and treat it like a master
+password:** without it, enrolled accounts cannot complete sign-in (the
+server fails closed rather than falling back to password-only), and
+rotating to a new key requires resetting each enrolled account first.
+Accounts re-enroll from **Profile**; enrollment shows recovery codes
+once, so save them. When a key is configured, **admin accounts must
+enroll** — sign-in diverts them to enrollment and the admin interface
+stays locked until they finish. SSO-only accounts are exempt (their
+identity provider owns second-factor assurance) but password accounts
+that linked an identity are challenged too. If someone loses their
+authenticator, reset enrollment from the host (also signs the account
+out everywhere; its password is unchanged):
+
+```sh
+docker compose -f compose.sqlite.yaml exec uppies /uppies reset-mfa <username>
+```
+
 ## container monitors
 
 set one environment variable per engine on the uppies server, then restart it. use the socket path as seen by uppies. for [podman](https://docs.podman.io/en/latest/markdown/podman-system-service.1.html), enable `podman.socket` and use its docker-compatible api.

@@ -77,6 +77,22 @@ func verifyPassword(hash, password string) (bool, error) {
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
 
+// ResetMFA clears an account's two-factor enrollment (the break-glass
+// path for a lost authenticator or a lost encryption key) and signs
+// it out everywhere. It returns store.ErrNotFound when no account has
+// the name. The account's password is unchanged; they can re-enroll
+// from Profile afterwards.
+func ResetMFA(ctx context.Context, st *store.Store, username string) error {
+	userID, _, err := st.UserPasswordHash(ctx, username)
+	if err != nil {
+		return err
+	}
+	if err := st.DisableMFA(ctx, userID); err != nil {
+		return err
+	}
+	return st.RevokeOtherSessions(ctx, userID, "")
+}
+
 // ResetPassword gives an account a new random password and signs it out on
 // every device. It is for the command line, for someone who cannot sign in to
 // change the password. It returns the new password, or store.ErrNotFound when

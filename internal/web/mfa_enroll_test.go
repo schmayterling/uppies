@@ -245,3 +245,27 @@ func TestMFAEnrollWithoutKeyExplainsSetup(t *testing.T) {
 		t.Fatalf("enroll without key: got %d, want 200 explaining not configured", status)
 	}
 }
+
+func TestResetMFAClearsEnrollmentAndSessions(t *testing.T) {
+	s := newSiteWithOptions(t, Options{MFAEncryptionKey: testMFAKey})
+	ctx := context.Background()
+	if err := ResetMFA(ctx, s.store, "nobody"); err == nil {
+		t.Fatal("ResetMFA for unknown account succeeded, want error")
+	}
+	secret := []byte("12345678901234567890")
+	enrollUserForTest(t, s, mayID(t, s), secret)
+	raw := rand.Text()
+	now := time.Now()
+	if err := s.store.CreateSession(ctx, hashToken(raw), mayID(t, s), now.UnixMilli(), now.Add(time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if err := ResetMFA(ctx, s.store, "may"); err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := s.store.MFAState(ctx, mayID(t, s)); state.Enrolled() {
+		t.Fatal("still enrolled after ResetMFA")
+	}
+	if _, err := s.store.SessionUser(ctx, hashToken(raw), now.UnixMilli()); err == nil {
+		t.Fatal("session survived ResetMFA")
+	}
+}
