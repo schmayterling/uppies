@@ -77,7 +77,7 @@
   <div class="group">
     {{range .Tokens}}
     <div class="srow">
-      <span class="srow-copy"><a class="target" href="/admin/api-tokens/{{.ID}}">{{.Name}}</a><small>{{.Status}} · {{.Owner}} · expires <time datetime="{{rfc3339 .ExpiresAtMs}}">{{local $.Chrome.Location .ExpiresAtMs}}</time></small></span>
+      <span class="srow-copy"><a class="target" href="/admin/api-tokens/{{.ID}}">{{.Name}}</a><small>{{.Status}} · {{.Owner}} · expires <time datetime="{{rfc3339 .ExpiresAtMs}}">{{local $.Chrome.Location .ExpiresAtMs}}</time> · {{if .LastUsedAtMs}}last used <time datetime="{{rfc3339 .LastUsedAtMs}}">{{local $.Chrome.Location .LastUsedAtMs}}</time>{{else}}never used{{end}}</small></span>
       <span class="srow-control meta">{{.PermissionCount}} {{if eq .PermissionCount 1}}permission{{else}}permissions{{end}}</span>
     </div>
     {{else}}
