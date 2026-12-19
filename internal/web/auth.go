@@ -120,6 +120,45 @@ func userKey(userID int64) string {
 	return fmt.Sprintf("uid:%d", userID)
 }
 
+type stepUpOutcome int
+
+const (
+	stepUpOK stepUpOutcome = iota
+	stepUpBad
+	stepUpLimited
+	stepUpSSOOnly // account has no local password to re-verify with
+)
+
+// checkStepUp re-verifies the acting user's current password from the
+// "current" form field, throttled per IP and per account like login
+// (AUTH-06). SSO-only accounts report stepUpSSOOnly; callers must
+// fail closed for them (or use a fresh IdP assertion flow).
+func (s *Server) checkStepUp(r *http.Request, userID int64) (stepUpOutcome, error) {
+	hash, err := s.store.PasswordHashByID(r.Context(), userID)
+	if err != nil {
+		return stepUpBad, err
+	}
+	if hash == store.OIDCPasswordDisabledHash {
+		return stepUpSSOOnly, nil
+	}
+	client := s.clientAddress(r)
+	account := userKey(userID)
+	now := s.now()
+	if s.loginAttempts.blocked(client, now) || s.accountAttempts.blocked(account, now) {
+		return stepUpLimited, nil
+	}
+	matches, err := verifyPassword(hash, r.PostForm.Get("current"))
+	if err != nil {
+		return stepUpBad, err
+	}
+	if !matches {
+		s.loginAttempts.recordAttempt(client, now)
+		s.accountAttempts.recordAttempt(account, now)
+		return stepUpBad, nil
+	}
+	return stepUpOK, nil
+}
+
 // auditAuth emits one structured authentication audit event (AUTH-04):
 // actor, outcome, client IP, and caller-supplied non-secret attributes.
 // Callers must never pass passwords, tokens, hashes, codes, or URLs.

@@ -326,6 +326,28 @@ func (s *Server) handleOIDCUnlink(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	issuer, subject := r.PostForm.Get("issuer"), r.PostForm.Get("subject")
+	outcome, err := s.checkStepUp(r, userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	switch outcome {
+	case stepUpLimited:
+		s.auditAuth(r, "oidc_unlink", userID, "throttled", "rate_limited", "oidc_issuer", issuer)
+		w.Header().Set("Retry-After", "300")
+		http.Redirect(w, r, profile+"?oidc=limited", http.StatusSeeOther)
+		return
+	case stepUpSSOOnly:
+		// No local password to re-verify with; a fresh IdP assertion
+		// flow for SSO-only unlink is future work, so fail closed.
+		s.auditAuth(r, "oidc_unlink", userID, "failure", "step_up_unavailable", "oidc_issuer", issuer)
+		http.Redirect(w, r, profile+"?oidc=password", http.StatusSeeOther)
+		return
+	case stepUpBad:
+		s.auditAuth(r, "oidc_unlink", userID, "failure", "current_password_mismatch", "oidc_issuer", issuer)
+		http.Redirect(w, r, profile+"?oidc=password", http.StatusSeeOther)
+		return
+	}
 	if err := s.store.UnlinkOIDCIdentity(r.Context(), userID, issuer, subject, tokenHash); errors.Is(err, store.ErrNotFound) {
 		s.auditAuth(r, "oidc_unlink", userID, "failure", "identity_not_found", "oidc_issuer", issuer)
 		http.Redirect(w, r, profile, http.StatusSeeOther)

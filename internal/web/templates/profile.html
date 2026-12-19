@@ -68,6 +68,8 @@
           <form method="post" action="{{$.Chrome.ProfilePrefix}}/auth/oidc/unlink" aria-labelledby="oidc-identity-{{$index}}">
             <input type="hidden" name="issuer" value="{{$identity.Issuer}}">
             <input type="hidden" name="subject" value="{{$identity.Subject}}">
+            <label class="visually-hidden" for="unlink-current-{{$index}}">current password to unlink</label>
+            <input id="unlink-current-{{$index}}" name="current" type="password" autocomplete="current-password" required placeholder="current password">
             <button class="button quiet" type="submit">unlink</button>
           </form>
           {{end}}

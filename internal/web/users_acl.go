@@ -348,7 +348,7 @@ func (s *Server) profilePage(r *http.Request) (profilePage, error) {
 	case "last-login":
 		page.OIDCProblem = "this SSO-only account must keep its identity linked to retain access."
 	case "password":
-		page.OIDCProblem = "enter your current Uppies password before linking an identity."
+		page.OIDCProblem = "enter your current Uppies password to confirm this change."
 	case "limited":
 		page.OIDCProblem = "too many password checks. wait five minutes before trying again."
 	}
