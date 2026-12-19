@@ -120,6 +120,25 @@ func userKey(userID int64) string {
 	return fmt.Sprintf("uid:%d", userID)
 }
 
+// auditAuth emits one structured authentication audit event (AUTH-04):
+// actor, outcome, client IP, and caller-supplied non-secret attributes.
+// Callers must never pass passwords, tokens, hashes, codes, or URLs.
+func (s *Server) auditAuth(r *http.Request, event string, actorID int64, outcome, reason string, attrs ...any) {
+	args := []any{"event", event, "outcome", outcome, "client_ip", s.clientAddress(r)}
+	if reason != "" {
+		args = append(args, "reason", reason)
+	}
+	if actorID != 0 {
+		args = append(args, "actor_user_id", actorID)
+	}
+	args = append(args, attrs...)
+	if outcome == "success" {
+		s.log.Info(event, args...)
+	} else {
+		s.log.Warn(event, args...)
+	}
+}
+
 // recent returns client's attempts inside the window. The caller holds mu.
 func (l *attemptLimiter) recent(client string, now time.Time) []time.Time {
 	var kept []time.Time
@@ -316,6 +335,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !created {
+		s.auditAuth(r, "setup", 0, "failure", "already_setup", "username", username)
 		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 		return
 	}
@@ -328,6 +348,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.auditAuth(r, "setup", userID, "success", "", "username", username)
 	http.Redirect(w, r, "/overview", http.StatusSeeOther)
 }
 
@@ -369,6 +390,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	account := accountKey(username)
 	now := s.now()
 	if s.loginAttempts.blocked(client, now) || s.accountAttempts.blocked(account, now) {
+		s.auditAuth(r, "login", 0, "throttled", "rate_limited", "username", username)
 		page.Problem = "too many failed attempts. wait five minutes and try again."
 		w.Header().Set("Retry-After", "300")
 		s.render(w, r, http.StatusTooManyRequests, "login.html", page)
@@ -390,7 +412,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	reason := "bad_password"
+	if unknownUser {
+		reason = "unknown_user"
+	} else if passwordDisabled {
+		reason = "password_disabled"
+	}
 	if unknownUser || passwordDisabled || !matches {
+		s.auditAuth(r, "login", userID, "failure", reason, "username", username)
 		s.loginAttempts.recordAttempt(client, now)
 		s.accountAttempts.recordAttempt(account, now)
 		page.Problem = "that username and password do not match."
@@ -402,16 +431,23 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.auditAuth(r, "login", userID, "success", "", "username", username)
 	http.Redirect(w, r, "/overview", http.StatusSeeOther)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	var actorID int64
+	var actorName string
+	if account, ok := requestAccount(r); ok {
+		actorID, actorName = account.user.ID, account.user.Username
+	}
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
 		if err := s.store.DeleteSession(r.Context(), hashToken(cookie.Value)); err != nil {
 			s.fail(w, r, err)
 			return
 		}
 	}
+	s.auditAuth(r, "logout", actorID, "success", "", "username", actorName)
 	s.expireSessionCookie(w, r)
 	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 }

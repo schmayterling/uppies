@@ -154,6 +154,11 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		s.renderUsersProblem(w, r, "create", 0, username, email, role, problems)
 		return
 	}
+	actorID := int64(0)
+	if account, ok := requestAccount(r); ok {
+		actorID = account.user.ID
+	}
+	s.auditAuth(r, "user_created", actorID, "success", "", "username", username, "role", role)
 	http.Redirect(w, r, "/admin/users?done=added", http.StatusSeeOther)
 }
 
@@ -198,6 +203,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		s.renderUsersProblem(w, r, "edit", id, username, email, role, problems)
 		return
 	}
+	s.auditAuth(r, "user_updated", me, "success", "", "target_user_id", id, "username", username, "role", role)
 	if id == me && role != store.RoleAdmin {
 		http.Redirect(w, r, profilePath(role)+"?done=profile", http.StatusSeeOther)
 		return
@@ -231,6 +237,11 @@ func (s *Server) handleAdminSetPassword(w http.ResponseWriter, r *http.Request) 
 		s.fail(w, r, err)
 		return
 	}
+	actorID := int64(0)
+	if account, ok := requestAccount(r); ok {
+		actorID = account.user.ID
+	}
+	s.auditAuth(r, "password_change", actorID, "success", "", "target_user_id", id)
 	http.Redirect(w, r, "/admin/users?done=password", http.StatusSeeOther)
 }
 
@@ -274,6 +285,11 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	actorID := int64(0)
+	if account, ok := requestAccount(r); ok {
+		actorID = account.user.ID
+	}
+	s.auditAuth(r, "user_deleted", actorID, "success", "", "target_user_id", id, "username", user.Username)
 	if id == me {
 		s.expireSessionCookie(w, r)
 		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
@@ -398,6 +414,7 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.auditAuth(r, "user_updated", userID, "success", "", "target_user_id", userID, "username", username)
 	http.Redirect(w, r, profile+"?done=profile", http.StatusSeeOther)
 }
 
@@ -433,6 +450,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	problems := make(map[string]string)
 	switch {
 	case hash == store.OIDCPasswordDisabledHash:
+		s.auditAuth(r, "password_change", userID, "failure", "password_disabled")
 		problems["current"] = "this SSO-only account has no local password."
 	default:
 		matches, err := verifyPassword(hash, r.PostForm.Get("current"))
@@ -441,6 +459,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !matches {
+			s.auditAuth(r, "password_change", userID, "failure", "current_password_mismatch")
 			s.loginAttempts.recordAttempt(client, now)
 			s.accountAttempts.recordAttempt(account, now)
 			problems["current"] = "that is not your current password."
@@ -461,6 +480,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.auditAuth(r, "password_change", userID, "success", "")
 	profile, err := s.profilePathForUserID(r.Context(), userID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -494,6 +514,7 @@ func (s *Server) handleDeleteOwnUser(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.auditAuth(r, "user_deleted", userID, "success", "", "target_user_id", userID, "username", account.user.Username)
 	s.expireSessionCookie(w, r)
 	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 }

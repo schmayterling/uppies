@@ -190,6 +190,7 @@ func (s *Server) handleCreateAPIToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.auditAuth(r, "api_token_created", userID, "success", "", "token_name", page.Name, "permissions", permissions, "expires_at_ms", expiresMs)
 	page.Secret, page.ExpiresMs = secret, expiresMs
 	s.render(w, r, http.StatusCreated, "api_tokens.html", page)
 }
@@ -249,6 +250,11 @@ func (s *Server) handleAPITokenPermissions(w http.ResponseWriter, r *http.Reques
 		s.fail(w, r, err)
 		return
 	}
+	actorID := int64(0)
+	if account, ok := requestAccount(r); ok {
+		actorID = account.user.ID
+	}
+	s.auditAuth(r, "api_token_permissions_updated", actorID, "success", "", "token_id", id, "permissions", permissions)
 	http.Redirect(w, r, fmt.Sprintf("/admin/api-tokens/%d?saved=1", id), http.StatusSeeOther)
 }
 
@@ -263,5 +269,10 @@ func (s *Server) handleRevokeAPIToken(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	actorID := int64(0)
+	if account, ok := requestAccount(r); ok {
+		actorID = account.user.ID
+	}
+	s.auditAuth(r, "api_token_revoked", actorID, "success", "", "token_id", id)
 	http.Redirect(w, r, "/admin/api-tokens?revoked=1", http.StatusSeeOther)
 }
