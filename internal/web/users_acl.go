@@ -415,6 +415,15 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	client := clientAddress(r)
+	now := s.now()
+	if s.loginAttempts.blocked(client, now) {
+		w.Header().Set("Retry-After", "300")
+		s.renderProfileProblems(w, r, map[string]string{
+			"current": "too many failed attempts. wait five minutes and try again.",
+		})
+		return
+	}
 	hash, err := s.store.PasswordHashByID(r.Context(), userID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -431,6 +440,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !matches {
+			s.loginAttempts.recordAttempt(client, now)
 			problems["current"] = "that is not your current password."
 		}
 	}

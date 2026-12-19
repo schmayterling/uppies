@@ -456,6 +456,42 @@ func int64Path(id int64) string {
 	return strconv.FormatInt(id, 10)
 }
 
+func TestChangePasswordCurrentPasswordIsThrottled(t *testing.T) {
+	s := newSite(t)
+	wrong := url.Values{
+		"current":      {"not-my-password"},
+		"new":          {"another-long-password"},
+		"confirmation": {"another-long-password"},
+	}
+	for attempt := 1; attempt <= maxLoginFailures; attempt++ {
+		if resp := s.post(t, s.admin, "/admin/profile/password", wrong, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+			t.Fatalf("wrong current password attempt %d: got %d, want 422", attempt, resp.StatusCode)
+		}
+	}
+	right := url.Values{
+		"current":      {"correct-horse-battery"},
+		"new":          {"another-long-password"},
+		"confirmation": {"another-long-password"},
+	}
+	resp := s.post(t, s.admin, "/admin/profile/password", right, nil)
+	if resp.Header.Get("Retry-After") != "300" {
+		t.Fatalf("throttled change password: got %d without Retry-After 300, want throttled response", resp.StatusCode)
+	}
+	// The password must be unchanged: verify against the stored hash
+	// directly (HTTP login shares the same per-IP limiter in tests).
+	users, err := s.store.Users(context.Background())
+	if err != nil || len(users) != 1 {
+		t.Fatalf("users: got %d err=%v, want 1", len(users), err)
+	}
+	hash, err := s.store.PasswordHashByID(context.Background(), users[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if matches, err := verifyPassword(hash, "correct-horse-battery"); err != nil || !matches {
+		t.Fatalf("password changed despite throttling: matches=%v err=%v", matches, err)
+	}
+}
+
 func TestNormalizePublicURL(t *testing.T) {
 	for _, test := range []struct {
 		input, want string
