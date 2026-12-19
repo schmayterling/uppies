@@ -432,12 +432,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.startSession(r.Context(), w, r, userID); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.auditAuth(r, "setup", userID, "success", "", "username", username)
-	http.Redirect(w, r, "/overview", http.StatusSeeOther)
+	s.afterFirstFactor(w, r, userID, "/overview", "setup", "username", username)
 }
 
 func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
@@ -515,12 +510,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.accountAttempts.reset(account)
-	if err := s.startSession(r.Context(), w, r, userID); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.auditAuth(r, "login", userID, "success", "", "username", username)
-	http.Redirect(w, r, "/overview", http.StatusSeeOther)
+	s.afterFirstFactor(w, r, userID, "/overview", "login", "username", username)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

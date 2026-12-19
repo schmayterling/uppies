@@ -125,7 +125,7 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 		startedAt:                  time.Now(),
 	}
 	names := []string{
-		"index.html", "index_incidents_archive.html", "status.html", "error.html", "setup.html", "login.html", "reset_password.html", "dashboard.html",
+		"index.html", "index_incidents_archive.html", "status.html", "error.html", "setup.html", "login.html", "reset_password.html", "mfa_challenge.html", "dashboard.html",
 		"project.html", "monitor_form.html", "monitor_view.html", "incident_new.html", "incident.html", "settings.html", "history.html", "monitor.html", "alerts.html", "monitors.html", "maintenance.html", "maintenance_history.html", "editor.html", "projects.html", "appearance.html", "instance.html", "users.html", "profile.html", "api_tokens.html",
 	}
 	icons, err := staticFiles.ReadFile("static/icons.svg")
@@ -218,6 +218,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /admin/setup", s.handleSetup)
 	mux.HandleFunc("GET /admin/login", s.handleLoginForm)
 	mux.HandleFunc("POST /admin/login", s.handleLogin)
+	mux.HandleFunc("GET /admin/login/mfa", s.handleMFAChallengeForm)
+	mux.HandleFunc("POST /admin/login/mfa", s.handleMFAChallenge)
 	mux.HandleFunc("GET /admin/reset-password", s.handleResetPasswordForm)
 	mux.HandleFunc("POST /admin/reset-password", s.handleResetPassword)
 	mux.HandleFunc("POST /auth/oidc/start", s.handleOIDCStart)

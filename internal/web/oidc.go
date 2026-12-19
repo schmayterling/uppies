@@ -227,12 +227,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.startSession(r.Context(), w, r, userID); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.auditAuth(r, "oidc_login", userID, "success", "", "oidc_issuer", principal.Issuer, "provisioned", provisioned)
-	http.Redirect(w, r, safeLocalRedirect(transaction.ReturnTo), http.StatusSeeOther)
+	s.afterFirstFactor(w, r, userID, safeLocalRedirect(transaction.ReturnTo), "oidc_login", "oidc_issuer", principal.Issuer, "provisioned", provisioned)
 }
 
 func (s *Server) redirectOIDCDomainFailure(w http.ResponseWriter, r *http.Request, transaction store.OIDCTransaction, issuer string) {
