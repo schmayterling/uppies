@@ -44,7 +44,16 @@
 <div class="admonition admonition-info">{{template "icon" "info"}}<div>
   <p>have your job request this address after each run. after the first report, a missed deadline counts as a failed check. the retry setting controls when the monitor goes down.</p>
   <p><code class="target">{{.}}</code></p>
-  <p class="hint">for example, run <code>curl -fsS {{.}}</code>.</p>
+  <p class="hint">for example, run <code>curl -fsS {{.}}</code>. copy it now: only its hash is stored, so this address is shown just this once.</p>
+</div></div>
+{{end}}
+{{if and .Editing (eq .Monitor.Kind "push") (not .PushURL)}}
+<div class="admonition admonition-info">{{template "icon" "info"}}<div>
+  <p>the push address is only shown when it is created or regenerated; only its hash is stored here.</p>
+  <form method="post" action="/admin/monitors/{{.Monitor.ID}}/push-token">
+    <button class="button" type="submit">generate a new push address</button>
+    <p class="hint">the previous address stops working as soon as a new one is generated.</p>
+  </form>
 </div></div>
 {{end}}
 <form method="post" action="{{if .Editing}}/admin/monitors/{{.Monitor.ID}}{{else}}/admin/monitors{{end}}"{{if .Editing}} data-autosave{{end}}>

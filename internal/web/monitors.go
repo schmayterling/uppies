@@ -1,6 +1,7 @@
 package web
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/http"
@@ -285,8 +286,22 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 	s.monitorsChanged()
 	switch {
 	case m.Kind == check.KindPush:
-		// Go to the monitor's page, which shows the address the job must call.
-		http.Redirect(w, r, fmt.Sprintf("/admin/monitors/%d#pane-settings", monitorID), http.StatusSeeOther)
+		// The push URL can only be shown once (only its hash is stored),
+		// so render the monitor page directly with the just-minted
+		// plaintext still in hand instead of redirecting (AUTH-18).
+		m.ID = monitorID
+		page, err := s.monitorForm(r, m.Name, m)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if err := s.monitorOverview(r, &page); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		page.Saved = true
+		s.renderMonitorForm(w, r, http.StatusOK, page)
+		return
 	case placeOn > 0:
 		http.Redirect(w, r, fmt.Sprintf("/admin/projects/%d", placeOn), http.StatusSeeOther)
 	default:
@@ -409,6 +424,44 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	s.monitorsChanged()
 	http.Redirect(w, r, fmt.Sprintf("/admin/monitors/%d?saved=1#pane-settings", m.ID), http.StatusSeeOther)
+}
+
+// handleRegeneratePushToken mints a fresh push credential, stores only
+// its hash, and re-renders the monitor page showing the new URL once
+// (AUTH-18). The previous URL stops working immediately.
+func (s *Server) handleRegeneratePushToken(w http.ResponseWriter, r *http.Request) {
+	m, err := s.pathMonitor(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if m.Kind != check.KindPush {
+		http.NotFound(w, r)
+		return
+	}
+	m.PushToken = rand.Text()
+	m.PushTokenHash = ""
+	if err := s.store.UpdateMonitor(r.Context(), m); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	actorID := int64(0)
+	if account, ok := requestAccount(r); ok {
+		actorID = account.user.ID
+	}
+	s.auditAuth(r, "push_token_regenerated", actorID, "success", "", "monitor_id", m.ID)
+	s.monitorsChanged()
+	page, err := s.monitorForm(r, m.Name, m)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.monitorOverview(r, &page); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	page.Saved = true
+	s.renderMonitorForm(w, r, http.StatusOK, page)
 }
 
 func (s *Server) handleDeleteMonitor(w http.ResponseWriter, r *http.Request) {

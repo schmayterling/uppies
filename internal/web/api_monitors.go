@@ -160,7 +160,8 @@ func (input monitorPatch) apply(m *store.Monitor) error {
 	}
 	if m.Kind != check.KindPush {
 		m.PushToken = ""
-	} else if m.PushToken == "" {
+		m.PushTokenHash = ""
+	} else if m.PushToken == "" && m.PushTokenHash == "" {
 		m.PushToken = rand.Text()
 	}
 	if input.GroupRule != nil {

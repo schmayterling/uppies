@@ -1099,20 +1099,28 @@ func TestAPushMonitorGetsATokenThatTheJobReportsTo(t *testing.T) {
 	}
 	// The form names the status page the new monitor starts on.
 	form.Set("page", strconv.FormatInt(projectID, 10))
-	resp := s.post(t, s.admin, "/admin/monitors", form, nil)
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("create: got %d, want 303", resp.StatusCode)
+	resp, err := s.admin.PostForm(s.server.URL+"/admin/monitors", form)
+	if err != nil {
+		t.Fatal(err)
 	}
+	body, err := io.ReadAll(resp.Body)
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Push monitors render the (one-time) push URL in the create response.
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create: got %d, want 200 with the push address shown once", resp.StatusCode)
+	}
+	token := extractPushToken(t, string(body))
 	monitors, err := s.store.MonitorsByProject(ctx, projectID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(monitors) != 1 || len(monitors[0].PushToken) < 20 {
-		t.Fatalf("got %+v, want one monitor with a long random token", monitors)
+	if len(monitors) != 1 || monitors[0].PushToken != "" || monitors[0].PushTokenHash != hashToken(token) {
+		t.Fatalf("got %+v, want one monitor with only the token hash stored", monitors)
 	}
-	token := monitors[0].PushToken
-	if _, page := s.get(t, s.admin, resp.Header.Get("Location")); !strings.Contains(page, "/push/"+token) {
-		t.Error("the monitor page does not show the address the job must call")
+	if _, page := s.get(t, s.admin, fmt.Sprintf("/admin/monitors/%d", monitors[0].ID)); strings.Contains(page, "/push/"+token) {
+		t.Error("the edit page must not re-show the push address (only its hash is stored)")
 	}
 
 	if status, _ := s.get(t, s.anonymous, "/push/not-a-real-token"); status != http.StatusNotFound {
@@ -2070,5 +2078,92 @@ func TestLogPathRedactsPushTokens(t *testing.T) {
 		if got := logPath(r); got != want {
 			t.Errorf("logPath(%q) = %q, want %q", path, got, want)
 		}
+	}
+}
+
+func extractPushToken(t *testing.T, body string) string {
+	t.Helper()
+	start := strings.Index(body, "/push/")
+	if start < 0 {
+		t.Fatalf("page does not contain a push URL: %.200s", body)
+	}
+	rest := body[start+len("/push/"):]
+	end := strings.IndexAny(rest, "\"< \t\r\n")
+	if end < 0 {
+		end = len(rest)
+	}
+	token := rest[:end]
+	if len(token) < 20 {
+		t.Fatalf("push token %q too short, want a long random token", token)
+	}
+	return token
+}
+
+func TestPushTokenRegenerateInvalidatesPreviousURL(t *testing.T) {
+	ctx := context.Background()
+	s := newSite(t)
+	projectID, err := s.store.CreateProject(ctx, "acme", "Acme", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{
+		"name": {"nightly backup"}, "kind": {"push"}, "interval_s": {"3600"}, "timeout_s": {"10"},
+		"retries": {"0"}, "retry_interval_s": {"60"}, "recovery_checks": {"1"},
+	}
+	form.Set("page", strconv.FormatInt(projectID, 10))
+	resp, err := s.admin.PostForm(s.server.URL+"/admin/monitors", form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create: got %d, want 200", resp.StatusCode)
+	}
+	token1 := extractPushToken(t, string(body))
+	monitors, err := s.store.MonitorsByProject(ctx, projectID)
+	if err != nil || len(monitors) != 1 {
+		t.Fatalf("monitors: %d err=%v, want 1", len(monitors), err)
+	}
+	monitorID := monitors[0].ID
+
+	// Editing an existing push monitor must not rotate its token.
+	edit := url.Values{
+		"name": {"nightly backup renamed"}, "kind": {"push"}, "interval_s": {"3600"}, "timeout_s": {"10"},
+		"retries": {"0"}, "retry_interval_s": {"60"}, "recovery_checks": {"1"},
+	}
+	if resp := s.post(t, s.admin, fmt.Sprintf("/admin/monitors/%d", monitorID), edit, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("edit: got %d, want 303", resp.StatusCode)
+	}
+	if resp := s.post(t, s.anonymous, "/push/"+token1, nil, nil); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("original token after edit: got %d, want 204 (edit must not rotate)", resp.StatusCode)
+	}
+
+	// Regeneration shows a new URL once and invalidates the old one.
+	resp, err = s.admin.PostForm(fmt.Sprintf("%s/admin/monitors/%d/push-token", s.server.URL, monitorID), url.Values{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err = io.ReadAll(resp.Body)
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("regenerate: got %d, want 200", resp.StatusCode)
+	}
+	token2 := extractPushToken(t, string(body))
+	if token2 == token1 {
+		t.Fatal("regenerated token equals the previous token")
+	}
+	if resp := s.post(t, s.anonymous, "/push/"+token1, nil, nil); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("old token after regenerate: got %d, want 404", resp.StatusCode)
+	}
+	if resp := s.post(t, s.anonymous, "/push/"+token2, nil, nil); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("new token after regenerate: got %d, want 204", resp.StatusCode)
+	}
+	if _, page := s.get(t, s.admin, fmt.Sprintf("/admin/monitors/%d", monitorID)); strings.Contains(page, "/push/"+token2) {
+		t.Error("edit page re-showed the regenerated push address")
 	}
 }

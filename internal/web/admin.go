@@ -821,11 +821,15 @@ func parseMonitorForm(form url.Values, m store.Monitor) (store.Monitor, map[stri
 		delete(problems, "target")
 	}
 	if m.Kind == check.KindPush {
-		if m.PushToken == "" {
+		// Mint only when there is no live credential: a stored hash
+		// means the existing token must survive edits untouched
+		// (AUTH-18); regeneration is an explicit action.
+		if m.PushToken == "" && m.PushTokenHash == "" {
 			m.PushToken = rand.Text()
 		}
 	} else {
 		m.PushToken = ""
+		m.PushTokenHash = ""
 	}
 	m.IntervalS = formInt(form, "interval_s", 20, 86400, problems)
 	timeoutS := formInt(form, "timeout_s", 1, 60, problems)

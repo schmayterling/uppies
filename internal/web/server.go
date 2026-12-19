@@ -295,6 +295,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	monitorEditor("POST /admin/monitors/order", s.handleOrderMonitors)
 	monitorReader("GET /admin/monitors/{id}", s.handleMonitorAccess)
 	monitorEditor("POST /admin/monitors/{id}", s.handleUpdateMonitor)
+	monitorEditor("POST /admin/monitors/{id}/push-token", s.handleRegeneratePushToken)
 	monitorEditor("POST /admin/monitors/{id}/delete", s.handleDeleteMonitor)
 	monitorEditor("GET /admin/projects/{id}/incidents/new", s.handleNewIncidentForm)
 	monitorEditor("POST /admin/projects/{id}/incidents", s.handleCreateIncident)
