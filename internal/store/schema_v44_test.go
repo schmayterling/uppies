@@ -47,8 +47,8 @@ func TestSchema44MigrationAddsAuthLifecycleColumns(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if s.schema != 45 {
-		t.Fatalf("schema = %d, want 45 (latest after v44 migration)", s.schema)
+	if s.schema != 46 {
+		t.Fatalf("schema = %d, want 46 (latest)", s.schema)
 	}
 	if _, err := os.Stat(path + ".backup-v43"); err != nil {
 		t.Fatalf("version 43 backup: %v", err)
@@ -124,7 +124,7 @@ func TestBackendSchemaV44FilesPresent(t *testing.T) {
 			}
 		}
 	}
-	if backendSchemaVersion != 45 {
-		t.Fatalf("backendSchemaVersion = %d, want 45 (latest)", backendSchemaVersion)
+	if backendSchemaVersion != 46 {
+		t.Fatalf("backendSchemaVersion = %d, want 46 (latest)", backendSchemaVersion)
 	}
 }

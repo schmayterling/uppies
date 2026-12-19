@@ -724,6 +724,13 @@ alter table monitors drop column previous_kind;
 	) strict;
 	create index auth_stepups_expires on auth_stepups(expires_at_ms);
 	`,
+	// Step 46 drops the plaintext push_token column. The migration
+	// loop backfills hashes from it immediately before this step
+	// runs (see migrate), so no credential is lost in the drop.
+	`
+	drop index monitors_push_token;
+	alter table monitors drop column push_token;
+	`,
 }
 
 // Open opens the database file at path, creating and migrating it as needed.
@@ -748,10 +755,6 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, errors.Join(fmt.Errorf("migrate %s: %w", path, err), closeErr)
 	}
 	s.schema = len(migrations)
-	if err := s.backfillPushTokenHashes(ctx); err != nil {
-		closeErr := db.Close()
-		return nil, errors.Join(fmt.Errorf("hash legacy push tokens in %s: %w", path, err), closeErr)
-	}
 	return s, nil
 }
 
@@ -829,6 +832,14 @@ func (s *Store) migrate(ctx context.Context, path string) error {
 			if hasAccountACL {
 				_, err = conn.ExecContext(ctx, "pragma user_version = 41")
 				continue
+			}
+		}
+		if step == 45 {
+			// Step 46 drops the plaintext column: hash every legacy
+			// token first, on this same connection between step txs.
+			if backfillErr := backfillPushTokens(ctx, conn); backfillErr != nil {
+				err = fmt.Errorf("hash legacy push tokens before schema step 46: %w", backfillErr)
+				break
 			}
 		}
 		if err = applyMigration(ctx, conn, step); err != nil {

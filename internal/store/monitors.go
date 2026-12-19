@@ -419,11 +419,14 @@ func storedPushHash(m Monitor) string {
 	return m.PushTokenHash
 }
 
-// backfillPushTokenHashes rewrites any legacy plaintext push tokens
-// (pre-v44 rows, restored backups) to hashed form at startup. Runs
-// after migration on every backend; idempotent.
-func (s *Store) backfillPushTokenHashes(ctx context.Context) error {
-	rows, err := s.db.QueryContext(ctx, "select id, push_token from monitors where push_token <> ''")
+// backfillPushTokens rewrites any legacy plaintext push tokens to
+// hashed form using the given runner (migration connection, backend
+// tx queries, or a plain DB). It runs inside the migration loops
+// immediately before schema v46 drops the plaintext column, so no
+// credential is lost in the drop; it is a no-op when no legacy rows
+// remain. Callers must only invoke it while the column exists.
+func backfillPushTokens(ctx context.Context, q queryRunner) error {
+	rows, err := q.QueryContext(ctx, "select id, push_token from monitors where push_token <> ''")
 	if err != nil {
 		return err
 	}
@@ -447,19 +450,14 @@ func (s *Store) backfillPushTokenHashes(ctx context.Context) error {
 	if err := rows.Close(); err != nil {
 		return err
 	}
-	if len(legacy) == 0 {
-		return nil
-	}
-	return s.write(ctx, func(tx *transaction) error {
-		for _, row := range legacy {
-			if _, err := tx.ExecContext(ctx,
-				"update monitors set push_token_hash = ?, push_token = '' where id = ? and push_token = ?",
-				pushTokenHash(row.token), row.id, row.token); err != nil {
-				return err
-			}
+	for _, row := range legacy {
+		if _, err := q.ExecContext(ctx,
+			"update monitors set push_token_hash = ?, push_token = '' where id = ? and push_token = ?",
+			pushTokenHash(row.token), row.id, row.token); err != nil {
+			return err
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // CreateMonitor adds a monitor in the unknown state and returns its id.
@@ -471,13 +469,13 @@ func (s *Store) CreateMonitor(ctx context.Context, m Monitor, nowMs int64) (int6
 	err := s.write(ctx, func(tx *transaction) error {
 		err := tx.QueryRowContext(ctx, `
 			insert into monitors (name, kind, target, keyword, interval_s, timeout_ms, retries,
-				retry_interval_s, recovery_checks, paused, push_token, push_token_hash, status_since_ms, created_at_ms, tags,
+				retry_interval_s, recovery_checks, paused, push_token_hash, status_since_ms, created_at_ms, tags,
 				auto_create_incident, auto_resolve_incident, ignore_tls_errors, http_method, accepted_status_codes,
 				http_headers, socks_proxy, dane, group_rule, position)
-			values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (select coalesce(max(position), 0) + 1 from monitors))
+			values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (select coalesce(max(position), 0) + 1 from monitors))
 			returning id`,
 			m.Name, m.Kind, m.Target, m.Keyword, m.IntervalS, m.TimeoutMs, m.Retries,
-			m.RetryIntervalS, m.RecoveryChecks, m.Paused, "", storedPushHash(m), nowMs, nowMs, m.Tags,
+			m.RetryIntervalS, m.RecoveryChecks, m.Paused, storedPushHash(m), nowMs, nowMs, m.Tags,
 			cmp.Or(m.AutoCreateIncident, IncidentCreateDraft), cmp.Or(m.AutoResolveIncident, IncidentResolveDrafts),
 			m.IgnoreTLSErrors, cmp.Or(m.HTTPMethod, "GET"), m.AcceptedStatusCodes, m.HTTPHeaders, m.SOCKSProxy, m.DANE,
 			m.GroupRule).Scan(&m.ID)
@@ -536,7 +534,7 @@ func updateMonitor(ctx context.Context, tx *transaction, m Monitor) error {
 	}
 	res, err := tx.ExecContext(ctx, `
 		update monitors set name = ?, kind = ?, target = ?, keyword = ?, interval_s = ?, timeout_ms = ?,
-			retries = ?, retry_interval_s = ?, recovery_checks = ?, paused = ?, push_token = '', push_token_hash = ?, tags = ?, ignore_tls_errors = ?,
+			retries = ?, retry_interval_s = ?, recovery_checks = ?, paused = ?, push_token_hash = ?, tags = ?, ignore_tls_errors = ?,
 			auto_create_incident = coalesce(nullif(?, ''), auto_create_incident),
 			auto_resolve_incident = coalesce(nullif(?, ''), auto_resolve_incident),
 			http_method = coalesce(nullif(?, ''), http_method),
@@ -641,20 +639,6 @@ func (s *Store) RecordPush(ctx context.Context, token string, nowMs int64) error
 	hash := pushTokenHash(token)
 	res, err := s.db.ExecContext(ctx,
 		"update monitors set last_push_at_ms = ? where push_token_hash = ? and push_token_hash <> ''", nowMs, hash)
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 1 {
-		return nil
-	}
-	// Legacy plaintext row (restored backup that predates startup
-	// backfill): match it and upgrade atomically so existing cron
-	// URLs keep working while the plaintext disappears.
-	res, err = s.db.ExecContext(ctx,
-		"update monitors set last_push_at_ms = ?, push_token_hash = ?, push_token = '' where push_token = ?",
-		nowMs, hash, token)
 	if err != nil {
 		return err
 	}

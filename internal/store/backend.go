@@ -47,9 +47,6 @@ func OpenBackend(ctx context.Context, backend Backend, path, dsn string) (*Store
 	if err := s.migrateBackend(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("migrate %s: %w", backend, err), db.Close())
 	}
-	if err := s.backfillPushTokenHashes(ctx); err != nil {
-		return nil, errors.Join(fmt.Errorf("hash legacy push tokens in %s: %w", backend, err), db.Close())
-	}
 	return s, nil
 }
 

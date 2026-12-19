@@ -57,7 +57,6 @@ create table if not exists monitors (
 	last_latency_ms bigint not null default 0,
 	last_error longtext not null default '',
 	created_at_ms bigint not null,
-	push_token longtext not null default '',
 	push_token_hash varchar(64) not null default '',
 	last_push_at_ms bigint not null default 0,
 	cert_expires_at_ms bigint not null default 0,
@@ -72,11 +71,7 @@ create table if not exists monitors (
 	http_headers text not null default '',
 	socks_proxy text not null default '',
 	dane smallint not null default 0 check (dane in (0, 1)),
-	group_rule text not null default 'any' check (group_rule in ('any', 'all')),
-	-- Empty push tokens do not participate in the unique index.
-	unique_push_token longtext as (nullif(push_token, '')) virtual invisible,
-	unique key monitors_push_token (unique_push_token),
-	key monitors_push_token_lookup (push_token(64))
+	group_rule text not null default 'any' check (group_rule in ('any', 'all'))
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
 
 create table if not exists checks (

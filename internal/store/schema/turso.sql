@@ -55,7 +55,6 @@ create table if not exists monitors (
 	last_latency_ms integer not null default 0,
 	last_error text not null default '',
 	created_at_ms integer not null,
-	push_token text not null default '',
 	push_token_hash text not null default '',
 	last_push_at_ms integer not null default 0,
 	cert_expires_at_ms integer not null default 0,
@@ -73,7 +72,6 @@ create table if not exists monitors (
 	group_rule text not null default 'any' check (group_rule in ('any', 'all'))
 ) strict;
 
-create unique index if not exists monitors_push_token on monitors(push_token) where push_token <> '';
 
 create unique index if not exists monitors_push_token_hash on monitors(push_token_hash) where push_token_hash <> '';
 
