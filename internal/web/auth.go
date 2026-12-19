@@ -242,6 +242,17 @@ func (s *Server) sessionUser(r *http.Request) (userID int64, tokenHash string, o
 	return userID, tokenHash, err == nil, err
 }
 
+func (s *Server) isSSOOnlyAccount(ctx context.Context, userID int64) bool {
+	hash, err := s.store.PasswordHashByID(ctx, userID)
+	return err == nil && hash == store.OIDCPasswordDisabledHash
+}
+
+// mfaGateExempt lists paths an unenrolled admin may still reach: the
+// enrollment flow itself and logout.
+func mfaGateExempt(path string) bool {
+	return path == "/admin/logout" || strings.HasPrefix(path, "/admin/profile/mfa/")
+}
+
 // requireRoles admits signed-in users with one of the listed roles.
 func (s *Server) requireRoles(next http.HandlerFunc, roles ...string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -265,6 +276,16 @@ func (s *Server) requireRoles(next http.HandlerFunc, roles ...string) http.Handl
 		}))
 		for _, role := range roles {
 			if user.Role == role {
+				// Mandatory admin enrollment gate (AUTH-01): admins must
+				// enroll a second factor when a key is configured, even
+				// on sessions minted before enrollment existed.
+				// SSO-only admins are exempt (no local password to
+				// confirm enrollment with; their IdP owns assurance).
+				if user.Role == store.RoleAdmin && s.mfaKey != nil && !user.MFAEnrolled && !mfaGateExempt(r.URL.Path) &&
+					!s.isSSOOnlyAccount(r.Context(), user.ID) {
+					http.Redirect(w, r, "/admin/profile/mfa/enroll", http.StatusSeeOther)
+					return
+				}
 				next(w, r)
 				return
 			}

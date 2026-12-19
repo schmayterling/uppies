@@ -125,7 +125,7 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 		startedAt:                  time.Now(),
 	}
 	names := []string{
-		"index.html", "index_incidents_archive.html", "status.html", "error.html", "setup.html", "login.html", "reset_password.html", "mfa_challenge.html", "dashboard.html",
+		"index.html", "index_incidents_archive.html", "status.html", "error.html", "setup.html", "login.html", "reset_password.html", "mfa_challenge.html", "mfa_enroll.html", "dashboard.html",
 		"project.html", "monitor_form.html", "monitor_view.html", "incident_new.html", "incident.html", "settings.html", "history.html", "monitor.html", "alerts.html", "monitors.html", "maintenance.html", "maintenance_history.html", "editor.html", "projects.html", "appearance.html", "instance.html", "users.html", "profile.html", "api_tokens.html",
 	}
 	icons, err := staticFiles.ReadFile("static/icons.svg")
@@ -220,6 +220,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /admin/login", s.handleLogin)
 	mux.HandleFunc("GET /admin/login/mfa", s.handleMFAChallengeForm)
 	mux.HandleFunc("POST /admin/login/mfa", s.handleMFAChallenge)
+	mux.HandleFunc("GET /admin/login/mfa/enroll", s.handleMFAEnrollChallengeForm)
+	mux.HandleFunc("POST /admin/login/mfa/enroll", s.handleMFAEnrollChallenge)
 	mux.HandleFunc("GET /admin/reset-password", s.handleResetPasswordForm)
 	mux.HandleFunc("POST /admin/reset-password", s.handleResetPassword)
 	mux.HandleFunc("POST /auth/oidc/start", s.handleOIDCStart)
@@ -256,6 +258,10 @@ func (s *Server) Handler() (http.Handler, error) {
 	signedIn("GET /admin/profile", s.handleProfile)
 	signedIn("POST /admin/profile", s.handleUpdateProfile)
 	signedIn("POST /admin/profile/password", s.handleChangePassword)
+	signedIn("GET /admin/profile/mfa/enroll", s.handleMFAEnrollPage)
+	signedIn("POST /admin/profile/mfa/enroll", s.handleMFAEnroll)
+	signedIn("POST /admin/profile/mfa/disable", s.handleMFADisable)
+	signedIn("POST /admin/profile/mfa/recovery", s.handleMFARecovery)
 	signedIn("POST /admin/profile/delete", s.handleDeleteOwnUser)
 	signedIn("POST /admin/auth/oidc/link", s.handleOIDCLinkStart)
 	signedIn("POST /admin/auth/oidc/unlink", s.handleOIDCUnlink)
@@ -273,6 +279,10 @@ func (s *Server) Handler() (http.Handler, error) {
 		registerProfile("GET "+profile, s.handleProfile)
 		registerProfile("POST "+profile, s.handleUpdateProfile)
 		registerProfile("POST "+profile+"/password", s.handleChangePassword)
+		registerProfile("GET "+profile+"/mfa/enroll", s.handleMFAEnrollPage)
+		registerProfile("POST "+profile+"/mfa/enroll", s.handleMFAEnroll)
+		registerProfile("POST "+profile+"/mfa/disable", s.handleMFADisable)
+		registerProfile("POST "+profile+"/mfa/recovery", s.handleMFARecovery)
 		registerProfile("POST "+profile+"/delete", s.handleDeleteOwnUser)
 		registerProfile("POST "+profileRoute.prefix+"/auth/oidc/link", s.handleOIDCLinkStart)
 		registerProfile("POST "+profileRoute.prefix+"/auth/oidc/unlink", s.handleOIDCUnlink)

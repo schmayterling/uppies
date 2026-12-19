@@ -53,6 +53,39 @@
   </form>
   {{end}}
 
+  <h2 class="group-title" id="mfa-heading">two-factor authentication</h2>
+  {{with index .Problems "mfa"}}<p class="problem">{{.}}</p>{{end}}
+  {{if not .MFAKeyConfigured}}
+  <p class="muted">not configured on this install.</p>
+  {{else if not .MFAEnrolled}}
+  <p class="muted">not enabled. an authenticator app code (or a recovery code) will be required after your password.</p>
+  <p><a class="button" href="{{.Chrome.ProfilePath}}/mfa/enroll">enable two-factor authentication</a></p>
+  {{else}}
+  <p class="muted">enabled. sign-in requires a code from your authenticator app or a recovery code.</p>
+  <form class="form" method="post" action="{{.Chrome.ProfilePath}}/mfa/recovery">
+    <div class="group">
+      <div class="srow">
+        <label class="srow-copy" for="mfa-recovery-current"><span>current password</span><small>to generate new recovery codes.</small></label>
+        <div class="srow-control"><input id="mfa-recovery-current" name="current" type="password" autocomplete="current-password" required></div>
+      </div>
+    </div>
+    <div class="savebar"><button class="button" type="submit">generate new recovery codes</button></div>
+  </form>
+  <form class="form" method="post" action="{{.Chrome.ProfilePath}}/mfa/disable">
+    <div class="group">
+      <div class="srow">
+        <label class="srow-copy" for="mfa-disable-current"><span>current password</span><small>and a current code.</small></label>
+        <div class="srow-control"><input id="mfa-disable-current" name="current" type="password" autocomplete="current-password" required></div>
+      </div>
+      <div class="srow">
+        <label class="srow-copy" for="mfa-disable-code"><span>code</span><small>authenticator or recovery code.</small></label>
+        <div class="srow-control"><input id="mfa-disable-code" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" required></div>
+      </div>
+    </div>
+    <div class="savebar"><button class="button danger" type="submit">disable two-factor authentication</button></div>
+  </form>
+  {{end}}
+
   {{if .OIDCEnabled}}
   <h2 class="group-title" id="sso-heading">single sign-on</h2>
   <p class="muted">Linking requires your current Uppies password and a fresh sign-in at the identity provider.</p>

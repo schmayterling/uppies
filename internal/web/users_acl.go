@@ -340,6 +340,8 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 type profilePage struct {
 	Chrome           chrome
 	User             store.User
+	MFAEnrolled      bool
+	MFAKeyConfigured bool
 	OIDCEnabled      bool
 	OIDCIdentities   []store.OIDCIdentity
 	PasswordDisabled bool
@@ -361,6 +363,10 @@ func (s *Server) profilePage(r *http.Request) (profilePage, error) {
 		return page, err
 	}
 	page.PasswordDisabled = passwordHash == store.OIDCPasswordDisabledHash
+	page.MFAKeyConfigured = s.mfaKey != nil
+	if state, err := s.store.MFAState(r.Context(), userID); err == nil {
+		page.MFAEnrolled = state.Enrolled()
+	}
 	if page.OIDCEnabled {
 		page.OIDCIdentities, err = s.store.OIDCIdentities(r.Context(), userID)
 		if err != nil {
@@ -378,6 +384,8 @@ func (s *Server) profilePage(r *http.Request) (profilePage, error) {
 		page.Notice = "your identity was unlinked."
 	case "removed":
 		page.Notice = "your account was removed."
+	case "mfa-disabled":
+		page.Notice = "two-factor authentication was disabled. other sessions were signed out."
 	}
 	switch r.URL.Query().Get("oidc") {
 	case "failed":
