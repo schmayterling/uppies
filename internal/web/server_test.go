@@ -2026,3 +2026,34 @@ func TestANewProjectStartsInTheSystemTimezone(t *testing.T) {
 		t.Fatalf("new project: timezone %q err=%v, want the system zone Asia/Tokyo", p.Timezone, err)
 	}
 }
+
+func TestAuthenticatedPagesAreNotCached(t *testing.T) {
+	s := newSite(t)
+	get := func(client *http.Client, path string) *http.Response {
+		t.Helper()
+		resp, err := client.Get(s.server.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := resp.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	for _, path := range []string{"/overview", "/admin/users", "/admin/profile", "/admin/monitors"} {
+		resp := get(s.admin, path)
+		if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+			t.Errorf("GET %s: Cache-Control = %q, want no-store", path, got)
+		}
+	}
+	// Unauthenticated redirect to login must not be cacheable either.
+	resp := get(s.anonymous, "/admin/users")
+	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("anonymous GET /admin/users: Cache-Control = %q, want no-store", got)
+	}
+	// Public pages keep their existing caching behavior.
+	resp = get(s.anonymous, "/")
+	if got := resp.Header.Get("Cache-Control"); got == "no-store" {
+		t.Errorf("public GET /: Cache-Control = no-store, want public caching preserved")
+	}
+}

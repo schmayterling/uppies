@@ -306,15 +306,26 @@ func (s *Server) Handler() (http.Handler, error) {
 	return crossOrigin.Handler(securityHeaders(limitBody(mux))), nil
 }
 
+// isPrivatePath reports whether a path belongs to the authenticated
+// interface (or the sign-in/OIDC entry points), where responses must be
+// neither indexed nor cached by shared browsers or proxies (AUTH-09).
+func isPrivatePath(path string) bool {
+	return path == "/admin" || path == "/overview" ||
+		strings.HasPrefix(path, "/admin/") ||
+		strings.HasPrefix(path, "/editor/") ||
+		strings.HasPrefix(path, "/viewer/") ||
+		strings.HasPrefix(path, "/auth/")
+}
+
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
-		if r.URL.Path == "/admin" || r.URL.Path == "/overview" || strings.HasPrefix(r.URL.Path, "/admin/") ||
-			strings.HasPrefix(r.URL.Path, "/editor/") || strings.HasPrefix(r.URL.Path, "/viewer/") {
+		if isPrivatePath(r.URL.Path) {
 			h.Set("X-Robots-Tag", "noindex")
+			h.Set("Cache-Control", "no-store")
 		}
 		next.ServeHTTP(w, r)
 	})
