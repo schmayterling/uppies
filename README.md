@@ -88,7 +88,19 @@ resets require SMTP (`-smtp-addr`, `-smtp-from`, and optionally
 `UPPIES_SMTP_USERNAME` / `UPPIES_SMTP_PASSWORD`), a contact email on the
 account, and `UPPIES_PUBLIC_URL` set to the install's HTTPS origin (HTTP is
 allowed for localhost development). Reset links expire after 30 minutes and
-can be used once.
+can be used once. Changing an account's contact email address follows a
+two-address confirmation when mail is configured: the new address must
+confirm via an emailed link (valid 24 hours, single use) before it becomes
+live, and the previous address is notified of the request and of the
+change. Without mail configuration, admins set the address directly as
+before.
+
+**Profile** also lists your signed-in sessions (device IP and browser,
+sign-in and last-active times) with per-session revoke and a
+sign-out-everywhere-else action; sessions idle out after 24 hours even
+though they can live 30 days in total. SSO-only accounts re-authenticate
+with their identity provider to unlink an identity or perform
+admin/token actions that would otherwise ask for a local password.
 
 `UPPIES_OIDC_ALLOWED_DOMAINS` can set the same comma-separated or newline-
 separated list through the environment. A non-empty environment value
