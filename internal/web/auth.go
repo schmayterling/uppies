@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -294,6 +295,19 @@ type credentialsPage struct {
 	Problem     string
 	Notice      string
 	OIDCEnabled bool
+	// SetupTokenRequired shows the setup-code field on setup.html.
+	SetupTokenRequired bool
+}
+
+// setupTokenOK reports whether the presented setup code matches the
+// configured UPPIES_SETUP_TOKEN. Unset means the historical open
+// first-run flow (loopback installs). Both sides are hashed first so
+// the constant-time compare never leaks length (AUTH-27).
+func (s *Server) setupTokenOK(provided string) bool {
+	if s.setupToken == "" {
+		return true
+	}
+	return subtle.ConstantTimeCompare([]byte(hashToken(provided)), []byte(hashToken(s.setupToken))) == 1
 }
 
 func (s *Server) handleSetupForm(w http.ResponseWriter, r *http.Request) {
@@ -306,7 +320,7 @@ func (s *Server) handleSetupForm(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 		return
 	}
-	s.render(w, r, http.StatusOK, "setup.html", credentialsPage{Chrome: s.signInChrome(r, "set up uppies")})
+	s.render(w, r, http.StatusOK, "setup.html", credentialsPage{Chrome: s.signInChrome(r, "set up uppies"), SetupTokenRequired: s.setupToken != ""})
 }
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
@@ -314,9 +328,33 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	exists, err := s.store.HasUsers(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if exists {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
 	username := strings.TrimSpace(r.PostForm.Get("username"))
 	password := r.PostForm.Get("password")
-	page := credentialsPage{Chrome: s.signInChrome(r, "set up uppies"), Username: username}
+	page := credentialsPage{Chrome: s.signInChrome(r, "set up uppies"), Username: username, SetupTokenRequired: s.setupToken != ""}
+	client := s.clientAddress(r)
+	now := s.now()
+	if s.loginAttempts.blocked(client, now) {
+		page.Problem = "too many failed attempts. wait five minutes and try again."
+		w.Header().Set("Retry-After", "300")
+		s.render(w, r, http.StatusTooManyRequests, "setup.html", page)
+		return
+	}
+	if !s.setupTokenOK(r.PostForm.Get("setup_token")) {
+		s.loginAttempts.recordAttempt(client, now)
+		s.auditAuth(r, "setup", 0, "failure", "bad_setup_token", "username", username)
+		page.Problem = "that setup code is not right."
+		s.render(w, r, http.StatusForbidden, "setup.html", page)
+		return
+	}
 	switch {
 	case username == "" || len(username) > 64:
 		page.Problem = "enter a username of up to 64 bytes."

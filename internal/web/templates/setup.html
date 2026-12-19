@@ -3,6 +3,12 @@
 <p class="muted">create the first admin account.</p>
 <form class="form" method="post" action="/admin/setup">
   {{with .Problem}}{{template "error" .}}{{end}}
+  {{if .SetupTokenRequired}}
+  <div class="field">
+    <label for="setup_token">setup code</label>
+    <input id="setup_token" name="setup_token" type="password" autocomplete="off" required>
+  </div>
+  {{end}}
   <div class="field">
     <label for="username">username</label>
     <input id="username" name="username" value="{{.Username}}" autocomplete="username" required maxlength="64" autofocus>

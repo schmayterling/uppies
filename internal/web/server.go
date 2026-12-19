@@ -53,6 +53,7 @@ type Server struct {
 	oidcAllowedDomainsOverride string
 	publicURL                  string
 	trustedProxies             []netip.Prefix
+	setupToken                 string
 	now                        func() time.Time
 	startedAt                  time.Time
 }
@@ -66,6 +67,9 @@ type Options struct {
 	// X-Forwarded-For/X-Forwarded-Proto headers are honored. Empty
 	// trusts nobody.
 	TrustedProxies string
+	// SetupToken, when set, must be presented to claim the first
+	// admin account on a fresh install (UPPIES_SETUP_TOKEN).
+	SetupToken string
 }
 
 // New builds the server. monitorsChanged is called after every monitor
@@ -101,6 +105,7 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 		oidcAllowedDomainsOverride: allowedDomainsOverride,
 		publicURL:                  publicURL,
 		trustedProxies:             trustedProxies,
+		setupToken:                 options.SetupToken,
 		pages:                      make(map[string]*template.Template),
 		loginAttempts:              newAttemptLimiter(maxLoginFailures),
 		accountAttempts:            newAttemptLimiter(maxLoginFailures),
