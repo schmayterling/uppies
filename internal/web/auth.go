@@ -497,6 +497,9 @@ func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("reset") == "done" {
 		page.Notice = "your password was reset. sign in with your new password."
 	}
+	if r.URL.Query().Get("email") == "done" {
+		page.Notice = "your email address was updated. sign in."
+	}
 	s.render(w, r, http.StatusOK, "login.html", page)
 }
 

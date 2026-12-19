@@ -14,6 +14,9 @@ import (
 
 const passwordResetLifetime = 30 * time.Minute
 
+// emailChangeLifetime bounds a pending two-address email change (AUTH-14).
+const emailChangeLifetime = 24 * time.Hour
+
 func normalizePublicURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {

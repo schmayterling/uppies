@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -189,8 +190,19 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		problems["role"] = "choose admin, editor, or viewer."
 	}
 	previousUser, _ := s.store.UserByID(r.Context(), id)
+	// Two-address verified email change (AUTH-14): when mail is
+	// configured, a new address only becomes live after its owner
+	// confirms via the emailed link; the old address is notified of
+	// the request. Without mail configuration there is no reset
+	// destination to verify against, so the historical direct set
+	// applies (the address cannot receive resets anyway).
+	pendingEmail := email != "" && email != previousUser.Email && s.mailer != nil && s.publicURL != ""
+	applyEmail := email
+	if pendingEmail {
+		applyEmail = previousUser.Email
+	}
 	if len(problems) == 0 {
-		err := s.store.UpdateUser(r.Context(), id, username, email, role)
+		err := s.store.UpdateUser(r.Context(), id, username, applyEmail, role)
 		if errors.Is(err, store.ErrUsernameTaken) {
 			problems["username"] = "another account already has this username."
 		} else if errors.Is(err, store.ErrLastAdmin) {
@@ -204,20 +216,73 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		s.renderUsersProblem(w, r, "edit", id, username, email, role, problems)
 		return
 	}
-	s.auditAuth(r, "user_updated", me, "success", "", "target_user_id", id, "username", username, "role", role)
-	// Notify the PREVIOUS address when the contact email changes, so a
-	// hijacked admin session cannot silently reroute password resets
-	// (AUTH-14). Full two-address confirmed email change remains a
-	// documented follow-up; addresses are admin-managed by design.
-	if previousUser.Email != "" && previousUser.Email != email {
+	if pendingEmail {
+		rawToken, err := randomPasswordResetToken()
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		expires := s.now().Add(emailChangeLifetime)
+		if err := s.store.SetPendingEmail(r.Context(), id, email, hashToken(rawToken), expires.UnixMilli()); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		confirmURL := s.publicURL + "/admin/email-change/confirm?token=" + url.QueryEscape(rawToken)
+		confirmBody := "An Uppies administrator requested this email address for the account " + previousUser.Username +
+			". Confirm the change within 24 hours:\n" + confirmURL +
+			"\nIf you did not expect this, you can ignore this message; the address will not change."
+		if err := s.mailer.SendSecurityNotice(r.Context(), email, previousUser.Username, "Confirm your new Uppies email address", confirmBody); err != nil {
+			_ = s.store.ClearPendingEmail(r.Context(), id)
+			s.log.Error("send email-change confirmation", "user_id", id, "error", err)
+			s.renderUsersProblem(w, r, "edit", id, username, email, role,
+				map[string]string{"email": "the confirmation email could not be sent. check the SMTP configuration and try again."})
+			return
+		}
+		s.auditAuth(r, "email_change_requested", me, "success", "", "target_user_id", id)
+		if previousUser.Email != "" {
+			s.notifySecurity(r.Context(), previousUser, "Email change requested",
+				"An Uppies administrator requested changing the email address on your account to "+email+". The change takes effect only after the new address confirms it. If this was not you, contact your administrator immediately.")
+		}
+	} else if previousUser.Email != "" && previousUser.Email != email {
+		// Direct-set path (no mail configured): still notify the previous
+		// address when one exists.
 		s.notifySecurity(r.Context(), previousUser, "Email address changed",
 			"An Uppies administrator changed the email address on your account to "+email+". If this was not you, contact your administrator immediately.")
 	}
+	s.auditAuth(r, "user_updated", me, "success", "", "target_user_id", id, "username", username, "role", role)
 	if id == me && role != store.RoleAdmin {
 		http.Redirect(w, r, profilePath(role)+"?done=profile", http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/admin/users?done=updated", http.StatusSeeOther)
+}
+
+// handleConfirmEmailChange applies a pending email change whose
+// emailed token is presented. The token is the credential (single-use,
+// 24h); invalid or expired links fail generically to the login page.
+func (s *Server) handleConfirmEmailChange(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	token := r.URL.Query().Get("token")
+	userID, previousEmail, err := s.store.ConfirmPendingEmail(r.Context(), hashToken(token), s.now().UnixMilli())
+	if err != nil {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	user, err := s.store.UserByID(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditAuth(r, "email_change_confirmed", userID, "success", "", "target_user_id", userID)
+	oldUser := user
+	oldUser.Email = previousEmail
+	if previousEmail != "" {
+		s.notifySecurity(r.Context(), oldUser, "Email address changed",
+			"The email address on your Uppies account was changed after confirmation at the new address. If this was not you, contact your administrator immediately.")
+	}
+	s.notifySecurity(r.Context(), user, "Email confirmed",
+		"This email address is now the contact address for your Uppies account.")
+	http.Redirect(w, r, "/admin/login?email=done", http.StatusSeeOther)
 }
 
 func (s *Server) handleAdminSetPassword(w http.ResponseWriter, r *http.Request) {

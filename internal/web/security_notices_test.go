@@ -82,7 +82,7 @@ func nextMail(t *testing.T, email <-chan string) string {
 
 func TestSecurityNoticesOnPasswordAndEmailChanges(t *testing.T) {
 	addr, email := fakeNoticeSMTP(t)
-	s := newSiteWithMailer(t, Options{}, &alert.Mailer{Addr: addr, From: "uppies@example.test"})
+	s := newSiteWithMailer(t, Options{PublicURL: "https://status.example.test"}, &alert.Mailer{Addr: addr, From: "uppies@example.test"})
 	ctx := context.Background()
 	if err := s.store.CreateUserWithRole(ctx, "sam", "sam@example.test", store.RoleEditor, hashPassword("initial-password"), 1); err != nil {
 		t.Fatal(err)
@@ -102,14 +102,46 @@ func TestSecurityNoticesOnPasswordAndEmailChanges(t *testing.T) {
 	if got := nextMail(t, email); !strings.Contains(got, "Subject: Password changed") || !strings.Contains(got, "RCPT") && !strings.Contains(got, "To: sam@example.test") {
 		t.Errorf("password-change notice wrong:\n%s", got)
 	}
-	// Admin changes sam's email: the OLD address is notified.
+	// Admin changes sam's email: with mail configured the change is
+	// pending until the NEW address confirms via the emailed link,
+	// and the OLD address is notified of the request (AUTH-14).
 	update := url.Values{"username": {"sam"}, "email": {"sam@new.example.test"}, "role": {"editor"}}
 	if resp := s.post(t, s.admin, "/admin/users/"+int64Path(samID), update, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("update user: got %d, want 303", resp.StatusCode)
 	}
-	got := nextMail(t, email)
-	if !strings.Contains(got, "Subject: Email address changed") || !strings.Contains(got, "To: sam@example.test") {
-		t.Errorf("email-change notice wrong (must go to old address):\n%s", got)
+	confirmMail := nextMail(t, email)
+	if !strings.Contains(confirmMail, "To: sam@new.example.test") || !strings.Contains(confirmMail, "/admin/email-change/confirm?token=") {
+		t.Fatalf("confirmation mail wrong:\n%s", confirmMail)
+	}
+	oldNotice := nextMail(t, email)
+	if !strings.Contains(oldNotice, "Subject: Email change requested") || !strings.Contains(oldNotice, "To: sam@example.test") {
+		t.Errorf("old-address notice wrong:\n%s", oldNotice)
+	}
+	if user, err := s.store.UserByID(ctx, samID); err != nil || user.Email != "sam@example.test" {
+		t.Fatalf("live email before confirm: %+v err=%v, want old address still live", user, err)
+	}
+	tokenStart := strings.Index(confirmMail, "token=")
+	token := confirmMail[tokenStart+len("token="):]
+	token = strings.FieldsFunc(token, func(r rune) bool { return r == ' ' || r == '\r' || r == '\n' || r == '"' || r == '<' })[0]
+	resp, err := s.anonymous.Get(s.server.URL + "/admin/email-change/confirm?token=" + token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/admin/login?email=done" {
+		t.Fatalf("confirm link: got %d to %q, want 303 to login?email=done", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if user, err := s.store.UserByID(ctx, samID); err != nil || user.Email != "sam@new.example.test" {
+		t.Fatalf("live email after confirm: %+v err=%v, want new address", user, err)
+	}
+	// The link is single-use.
+	resp, err = s.anonymous.Get(s.server.URL + "/admin/email-change/confirm?token=" + token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/admin/login" {
+		t.Fatalf("reused confirm link: got %d to %q, want 303 to login", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }
 

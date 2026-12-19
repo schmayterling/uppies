@@ -221,6 +221,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /admin/login/mfa/enroll", s.handleMFAEnrollChallengeForm)
 	mux.HandleFunc("POST /admin/login/mfa/enroll", s.handleMFAEnrollChallenge)
 	mux.HandleFunc("GET /admin/reset-password", s.handleResetPasswordForm)
+	mux.HandleFunc("GET /admin/email-change/confirm", s.handleConfirmEmailChange)
 	mux.HandleFunc("POST /admin/reset-password", s.handleResetPassword)
 	mux.HandleFunc("POST /auth/oidc/start", s.handleOIDCStart)
 	mux.HandleFunc("GET /auth/oidc/callback", s.handleOIDCCallback)
