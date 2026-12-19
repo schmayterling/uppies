@@ -138,3 +138,52 @@ func TestSSOOnlyAdminStepUpForTokenCreate(t *testing.T) {
 		t.Fatalf("tokens: %d err=%v, want exactly 1", len(tokens), err)
 	}
 }
+
+func TestOIDCAdminLoginRequiresFreshAuthTime(t *testing.T) {
+	provider := &fakeOIDCProvider{
+		identity: identity.Identity{
+			Issuer: "https://idp.example.test", Subject: "user-123",
+			Email: "may@example.test", EmailVerified: true,
+		},
+		code: "auth-code",
+	}
+	s := newSiteWithOIDC(t, provider)
+	setOIDCAllowedDomains(t, s, "example.test")
+	userID, _, err := s.store.UserPasswordHash(context.Background(), "may")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.LinkOIDCIdentity(context.Background(), userID,
+		provider.identity.Issuer, provider.identity.Subject, provider.identity.Email, 1); err != nil {
+		t.Fatal(err)
+	}
+	loginWithAuthTime := func(authTime int64) *http.Response {
+		provider.identity.AuthTime = authTime
+		browser := newOIDCBrowser(t)
+		resp := s.post(t, browser, "/auth/oidc/start", url.Values{}, nil)
+		if resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("OIDC start: got %d", resp.StatusCode)
+		}
+		callback, err := browser.Get(s.server.URL + "/auth/oidc/callback?code=auth-code&state=" + url.QueryEscape(provider.state))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = callback.Body.Close()
+		return callback
+	}
+	// Stale IdP authentication must not enter the admin interface.
+	callback := loginWithAuthTime(time.Now().Add(-2 * time.Hour).Unix())
+	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/login?oidc=failed" {
+		t.Fatalf("stale auth_time admin login: got %d to %q, want failed redirect", callback.StatusCode, callback.Header.Get("Location"))
+	}
+	// Missing auth_time is equally stale for admins.
+	callback = loginWithAuthTime(0)
+	if callback.Header.Get("Location") != "/admin/login?oidc=failed" {
+		t.Fatalf("missing auth_time admin login: got %q, want failed redirect", callback.Header.Get("Location"))
+	}
+	// Fresh authentication passes.
+	callback = loginWithAuthTime(time.Now().Unix())
+	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/overview" {
+		t.Fatalf("fresh auth_time admin login: got %d to %q, want /overview", callback.StatusCode, callback.Header.Get("Location"))
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"uppies/internal/identity"
 	"uppies/internal/store"
@@ -230,7 +231,7 @@ func TestAuthAuditOIDCLogin(t *testing.T) {
 	provider := &fakeOIDCProvider{
 		identity: identity.Identity{
 			Issuer: "https://idp.example.test", Subject: "user-123",
-			Email: "may@example.test", EmailVerified: true,
+			Email: "may@example.test", EmailVerified: true, AuthTime: time.Now().Unix(),
 		},
 		code: "auth-code",
 	}

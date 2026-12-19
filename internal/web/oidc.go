@@ -258,7 +258,19 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.afterFirstFactor(w, r, userID, safeLocalRedirect(transaction.ReturnTo), "oidc_login", "oidc_issuer", principal.Issuer, "provisioned", provisioned)
+	// Admin SSO logins must carry a fresh IdP authentication: a
+	// long-lived IdP SSO session alone is not enough to enter the
+	// admin interface (AUTH-01). Viewers/editors are exempt; new
+	// provisions are viewers by construction.
+	if user, err := s.store.UserByID(r.Context(), userID); err == nil && user.Role == store.RoleAdmin {
+		nowUnix := s.now().Unix()
+		if principal.AuthTime <= 0 || principal.AuthTime > nowUnix+30 || nowUnix-principal.AuthTime > int64((time.Hour).Seconds()) {
+			s.auditAuth(r, "oidc_login", userID, "failure", "stale_auth_time", "oidc_issuer", principal.Issuer, "acr", principal.ACR, "amr", principal.AMR)
+			http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusSeeOther)
+			return
+		}
+	}
+	s.afterFirstFactor(w, r, userID, safeLocalRedirect(transaction.ReturnTo), "oidc_login", "oidc_issuer", principal.Issuer, "provisioned", provisioned, "acr", principal.ACR, "amr", principal.AMR, "auth_time", principal.AuthTime)
 }
 
 // handleOIDCUnlinkCallback completes an SSO-only unlink: the freshly

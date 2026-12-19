@@ -4,6 +4,7 @@ package identity
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -31,6 +32,13 @@ type Identity struct {
 	Subject       string
 	Email         string
 	EmailVerified bool
+	// AuthTime is the ID token's auth_time claim (0 when absent).
+	// ACR/AMR record the IdP's authentication context/methods when
+	// present; vocabularies are IdP-specific, so callers audit them
+	// and enforce freshness via AuthTime rather than exact values.
+	AuthTime int64
+	ACR      string
+	AMR      []string
 }
 
 // Provider starts an authorization-code flow and validates its response.
@@ -144,9 +152,11 @@ func (c *client) Authenticate(ctx context.Context, code, verifier, nonce string,
 	}
 
 	var claims struct {
-		Email         string `json:"email"`
-		EmailVerified bool   `json:"email_verified"`
-		AuthTime      int64  `json:"auth_time"`
+		Email         string          `json:"email"`
+		EmailVerified bool            `json:"email_verified"`
+		AuthTime      int64           `json:"auth_time"`
+		ACR           string          `json:"acr"`
+		AMR           json.RawMessage `json:"amr"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		return Identity{}, fmt.Errorf("read OIDC ID token claims: %w", err)
@@ -162,6 +172,9 @@ func (c *client) Authenticate(ctx context.Context, code, verifier, nonce string,
 		Subject:       idToken.Subject,
 		Email:         claims.Email,
 		EmailVerified: claims.EmailVerified,
+		AuthTime:      claims.AuthTime,
+		ACR:           claims.ACR,
+		AMR:           parseAMR(claims.AMR),
 	}, nil
 }
 
@@ -241,4 +254,21 @@ func (t secureTransport) RoundTrip(request *http.Request) (*http.Response, error
 		return nil, errors.New("OIDC endpoints must use HTTPS")
 	}
 	return t.base.RoundTrip(request)
+}
+
+// parseAMR accepts both the spec array form and the single-string form
+// some providers emit; anything else yields no methods.
+func parseAMR(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err == nil {
+		return list
+	}
+	var single string
+	if err := json.Unmarshal(raw, &single); err == nil && single != "" {
+		return []string{single}
+	}
+	return nil
 }

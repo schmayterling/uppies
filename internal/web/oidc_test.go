@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"pgregory.net/rapid"
 	"uppies/internal/identity"
@@ -83,6 +84,7 @@ func TestOIDCLoginUsesLinkedIdentityAndOneTimeState(t *testing.T) {
 		identity: identity.Identity{
 			Issuer: "https://idp.example.test", Subject: "user-123",
 			Email: "may@example.test", EmailVerified: true,
+			AuthTime: time.Now().Unix(),
 		},
 		code: "auth-code",
 	}
@@ -442,7 +444,7 @@ func TestOIDCAllowedDomainsEnvironmentOverridesInstanceSetting(t *testing.T) {
 	provider := &fakeOIDCProvider{
 		identity: identity.Identity{
 			Issuer: "https://idp.example.test", Subject: "may",
-			Email: "may@uppies.dev", EmailVerified: true,
+			Email: "may@uppies.dev", EmailVerified: true, AuthTime: time.Now().Unix(),
 		},
 		code: "auth-code",
 	}
