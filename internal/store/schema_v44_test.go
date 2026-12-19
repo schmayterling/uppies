@@ -61,8 +61,9 @@ func TestSchema44MigrationAddsAuthLifecycleColumns(t *testing.T) {
 		"select created_at_ms, last_seen_at_ms from sessions where token_hash = 'v43-session'").Scan(&createdMs, &lastSeenMs); err != nil {
 		t.Fatal(err)
 	}
-	if createdMs != created || lastSeenMs != 0 {
-		t.Fatalf("backfilled session = created_at_ms %d last_seen_at_ms %d, want %d and 0 (unknown sentinel)", createdMs, lastSeenMs, created)
+	// SessionUser above establishes the idle baseline on the sentinel row.
+	if createdMs != created || lastSeenMs != created+1000 {
+		t.Fatalf("backfilled session = created_at_ms %d last_seen_at_ms %d, want %d and %d (baseline set on first use)", createdMs, lastSeenMs, created, created+1000)
 	}
 	var lastUsed sql.NullInt64
 	if err := s.db.QueryRowContext(ctx, "select last_used_at_ms from api_tokens where id = 3").Scan(&lastUsed); err != nil {
