@@ -178,6 +178,26 @@ func (s *Server) handleCreateAPIToken(w http.ResponseWriter, r *http.Request) {
 		s.renderAPITokenList(w, r, http.StatusUnprocessableEntity, page)
 		return
 	}
+	outcome, err := s.checkStepUp(r, userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	status := http.StatusUnprocessableEntity
+	switch outcome {
+	case stepUpLimited:
+		w.Header().Set("Retry-After", "300")
+		status = http.StatusTooManyRequests
+		page.Problems["current"] = "too many failed attempts. wait five minutes and try again."
+	case stepUpSSOOnly:
+		page.Problems["current"] = "this admin has no local password to confirm with."
+	case stepUpBad:
+		page.Problems["current"] = "confirm your current password."
+	}
+	if len(page.Problems) != 0 {
+		s.renderAPITokenList(w, r, status, page)
+		return
+	}
 
 	var random [apiTokenBytes]byte
 	rand.Read(random[:])
@@ -246,6 +266,40 @@ func (s *Server) handleAPITokenPermissions(w http.ResponseWriter, r *http.Reques
 		s.render(w, r, http.StatusUnprocessableEntity, "api_tokens.html", page)
 		return
 	}
+	userID, _, signedIn, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !signedIn {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	outcome, err := s.checkStepUp(r, userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	switch outcome {
+	case stepUpOK:
+	default:
+		page, err := s.apiTokenDetail(r)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		status := http.StatusUnprocessableEntity
+		page.Problems = map[string]string{"current": "confirm your current password."}
+		if outcome == stepUpLimited {
+			w.Header().Set("Retry-After", "300")
+			status = http.StatusTooManyRequests
+			page.Problems["current"] = "too many failed attempts. wait five minutes and try again."
+		} else if outcome == stepUpSSOOnly {
+			page.Problems["current"] = "this admin has no local password to confirm with."
+		}
+		s.render(w, r, status, "api_tokens.html", page)
+		return
+	}
 	if err := s.store.SetAPITokenPermissions(r.Context(), id, s.now().UnixMilli(), permissions); err != nil {
 		s.fail(w, r, err)
 		return
@@ -263,6 +317,44 @@ func (s *Server) handleRevokeAPIToken(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	userID, _, signedIn, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !signedIn {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	outcome, err := s.checkStepUp(r, userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	switch outcome {
+	case stepUpOK:
+	default:
+		page, err := s.apiTokenDetail(r)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		status := http.StatusUnprocessableEntity
+		page.Problems = map[string]string{"current": "confirm your current password."}
+		if outcome == stepUpLimited {
+			w.Header().Set("Retry-After", "300")
+			status = http.StatusTooManyRequests
+			page.Problems["current"] = "too many failed attempts. wait five minutes and try again."
+		} else if outcome == stepUpSSOOnly {
+			page.Problems["current"] = "this admin has no local password to confirm with."
+		}
+		s.render(w, r, status, "api_tokens.html", page)
 		return
 	}
 	if err := s.store.RevokeAPIToken(r.Context(), id, s.now().UnixMilli()); err != nil {

@@ -60,6 +60,11 @@
     <h1 class="dialog-title" id="password-user-heading-{{$u.ID}}">set {{$u.Username}}’s password</h1>
     <form class="form" method="post" action="/admin/users/{{$u.ID}}/password" aria-labelledby="password-user-heading-{{$u.ID}}">
       <div class="field">
+        <label for="admin-current-{{$u.ID}}">your current password</label>
+        <input id="admin-current-{{$u.ID}}" name="current" type="password" autocomplete="current-password" required{{if and $password (index $.Problems "current")}} aria-invalid="true" aria-describedby="current-problem-{{$u.ID}}"{{end}}>
+        {{if $password}}{{with index $.Problems "current"}}<p class="problem" id="current-problem-{{$u.ID}}">{{.}}</p>{{end}}{{end}}
+      </div>
+      <div class="field">
         <label for="password-{{$u.ID}}">new password</label>
         <input id="password-{{$u.ID}}" name="password" type="password" autocomplete="new-password" required minlength="15" aria-describedby="set-password-hint-{{$u.ID}}{{if and $password (index $.Problems "password")}} password-problem-{{$u.ID}}{{end}}"{{if and $password (index $.Problems "password")}} aria-invalid="true"{{end}}{{if $password}} autofocus{{end}}>
         {{if $password}}{{with index $.Problems "password"}}<p class="problem" id="password-problem-{{$u.ID}}">{{.}}</p>{{end}}{{end}}

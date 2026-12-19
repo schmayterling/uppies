@@ -214,7 +214,7 @@ func TestOIDCProvisionedAccountCanSignInWithAdminSetPassword(t *testing.T) {
 		t.Fatalf("new SSO account accepted a local password: %d", resp.StatusCode)
 	}
 	if resp := s.post(t, s.admin, "/admin/users/"+int64Path(userID)+"/password", url.Values{
-		"password": {"admin-set-password"}, "confirmation": {"admin-set-password"},
+		"password": {"admin-set-password"}, "confirmation": {"admin-set-password"}, "current": {"correct-horse-battery"},
 	}, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("admin set SSO account password: got %d to %q", resp.StatusCode, resp.Header.Get("Location"))
 	}

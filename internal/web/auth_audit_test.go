@@ -213,12 +213,12 @@ func TestAuthAuditPasswordChangeAndTokens(t *testing.T) {
 	}
 	tokenID := tokens[0].ID
 	s.post(t, s.admin, fmt.Sprintf("/admin/api-tokens/%d/permissions", tokenID),
-		url.Values{"permission": {monitorsRead, monitorsCreate}}, nil)
+		url.Values{"permission": {monitorsRead, monitorsCreate}, "current": {"correct-horse-battery"}}, nil)
 	updated := capture.find("api_token_permissions_updated")
 	if len(updated) != 1 || updated[0]["token_id"] != tokenID {
 		t.Errorf("api_token_permissions_updated events: %v", updated)
 	}
-	s.post(t, s.admin, fmt.Sprintf("/admin/api-tokens/%d/revoke", tokenID), url.Values{}, nil)
+	s.post(t, s.admin, fmt.Sprintf("/admin/api-tokens/%d/revoke", tokenID), url.Values{"current": {"correct-horse-battery"}}, nil)
 	revoked := capture.find("api_token_revoked")
 	if len(revoked) != 1 || revoked[0]["token_id"] != tokenID || revoked[0]["actor_user_id"] != adminID {
 		t.Errorf("api_token_revoked events: %v", revoked)

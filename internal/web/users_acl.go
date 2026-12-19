@@ -233,6 +233,33 @@ func (s *Server) handleAdminSetPassword(w http.ResponseWriter, r *http.Request) 
 		s.renderUsersProblem(w, r, "password", id, "", "", "", problems)
 		return
 	}
+	me, _, signedIn, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !signedIn {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	outcome, err := s.checkStepUp(r, me)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	switch outcome {
+	case stepUpLimited:
+		w.Header().Set("Retry-After", "300")
+		problems["current"] = "too many failed attempts. wait five minutes and try again."
+	case stepUpSSOOnly:
+		problems["current"] = "this admin has no local password to confirm with."
+	case stepUpBad:
+		problems["current"] = "confirm your current password."
+	}
+	if len(problems) != 0 {
+		s.renderUsersProblem(w, r, "password", id, "", "", "", problems)
+		return
+	}
 	if err := s.store.SetUserPassword(r.Context(), id, hashPassword(password)); err != nil {
 		s.fail(w, r, err)
 		return

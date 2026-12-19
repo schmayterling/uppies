@@ -303,7 +303,7 @@ func TestAdminCanManageRolesAndSetPasswords(t *testing.T) {
 		t.Fatalf("updated account = %+v, err=%v", user, err)
 	}
 	if response := s.post(t, s.admin, "/admin/users/"+int64Path(userID)+"/password", url.Values{
-		"password": {"admin-set-password"}, "confirmation": {"admin-set-password"},
+		"password": {"admin-set-password"}, "confirmation": {"admin-set-password"}, "current": {"correct-horse-battery"},
 	}, nil); response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("admin set password: got %d", response.StatusCode)
 	}
@@ -508,5 +508,40 @@ func TestNormalizePublicURL(t *testing.T) {
 		if (err != nil) != test.wantErr || got != test.want {
 			t.Errorf("normalizePublicURL(%q) = %q, err=%v; want %q err=%v", test.input, got, err, test.want, test.wantErr)
 		}
+	}
+}
+
+func TestAdminSetPasswordRequiresActingPassword(t *testing.T) {
+	s := newSite(t)
+	ctx := context.Background()
+	if err := s.store.CreateUserWithRole(ctx, "target", "", store.RoleEditor, hashPassword("initial-password"), 1); err != nil {
+		t.Fatal(err)
+	}
+	targetID, _, err := s.store.UserPasswordHash(ctx, "target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/admin/users/" + int64Path(targetID) + "/password"
+	wrong := url.Values{"password": {"admin-set-password"}, "confirmation": {"admin-set-password"}, "current": {"not-my-password"}}
+	if resp := s.post(t, s.admin, path, wrong, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("admin set password with wrong current: got %d, want 422", resp.StatusCode)
+	}
+	hash, err := s.store.PasswordHashByID(ctx, targetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if matches, err := verifyPassword(hash, "initial-password"); err != nil || !matches {
+		t.Fatalf("target password changed despite refused step-up: matches=%v err=%v", matches, err)
+	}
+	right := url.Values{"password": {"admin-set-password"}, "confirmation": {"admin-set-password"}, "current": {"correct-horse-battery"}}
+	if resp := s.post(t, s.admin, path, right, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("admin set password with correct current: got %d, want 303", resp.StatusCode)
+	}
+	hash, err = s.store.PasswordHashByID(ctx, targetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if matches, err := verifyPassword(hash, "admin-set-password"); err != nil || !matches {
+		t.Fatalf("target password after step-up: matches=%v err=%v, want new password", matches, err)
 	}
 }
