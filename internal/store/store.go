@@ -31,6 +31,8 @@ func (s *Store) Backend() Backend { return s.db.backend }
 // migrations run in order. The index of a step plus one is the schema version
 // stored in PRAGMA user_version. Never edit a step that has shipped: add one.
 var migrations = []string{
+	// Sequential integer IDs, exposed only behind admin auth; authorization
+	// must never rely on ID secrecy (AUTH-25, see README).
 	`
 create table projects (
 	id integer primary key,

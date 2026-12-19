@@ -78,6 +78,7 @@ Each signed-in user can choose a personal admin-page theme and accent under
 updates only that account. Sign-in and public-page settings remain
 administrator-managed.
 All pre-existing accounts are migrated as admins to preserve their current access.
+User and API-token IDs are sequential integers used only in admin-only URLs (`/admin/users/{id}`, `/admin/api-tokens/{id}`). They never appear in API responses or public links, and access never depends on their secrecy — every such route requires an admin session. Predictable IDs are accepted (AUTH-25); revisit if IDs are ever exposed outside the admin UI.
 Every user has a separate **Profile** page for changing their username and
 password, linking identities, and deleting their own account. Contact email is
 administrator-managed because it is the destination for password-reset links.
