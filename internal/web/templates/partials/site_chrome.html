@@ -9,7 +9,7 @@
   <nav class="site-links" aria-label="{{.Chrome.Brand}}">
     {{if .Listed}}
     <a href="/status-pages"{{if eq $section "status"}} aria-current="page"{{end}}>status</a>
-    <a href="/incidents"{{if eq $section "incidents"}} aria-current="page"{{end}}>incidents</a>
+    <a href="{{.IncidentHistory.URL 0 ""}}"{{if eq $section "incidents"}} aria-current="page"{{end}}>incidents</a>
     {{template "nav-links" .NavLinks}}
     {{end}}
     {{if not .Chrome.Auth}}<a href="/overview">sign in</a>{{end}}

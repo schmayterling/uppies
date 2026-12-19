@@ -14,12 +14,12 @@ import (
 // recentDays is how many days the status page lists one by one.
 const recentDays = 7
 
-// dayGroup is one calendar day and the incidents that started on it.
+// dayGroup lists the incidents and maintenance that started on one day.
 type dayGroup struct {
 	Date string
 	// Ago says how long ago the day was, such as "today" or "16 days ago".
-	Ago       string
-	Incidents []incidentView
+	Ago     string
+	Entries []historyEntry
 	// Level is the worst impact of the day's incidents, 0 for a quiet day.
 	Level int
 	// QuietDays is set on a group that stands for a run of days without
@@ -34,8 +34,8 @@ func mergeQuietRuns(groups []dayGroup) []dayGroup {
 	var merged []dayGroup
 	for _, g := range groups {
 		last := len(merged) - 1
-		if len(g.Incidents) > 0 || last < 0 || merged[last].QuietDays == 0 {
-			if len(g.Incidents) == 0 {
+		if len(g.Entries) > 0 || last < 0 || merged[last].QuietDays == 0 {
+			if len(g.Entries) == 0 {
 				g.QuietDays = 1
 			}
 			merged = append(merged, g)
@@ -83,28 +83,46 @@ func agoLabel(daysAgo int) string {
 	}
 }
 
-// worstLevel returns the highest impact level among incidents.
-func worstLevel(incidents []incidentView) int {
+func worstLevel(entries []historyEntry) int {
 	level := 0
-	for _, in := range incidents {
-		level = max(level, impactLevels[in.Impact])
+	for _, entry := range entries {
+		if in := entry.Incident; in != nil {
+			level = max(level, impactLevels[in.Impact])
+		}
 	}
 	return level
 }
 
-// yearDayGroups lists the days of a year, newest first and never past today,
-// each with the incidents that started on it. With hideQuiet, days without
-// incidents are left out.
-func yearDayGroups(incidents []incidentView, year int, now time.Time, zone *time.Location, hideQuiet bool) []dayGroup {
-	byDay := make(map[string][]incidentView)
-	for _, in := range incidents {
-		label := dayLabel(time.UnixMilli(in.StartedAtMs).In(zone))
-		byDay[label] = append(byDay[label], in)
+// The query selects a project year. Keep visitor dates that cross New Year
+// in the nearest calendar cell, even when the two zones are 26 hours apart.
+func historyDay(at time.Time, zone *time.Location) time.Time {
+	local := at.In(zone)
+	year := at.Year()
+	if local.Year() < year {
+		return time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
 	}
+	if local.Year() > year {
+		return time.Date(year, time.December, 31, 0, 0, 0, 0, time.UTC)
+	}
+	return local
+}
+
+func entriesByDay(entries []historyEntry, yearZone, zone *time.Location) map[string][]historyEntry {
+	byDay := make(map[string][]historyEntry)
+	for _, entry := range entries {
+		start := time.UnixMilli(entry.cursor().StartedAtMs).In(yearZone)
+		label := dayLabel(historyDay(start, zone))
+		byDay[label] = append(byDay[label], entry)
+	}
+	return byDay
+}
+
+func yearDayGroups(entries []historyEntry, year int, now time.Time, zone *time.Location, hideQuiet bool) []dayGroup {
+	byDay := entriesByDay(entries, now.Location(), zone)
 	// Dates are stepped in UTC, where every calendar date exists. In the
 	// visitor's zone a date can be missing: Samoa skipped 30 December 2011,
 	// so a day back from the 31st landed on the 31st again, forever (issue 4).
-	today := calendarDate(now.In(zone))
+	today := calendarDate(historyDay(now, zone))
 	day := time.Date(year, time.December, 31, 0, 0, 0, 0, time.UTC)
 	if day.After(today) {
 		day = today
@@ -117,7 +135,7 @@ func yearDayGroups(incidents []incidentView, year int, now time.Time, zone *time
 			continue
 		}
 		daysAgo := int(today.Sub(day).Hours() / 24)
-		groups = append(groups, dayGroup{Date: label, Ago: agoLabel(daysAgo), Incidents: found, Level: worstLevel(found)})
+		groups = append(groups, dayGroup{Date: label, Ago: agoLabel(daysAgo), Entries: found, Level: worstLevel(found)})
 	}
 	return mergeQuietRuns(groups)
 }
@@ -125,8 +143,9 @@ func yearDayGroups(incidents []incidentView, year int, now time.Time, zone *time
 // heatCell is one day of the incident map. Level is 0 for a day without
 // incidents, then 1, 2 and 3 for the worst impact that day.
 type heatCell struct {
-	Level int
-	Tip   string
+	Maintenance bool
+	Level       int
+	Tip         string
 	// Blank marks a cell outside the year. It keeps the grid's shape.
 	Blank bool
 	// Future marks a day of the year that has not happened yet. It is drawn as an outline.
@@ -144,9 +163,10 @@ type historyPage struct {
 	Weeks    [][]heatCell
 	// Months holds one label per week: the month's short name on the week in
 	// which the month starts, and empty otherwise.
-	Months []string
-	Total  int
-	Days   []dayGroup
+	Months           []string
+	Total            int
+	MaintenanceTotal int
+	Days             []dayGroup
 	// NavLinks are the project's own links for the bar at the top.
 	NavLinks []navLink
 	// TZ is the visitor's own timezone choice, empty when the project's zone is shown.
@@ -175,46 +195,70 @@ func dayLabel(day time.Time) string {
 	return strings.ToLower(day.Format("Jan 2, 2006"))
 }
 
-// recentDayGroups lists the last recentDays days, today first, with the
-// published incidents that started on each day and any intervening quiet days.
-func recentDayGroups(incidents []incidentView, now time.Time, zone *time.Location) []dayGroup {
-	byDay := make(map[string][]incidentView)
-	for _, in := range incidents {
-		label := dayLabel(time.UnixMilli(in.StartedAtMs).In(zone))
-		byDay[label] = append(byDay[label], in)
-	}
+func recentDayGroups(entries []historyEntry, now time.Time, zone *time.Location) []dayGroup {
+	byDay := entriesByDay(entries, zone, zone)
 	groups := make([]dayGroup, 0, recentDays)
-	today := now.In(zone)
+	today := calendarDate(now.In(zone))
 	for daysAgo := range recentDays {
 		label := dayLabel(today.AddDate(0, 0, -daysAgo))
-		groups = append(groups, dayGroup{Date: label, Ago: agoLabel(daysAgo), Incidents: byDay[label], Level: worstLevel(byDay[label])})
+		groups = append(groups, dayGroup{Date: label, Ago: agoLabel(daysAgo), Entries: byDay[label], Level: worstLevel(byDay[label])})
 	}
 	return mergeQuietRuns(groups)
 }
 
-type incidentDayTotal struct{ count, level int }
+type incidentDayTotal struct{ count, level, maintenance int }
 type incidentDayTotals map[string]incidentDayTotal
 
-func (totals incidentDayTotals) add(startedAtMs int64, impact string, zone *time.Location) {
-	key := time.UnixMilli(startedAtMs).In(zone).Format(time.DateOnly)
+func (totals incidentDayTotals) add(day time.Time, impact string) {
+	key := day.Format(time.DateOnly)
 	total := totals[key]
 	total.count++
 	total.level = max(total.level, impactLevels[impact])
 	totals[key] = total
 }
 
-func incidentMap(incidents []store.Incident, year int, now time.Time, zone *time.Location) [][]heatCell {
+func (totals incidentDayTotals) addMaintenance(day time.Time) {
+	key := day.Format(time.DateOnly)
+	total := totals[key]
+	total.maintenance++
+	totals[key] = total
+}
+
+func incidentMap(incidents []store.Incident, windows []store.MaintenanceWindow, year int, now time.Time, zone *time.Location) [][]heatCell {
 	totals := make(incidentDayTotals)
 	for _, in := range incidents {
-		totals.add(in.StartedAtMs, in.Impact, zone)
+		start := time.UnixMilli(in.StartedAtMs).In(now.Location())
+		totals.add(historyDay(start, zone), in.Impact)
+	}
+	for _, w := range windows {
+		start := time.UnixMilli(w.StartsAtMs).In(now.Location())
+		totals.addMaintenance(historyDay(start, zone))
 	}
 	return incidentCalendarWeeks(totals, year, now, zone)
+}
+
+func (t incidentDayTotal) description() string {
+	var parts []string
+	if t.count == 1 {
+		parts = append(parts, "1 incident")
+	} else if t.count > 1 {
+		parts = append(parts, fmt.Sprintf("%d incidents", t.count))
+	}
+	if t.maintenance == 1 {
+		parts = append(parts, "1 maintenance window")
+	} else if t.maintenance > 1 {
+		parts = append(parts, fmt.Sprintf("%d maintenance windows", t.maintenance))
+	}
+	if len(parts) == 0 {
+		return "no incidents"
+	}
+	return strings.Join(parts, ", ")
 }
 
 // incidentCalendarWeeks builds one column per week, Sunday on top, one cell per day.
 func incidentCalendarWeeks(totals incidentDayTotals, year int, now time.Time, zone *time.Location) [][]heatCell {
 	// Dates are stepped in UTC, where every calendar date exists (see yearDayGroups).
-	today := calendarDate(now.In(zone))
+	today := calendarDate(historyDay(now, zone))
 	first := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
 	last := time.Date(year, time.December, 31, 0, 0, 0, 0, time.UTC)
 	day := first.AddDate(0, 0, -int(first.Weekday()))
@@ -226,14 +270,8 @@ func incidentCalendarWeeks(totals incidentDayTotals, year int, now time.Time, zo
 			if !cell.Blank && !cell.Future {
 				t := totals[day.Format(time.DateOnly)]
 				cell.Level = t.level
-				switch t.count {
-				case 0:
-					cell.Tip = dayLabel(day) + ": no incidents"
-				case 1:
-					cell.Tip = dayLabel(day) + ": 1 incident"
-				default:
-					cell.Tip = fmt.Sprintf("%s: %d incidents", dayLabel(day), t.count)
-				}
+				cell.Maintenance = t.maintenance > 0
+				cell.Tip = dayLabel(day) + ": " + t.description()
 			}
 			week = append(week, cell)
 			day = day.AddDate(0, 0, 1)
@@ -311,7 +349,14 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		year = now.Year()
 	}
 	from := time.Date(year, time.January, 1, 0, 0, 0, 0, yearZone)
-	incidents, err := s.store.PublishedIncidentHistory(ctx, project.ID, from.UnixMilli(), from.AddDate(1, 0, 0).UnixMilli())
+	end := from.AddDate(1, 0, 0).UnixMilli()
+	incidents, err := s.store.PublishedIncidentHistory(ctx, project.ID, from.UnixMilli(), end)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	until := min(end, now.UnixMilli()+1)
+	windows, err := s.store.PublicMaintenanceHistory(ctx, project.ID, from.UnixMilli(), until, store.IncidentCursor{}, 0)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -336,15 +381,19 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	page := historyPage{
-		Chrome:   chrome{Title: project.Name + " incident history", Unbranded: !project.ShowPoweredBy, Favicon: s.projectFaviconAddress(ctx, project.Slug, images)},
-		Project:  project,
-		Zone:     zone,
-		Images:   images,
-		Year:     year,
-		PrevYear: year - 1,
-		Weeks:    incidentMap(incidents, year, now, zone),
-		Months:   monthLabels(year, zone),
-		Total:    len(incidents),
+		Chrome: chrome{
+			Title: project.Name + " incident history", Unbranded: !project.ShowPoweredBy,
+			Favicon: s.projectFaviconAddress(ctx, project.Slug, images),
+		},
+		Project:          project,
+		Zone:             zone,
+		Images:           images,
+		Year:             year,
+		PrevYear:         year - 1,
+		Weeks:            incidentMap(incidents, windows, year, now, zone),
+		Months:           monthLabels(year, zone),
+		Total:            len(incidents),
+		MaintenanceTotal: len(windows),
 	}
 	if choice.Asked {
 		page.TZ = choice.Name
@@ -352,14 +401,16 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	page.Chrome.Zone = choice.Name
 	// Saved links were checked when they were saved, so a problem here is not expected and shows none.
 	page.NavLinks, _ = parseNavLinks(project.NavLinks)
-	groups := yearDayGroups(views, year, now, zone, project.HideQuietDays)
+	groups := yearDayGroups(historyEntries(views, windows), year, now, zone, project.HideQuietDays)
 	// A missing or impossible page number means the first page.
 	requested, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	page.Days, page.Page, page.Older, page.Newer = paginate(groups, requested, timelinePerPage)
 	var visible []*store.Incident
 	for _, day := range page.Days {
-		for i := range day.Incidents {
-			visible = append(visible, &day.Incidents[i].Incident)
+		for _, entry := range day.Entries {
+			if entry.Incident != nil {
+				visible = append(visible, &entry.Incident.Incident)
+			}
 		}
 	}
 	if err := s.store.LoadIncidentDetails(ctx, visible); err != nil {
@@ -367,9 +418,16 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, day := range page.Days {
-		for i, view := range day.Incidents {
-			day.Incidents[i] = newIncidentView(view.Incident, names)
+		for _, entry := range day.Entries {
+			if view := entry.Incident; view != nil {
+				*view = newIncidentView(view.Incident, names)
+			}
 		}
+	}
+	publicNames := map[int64]map[int64]string{project.ID: names}
+	if err := s.loadHistoryMaintenance(ctx, page.Days, now.UnixMilli(), publicNames); err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	if year < now.Year() {
 		page.NextYear = year + 1

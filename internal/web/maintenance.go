@@ -104,7 +104,7 @@ func (s *Server) maintenanceWindowPage(r *http.Request) (maintenanceWindowPage, 
 	page := maintenanceWindowPage{
 		Chrome: s.adminChrome(r, window.Title), Project: project, Zone: zone, Before: before,
 		Window: maintenanceView{MaintenanceWindow: window, Running: window.RunningAt(nowMs), Updates: updates},
-		Ended:  !window.UntilFurtherNotice && window.EndsAtMs <= nowMs,
+		Ended:  window.CanceledAtMs.Valid || (!window.UntilFurtherNotice && window.EndsAtMs <= nowMs),
 	}
 	if len(updates) > timelinePageSize {
 		page.Window.Updates = updates[:timelinePageSize]
@@ -136,7 +136,8 @@ func (s *Server) handleMaintenanceWindow(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleEndMaintenance(w http.ResponseWriter, r *http.Request) {
 	projectID, windowID, err := maintenanceAdminIDs(r)
 	if err == nil {
-		err = s.store.EndMaintenanceWindow(r.Context(), projectID, windowID, s.now().UnixMilli())
+		cancelScheduled := r.PostFormValue("cancel_scheduled") == "1"
+		err = s.store.EndMaintenanceWindow(r.Context(), projectID, windowID, s.now().UnixMilli(), cancelScheduled)
 	}
 	if errors.Is(err, store.ErrMaintenanceNotStarted) {
 		http.Error(w, "this window has not started.", http.StatusConflict)

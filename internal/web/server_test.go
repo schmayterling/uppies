@@ -1344,6 +1344,47 @@ func TestEarlierUpdatesCanBeEdited(t *testing.T) {
 	}
 }
 
+func TestCancelScheduledMaintenanceKeepsHistory(t *testing.T) {
+	s := newSite(t)
+	if _, err := s.store.CreateProject(t.Context(), "acme", "Acme", 1); err != nil {
+		t.Fatal(err)
+	}
+	const collection = "/admin/status-pages/1/maintenance"
+	form := url.Values{"title": {"Site migration"}, "until_further_notice": {"1"},
+		"starts": {time.Now().UTC().Add(time.Hour).Format(dateTimeLayout)}}
+	window := s.post(t, s.admin, collection, form, nil).Header.Get("Location")
+	if window != collection+"/1" {
+		t.Fatalf("unexpected window location %q", window)
+	}
+	update := url.Values{"body": {"Migration postponed."}}
+	if response := s.post(t, s.admin, window+"/updates", update, nil); response.StatusCode != http.StatusSeeOther {
+		t.Fatalf("post update: %d", response.StatusCode)
+	}
+	_, detail := s.get(t, s.admin, window)
+	if !strings.Contains(detail, window+"/end") {
+		t.Error("scheduled window has no end action")
+	}
+	_, public := s.get(t, s.anonymous, "/s/acme")
+	if !strings.Contains(public, "Migration postponed.") {
+		t.Fatal("missing scheduled notice")
+	}
+	response := s.post(t, s.admin, window+"/end", url.Values{"cancel_scheduled": {"1"}}, nil)
+	if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != window {
+		t.Fatalf("cancel: got %d to %q", response.StatusCode, response.Header.Get("Location"))
+	}
+	_, detail = s.get(t, s.admin, window)
+	if strings.Contains(detail, window+"/end") || !strings.Contains(detail, "canceled") || !strings.Contains(detail, "Migration postponed.") {
+		t.Error("canceled detail must retain updates and hide the end action")
+	}
+	_, history := s.get(t, s.admin, collection)
+	if !strings.Contains(history, "Site migration") || !strings.Contains(history, "canceled") {
+		t.Error("missing cancellation in history")
+	}
+	if status, body := s.get(t, s.anonymous, "/s/acme"); status != http.StatusOK || strings.Contains(body, "Site migration") {
+		t.Errorf("public page after cancellation: status %d, expected no notice", status)
+	}
+}
+
 func TestScopedMaintenanceNoticeAndEndedHistory(t *testing.T) {
 	ctx := context.Background()
 	s := newSite(t)
@@ -1428,8 +1469,12 @@ func TestScopedMaintenanceNoticeAndEndedHistory(t *testing.T) {
 		t.Fatalf("end window: got %d, want 303", response.StatusCode)
 	}
 	_, public = s.get(t, s.anonymous, "/s/acme")
-	if strings.Contains(public, "Open database work") || !strings.Contains(public, "everything is down.") {
+	current, past, found := strings.Cut(public, `id="history-heading"`)
+	if strings.Contains(current, "Open database work") || !strings.Contains(current, "everything is down.") {
 		t.Fatal("ending the window did not restore component status and retire the notice")
+	}
+	if !found || strings.Count(past, "Open database work") != 1 || !strings.Contains(past, "The first task has finished.") {
+		t.Fatal("the ended window and its update must move into public history")
 	}
 	if row := listRow("acme"); !strings.Contains(row, "0 of 1 up") || !strings.Contains(row, "problems") {
 		t.Error("ending maintenance must restore the list's problem status")

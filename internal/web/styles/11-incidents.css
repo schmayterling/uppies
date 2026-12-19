@@ -101,6 +101,8 @@
 .heat-1 { background: color-mix(in oklab, var(--status-warning) 60%, var(--background)); }
 .heat-2 { background: var(--status-warning); }
 .heat-3 { background: var(--status-danger); }
+.heat-maintenance { background-image: linear-gradient(135deg, transparent 50%, var(--status-info) 50%); }
+.heat-0.heat-maintenance { background: var(--status-info); }
 .heat-cell[data-tip]:hover::after {
   content: attr(data-tip);
   position: absolute;
@@ -127,7 +129,8 @@
   .heat .heat-cell { aspect-ratio: auto; min-block-size: var(--space-2); border-radius: 1px; }
   .heat-months span:nth-child(even of :not(:empty)) { visibility: hidden; }
 }
-.heat-legend { display: flex; align-items: center; gap: var(--space-1-5); margin-block-start: var(--space-2); }
+.heat-legend { display: flex; flex-wrap: wrap; gap: var(--space-1-5); margin-block-start: var(--space-2); }
+.heat-legend > span { display: inline-flex; align-items: center; gap: var(--space-1-5); }
 .heat-legend .heat-cell { inline-size: var(--space-3); margin-inline-start: var(--space-2); }
 
 .zone-picker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-block-start: var(--space-7); }

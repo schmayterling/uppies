@@ -4,14 +4,22 @@
   <h1>{{.Window.Title}}</h1>
   {{if ne .Chrome.Role "viewer"}}
   <span class="actions">
-    {{if .Window.Running}}<form method="post" action="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/maintenance/{{.Window.ID}}/end"><button class="button" type="submit">end maintenance</button></form>{{end}}
+    {{if not .Ended}}
+    <form method="post" action="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/maintenance/{{.Window.ID}}/end">
+      {{if .Window.Running}}
+      <button class="button" type="submit">end maintenance</button>
+      {{else}}
+      <button class="button" type="submit" name="cancel_scheduled" value="1">cancel maintenance</button>
+      {{end}}
+    </form>
+    {{end}}
     <button class="button quiet" type="button" data-open-dialog="delete-maintenance">{{template "icon" "trash"}}delete maintenance window</button>
   </span>
   {{end}}
 </div>
 <ul class="facts">
-  <li><strong>{{if .Ended}}ended{{else if .Window.Running}}under way{{else}}scheduled{{end}}</strong></li>
-  <li>{{template "maintenance-dates" (pair .Window .Zone)}}</li>
+  <li><strong>{{if .Window.CanceledAtMs.Valid}}canceled{{else if .Ended}}ended{{else if .Window.Running}}under way{{else}}scheduled{{end}}</strong></li>
+  <li>{{if .Window.CanceledAtMs.Valid}}originally scheduled for {{end}}{{template "maintenance-dates" (pair .Window .Zone)}}</li>
   <li>{{if not .Window.Scoped}}all monitors on this page{{else if .Window.Affected}}affects <strong>{{range $i, $name := .Window.Affected}}{{if $i}}, {{end}}{{$name}}{{end}}</strong>{{else}}none of the selected monitors are on this page.{{end}}</li>
 </ul>
 

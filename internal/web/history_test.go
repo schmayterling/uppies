@@ -21,7 +21,7 @@ func TestRecentDayGroupsFoldQuietRuns(t *testing.T) {
 	lateUTC := incidentView{Incident: incidentAt("slow search", "minor", time.Date(2026, 11, 21, 20, 0, 0, 0, time.UTC))}
 	tooOld := incidentView{Incident: incidentAt("old outage", "major", now.AddDate(0, 0, -7))}
 
-	groups := recentDayGroups([]incidentView{lateUTC, tooOld}, now, manila)
+	groups := recentDayGroups(historyEntries([]incidentView{lateUTC, tooOld}, nil), now, manila)
 	// Seven days, newest first: today alone is quiet, nov 22 has the incident,
 	// and the five days before it fold into one run.
 	want := []struct {
@@ -38,9 +38,9 @@ func TestRecentDayGroupsFoldQuietRuns(t *testing.T) {
 	}
 	for i, w := range want {
 		g := groups[i]
-		if g.Date != w.date || g.QuietDays != w.quietDays || len(g.Incidents) != w.incidents {
+		if g.Date != w.date || g.QuietDays != w.quietDays || len(g.Entries) != w.incidents {
 			t.Errorf("group %d: got %q with %d quiet days and %d incidents, want %q with %d and %d",
-				i, g.Date, g.QuietDays, len(g.Incidents), w.date, w.quietDays, w.incidents)
+				i, g.Date, g.QuietDays, len(g.Entries), w.date, w.quietDays, w.incidents)
 		}
 	}
 }
@@ -52,7 +52,7 @@ func TestIncidentMap(t *testing.T) {
 		incidentAt("b", "critical", time.Date(2026, 1, 1, 15, 0, 0, 0, time.UTC)),
 		incidentAt("c", "major", time.Date(2026, 3, 10, 1, 0, 0, 0, time.UTC)),
 	}
-	weeks := incidentMap(incidents, 2026, now, time.UTC)
+	weeks := incidentMap(incidents, nil, 2026, now, time.UTC)
 
 	// 2026 starts on a Thursday and ends on a Thursday: 53 columns of 7 days.
 	if len(weeks) != 53 || len(weeks[0]) != 7 {
@@ -74,6 +74,21 @@ func TestIncidentMap(t *testing.T) {
 	}
 	if cell := weeks[1][0]; cell.Blank || cell.Level != 0 || cell.Tip != "jan 4, 2026: no incidents" {
 		t.Errorf("jan 4: got %+v, want a quiet day", cell)
+	}
+}
+
+func TestHistoryAcrossTheDateLine(t *testing.T) {
+	project := time.FixedZone("UTC+14", 14*3600)
+	visitor := time.FixedZone("UTC-12", -12*3600)
+	now := time.Date(2026, 1, 1, 12, 30, 0, 0, time.UTC).In(project)
+	start := now.Add(-2 * time.Hour)
+	windows := []store.MaintenanceWindow{{StartsAtMs: start.UnixMilli()}}
+	groups := yearDayGroups(historyEntries(nil, windows), 2026, now, visitor, true)
+	if len(groups) != 1 || len(groups[0].Entries) != 1 {
+		t.Fatal("a started window cannot disappear when the visitor is still a day behind the project")
+	}
+	if cell := incidentMap(nil, windows, 2026, now, visitor)[0][4]; !cell.Maintenance || cell.Future {
+		t.Errorf("first day of the archive: %+v, want maintenance", cell)
 	}
 }
 
@@ -105,16 +120,16 @@ func TestYearDayGroupsCanHideQuietDays(t *testing.T) {
 		{Incident: incidentAt("a", "minor", time.Date(2026, 1, 3, 8, 0, 0, 0, time.UTC))},
 		{Incident: incidentAt("b", "critical", time.Date(2026, 1, 3, 9, 0, 0, 0, time.UTC))},
 	}
-	all := yearDayGroups(incidents, 2026, now, time.UTC, false)
+	all := yearDayGroups(historyEntries(incidents, nil), 2026, now, time.UTC, false)
 	// Nothing after today (jan 5). The quiet days fold into a run on each side of jan 3.
 	if len(all) != 3 || all[0].Date != "jan 4 to jan 5, 2026" || all[0].QuietDays != 2 ||
 		all[2].Date != "jan 1 to jan 2, 2026" || all[2].QuietDays != 2 {
 		t.Fatalf("with quiet days: got %+v, want a two-day run, jan 3, and another two-day run", all)
 	}
-	if all[1].Date != "jan 3, 2026" || len(all[1].Incidents) != 2 || all[1].Level != 3 {
+	if all[1].Date != "jan 3, 2026" || len(all[1].Entries) != 2 || all[1].Level != 3 {
 		t.Fatalf("jan 3: got %+v, want both incidents at the critical level", all[1])
 	}
-	busy := yearDayGroups(incidents, 2026, now, time.UTC, true)
+	busy := yearDayGroups(historyEntries(incidents, nil), 2026, now, time.UTC, true)
 	if len(busy) != 1 || busy[0].Date != "jan 3, 2026" {
 		t.Fatalf("without quiet days: got %+v, want only jan 3", busy)
 	}
@@ -200,7 +215,7 @@ func TestIncidentMapInAZoneThatSkippedADay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	weeks := incidentMap(nil, 2011, time.Date(2026, 11, 26, 12, 0, 0, 0, apia), apia)
+	weeks := incidentMap(nil, nil, 2011, time.Date(2026, 11, 26, 12, 0, 0, 0, apia), apia)
 	days := 0
 	for _, week := range weeks {
 		for _, cell := range week {

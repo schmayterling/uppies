@@ -660,6 +660,10 @@ alter table monitors drop column previous_kind;
 			'200'
 		) as integer);
 	`,
+	// Step 43 records when a maintenance window was canceled.
+	`
+	alter table maintenance_windows add column canceled_at_ms integer default null;
+	`,
 }
 
 // Open opens the database file at path, creating and migrating it as needed.

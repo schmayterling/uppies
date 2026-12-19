@@ -70,9 +70,7 @@ type figure struct {
 
 type incidentView struct {
 	store.Incident
-	Affected       []string
-	ProjectName    string
-	ProjectHistory string
+	Affected []string
 }
 
 type statusPage struct {
@@ -102,7 +100,7 @@ type statusPage struct {
 	LastCheckAtMs int64
 	Components    []componentView
 	Active        []incidentView
-	// Recent lists published incidents by start day, today first.
+	// Running windows already have a notice above the recent history.
 	Recent []dayGroup
 	// Maintenance holds the running and upcoming windows, soonest first.
 	Maintenance []maintenanceView
@@ -255,7 +253,8 @@ func (s *Server) handlePublicList(w http.ResponseWriter, r *http.Request) {
 		for i := range page.Projects {
 			page.Projects[i].LogoVersion = logos[page.Projects[i].ID]
 		}
-		page.IncidentHistory, err = s.loadIndexIncidentPage(ctx, store.IncidentCursor{}, 0, indexIncidentPreviewLimit, now, visitorZone(r, instance).Zone)
+		choice := visitorZone(r, instance)
+		page.IncidentHistory, err = s.loadIndexIncidentPage(ctx, projects, indexHistoryQuery{preview: true}, now, choice)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -563,13 +562,7 @@ func (s *Server) statusPage(r *http.Request, project store.Project) (statusPage,
 		names[m.ID] = m.Name
 	}
 	for _, w := range windows {
-		view := maintenanceView{MaintenanceWindow: w, Running: w.RunningAt(nowMs), Updates: updates[w.ID]}
-		for _, id := range w.MonitorIDs {
-			if name, placed := names[id]; placed {
-				view.Affected = append(view.Affected, name)
-			}
-		}
-		page.Maintenance = append(page.Maintenance, view)
+		page.Maintenance = append(page.Maintenance, newMaintenanceView(w, nowMs, names, updates[w.ID]))
 	}
 	lastCategory := ""
 	for _, m := range monitors {
@@ -607,7 +600,17 @@ func (s *Server) statusPage(r *http.Request, project store.Project) (statusPage,
 			page.Active = append(page.Active, view)
 		}
 	}
-	page.Recent = recentDayGroups(views, now, zone)
+	local := now.In(zone)
+	first := time.Date(local.Year(), local.Month(), local.Day()-recentDays+1, 0, 0, 0, 0, zone)
+	recent, err := s.store.RecentEndedMaintenance(ctx, project.ID, first.UnixMilli(), nowMs)
+	if err != nil {
+		return statusPage{}, err
+	}
+	page.Recent = recentDayGroups(historyEntries(views, recent), now, zone)
+	publicNames := map[int64]map[int64]string{project.ID: names}
+	if err := s.loadHistoryMaintenance(ctx, page.Recent, nowMs, publicNames); err != nil {
+		return statusPage{}, err
+	}
 	if project.HideQuietDays {
 		page.Recent = slices.DeleteFunc(page.Recent, func(g dayGroup) bool { return g.QuietDays > 0 })
 	}

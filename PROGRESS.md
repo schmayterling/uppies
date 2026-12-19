@@ -15,11 +15,16 @@ timeline view and public status pages for several projects from one install.
 go build ./... && go vet ./... && go test -race ./...
 ```
 
-Last run: 2026-12-15, build, vet and race tests passed for schema 39.
+Last run: 2026-12-17, build, vet and race tests passed for schema 43.
 
 ## Done and verified
 
 Each line names how it was verified.
+
+- Public incident history now includes maintenance on the global and project timelines and calendars. Windows appear on their start day and keep their own count. Canceled windows stay private. The project status page moves a window from planned work to recent history when it ends.
+- `TestPublicMaintenanceHistory` checks dates, scope, updates and visibility. `TestMixedHistoryCursorTies` checks both preview limits and paging when both kinds start together. `TestHistoryAcrossTheDateLine` checks project years when the visitor is 26 hours behind.
+
+- Schema 43 records when a scheduled maintenance window was canceled. The original dates, scope and updates stay in admin history. `TestCancelScheduledMaintenanceKeepsHistory` checks that the public notice disappears. `TestDatabaseBackendWorkflow` checks that a canceled window never pauses its monitors. API clients opt in with `{"cancel_scheduled":true}` on `/end`.
 
 - Viewers can see monitor names, categories and outages. Only admins and editors see targets and raw check errors. `TestRoleAuthorizationAndViewerReadOnlyUI` checks the overview, monitor list, monitor detail, status page and timeline with distinct errors for the first and latest failed checks.
 

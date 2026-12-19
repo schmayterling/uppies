@@ -228,6 +228,7 @@ create table if not exists maintenance_windows (
 	created_at_ms bigint not null,
 	scoped smallint not null default 0 check (scoped in (0, 1)),
 	until_further_notice smallint not null default 0 check (until_further_notice in (0, 1)),
+	canceled_at_ms bigint default null,
 	key maintenance_windows_project (project_id, ends_at_ms),
 	foreign key (project_id) references projects(id) on delete cascade
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;

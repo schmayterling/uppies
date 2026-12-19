@@ -48,6 +48,32 @@ func TestAPIMaintenanceCRUDChecksPageOwnershipAndDates(t *testing.T) {
 	s.api(t, http.MethodGet, path, token, "", http.StatusNotFound)
 }
 
+func TestAPICancelScheduledMaintenanceRequiresOptIn(t *testing.T) {
+	s := newSite(t)
+	if _, err := s.store.CreateProject(t.Context(), "acme", "Acme", 1); err != nil {
+		t.Fatal(err)
+	}
+	token := createAPIToken(t, s, maintenanceRead, maintenanceCreate, maintenanceUpdate)
+	const collection = "/status-pages/1/maintenance"
+	const window = collection + "/1"
+	start := time.Now().UTC().Add(time.Hour)
+	end := start.Add(time.Hour).Format(time.RFC3339)
+	input := fmt.Sprintf(`{"title":"Upgrade","starts_at":%q,"ends_at":%q}`, start.Format(time.RFC3339), end)
+	s.api(t, http.MethodPost, collection, token, input, http.StatusCreated)
+	s.api(t, http.MethodPost, window+"/end", token, "", http.StatusConflict)
+	s.api(t, http.MethodPost, window+"/end", token, `{"cancel_scheduled":true}`, http.StatusNoContent)
+	_, canceled := s.api(t, http.MethodGet, window, token, "", http.StatusOK)
+	if !strings.Contains(canceled, `"canceled_at":"`) || !strings.Contains(canceled, end) {
+		t.Fatalf("missing cancellation or original end: %s", canceled)
+	}
+	s.api(t, http.MethodPost, window+"/end", token, "", http.StatusNoContent)
+	s.api(t, http.MethodPatch, window, token, `{"until_further_notice":true}`, http.StatusConflict)
+	_, repeated := s.api(t, http.MethodGet, window, token, "", http.StatusOK)
+	if repeated != canceled {
+		t.Fatalf("canceled window changed: %s to %s", canceled, repeated)
+	}
+}
+
 func TestAPIMaintenanceScopeEndAndUpdates(t *testing.T) {
 	ctx := context.Background()
 	s := newSite(t)

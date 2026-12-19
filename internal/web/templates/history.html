@@ -18,7 +18,7 @@
 
 <section aria-labelledby="list-heading">
   <div class="title-row title-ruled">
-    <h2 id="list-heading">{{if eq .Total 1}}1 incident{{else}}{{.Total}} incidents{{end}} in {{.Year}}</h2>
+    <h2 id="list-heading">{{if eq .Total 1}}1 incident{{else}}{{.Total}} incidents{{end}} in {{.Year}}{{with .MaintenanceTotal}} · {{template "maintenance-count" .}}{{end}}</h2>
   </div>
   {{if .Days}}{{template "days" (pair .Days .Zone)}}{{else}}<p class="muted">no incidents were reported in {{.Year}}.</p>{{end}}
   {{if or .Older .Newer}}

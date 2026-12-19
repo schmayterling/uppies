@@ -8,7 +8,7 @@
   {{range .Windows}}
   <li class="list-row">
     <a href="{{$.Chrome.RolePrefix}}/status-pages/{{$.Project.ID}}/maintenance/{{.ID}}">{{.Title}}</a>
-    <span class="meta">{{template "maintenance-dates" (pair . $.Zone)}}</span>
+    <span class="meta">{{if .CanceledAtMs.Valid}}canceled · {{end}}{{template "maintenance-dates" (pair . $.Zone)}}</span>
   </li>
   {{end}}
 </ul>

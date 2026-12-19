@@ -220,7 +220,8 @@ create table if not exists maintenance_windows (
 	ends_at_ms bigint not null check (ends_at_ms > starts_at_ms),
 	created_at_ms bigint not null,
 	scoped smallint not null default 0 check (scoped in (0, 1)),
-	until_further_notice smallint not null default 0 check (until_further_notice in (0, 1))
+	until_further_notice smallint not null default 0 check (until_further_notice in (0, 1)),
+	canceled_at_ms bigint default null
 );
 
 create index if not exists maintenance_windows_project on maintenance_windows(project_id, ends_at_ms);
