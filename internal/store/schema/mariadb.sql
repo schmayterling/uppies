@@ -172,7 +172,10 @@ create table if not exists users (
 	totp_pending_expires_at_ms bigint not null default 0,
 	totp_secret_enc varchar(512) not null default '',
 	totp_enrolled_at_ms bigint not null default 0,
-	totp_last_used_step bigint not null default 0
+	totp_last_used_step bigint not null default 0,
+	pending_email varchar(320) not null default '',
+	pending_email_token_hash char(64) not null default '',
+	pending_email_expires_at_ms bigint not null default 0
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
 
 create table if not exists sessions (
@@ -181,6 +184,8 @@ create table if not exists sessions (
 	expires_at_ms bigint not null,
 	created_at_ms bigint not null default 0,
 	last_seen_at_ms bigint not null default 0,
+	ip_address varchar(64) not null default '',
+	user_agent varchar(512) not null default '',
 	key sessions_user (user_id),
 	foreign key (user_id) references users(id) on delete cascade
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
@@ -230,8 +235,26 @@ create table if not exists oidc_transactions (
 	user_id bigint null,
 	return_to text not null,
 	expires_at_ms bigint not null,
+	action varchar(16) not null default 'link',
+	target_issuer varchar(2048) not null default '',
+	target_subject varchar(255) not null default '',
 	key oidc_transactions_expires (expires_at_ms),
 	constraint oidc_transaction_user foreign key (user_id) references users(id) on delete cascade
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
+create table if not exists login_attempts (
+	key_hash char(64) not null primary key,
+	failures integer not null default 0,
+	window_start_ms bigint not null,
+	updated_at_ms bigint not null,
+	key login_attempts_updated (updated_at_ms)
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
+
+create table if not exists auth_stepups (
+	token_hash char(64) not null primary key,
+	user_id bigint not null,
+	expires_at_ms bigint not null,
+	key auth_stepups_expires (expires_at_ms),
+	constraint auth_stepup_user foreign key (user_id) references users(id) on delete cascade
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
 
 create table if not exists project_images (
