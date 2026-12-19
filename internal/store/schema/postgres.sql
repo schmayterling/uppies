@@ -235,6 +235,7 @@ create table if not exists oidc_transactions (
 );
 
 create index if not exists oidc_transactions_expires on oidc_transactions(expires_at_ms);
+
 create table if not exists login_attempts (
 	key_hash text collate "C" primary key check (length(key_hash) = 64),
 	failures integer not null default 0 check (failures >= 0),

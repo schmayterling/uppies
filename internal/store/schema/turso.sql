@@ -233,6 +233,7 @@ create table if not exists oidc_transactions (
 	target_issuer text not null default '',
 	target_subject text not null default ''
 ) strict;
+
 create table if not exists login_attempts (
 	key_hash text not null primary key check (length(key_hash) = 64),
 	failures integer not null default 0 check (failures >= 0),

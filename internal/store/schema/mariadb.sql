@@ -236,6 +236,7 @@ create table if not exists oidc_transactions (
 	key oidc_transactions_expires (expires_at_ms),
 	constraint oidc_transaction_user foreign key (user_id) references users(id) on delete cascade
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
+
 create table if not exists login_attempts (
 	key_hash char(64) not null primary key,
 	failures integer not null default 0,
