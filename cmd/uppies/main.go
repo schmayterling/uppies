@@ -55,6 +55,7 @@ func main() {
 	publicURL := os.Getenv("UPPIES_PUBLIC_URL")
 	trustedProxies := os.Getenv("UPPIES_TRUSTED_PROXIES")
 	setupToken := os.Getenv("UPPIES_SETUP_TOKEN")
+	mfaKey := os.Getenv("UPPIES_MFA_ENCRYPTION_KEY")
 	mailer, err := newMailer(*smtpAddr, *smtpFrom)
 	if err != nil {
 		log.Error("uppies cannot start", "error", err)
@@ -62,7 +63,7 @@ func main() {
 	}
 	dsn := os.Getenv("UPPIES_DATABASE_URL")
 	if err := run(*addr, store.Backend(*dbBackend), *dbPath, dsn, *heartbeatURL, *demoData,
-		oidcConfig, oidcAllowedDomains, publicURL, trustedProxies, setupToken, mailer, log); err != nil {
+		oidcConfig, oidcAllowedDomains, publicURL, trustedProxies, setupToken, mfaKey, mailer, log); err != nil {
 		log.Error("uppies stopped", "error", err)
 		os.Exit(1)
 	}
@@ -140,7 +141,7 @@ func newMailer(addr, from string) (*alert.Mailer, error) {
 	}, nil
 }
 
-func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, demoData bool, oidcConfig identity.Config, oidcAllowedDomains, publicURL, trustedProxies, setupToken string, mailer *alert.Mailer, log *slog.Logger) (err error) {
+func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, demoData bool, oidcConfig identity.Config, oidcAllowedDomains, publicURL, trustedProxies, setupToken, mfaKey string, mailer *alert.Mailer, log *slog.Logger) (err error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -174,7 +175,7 @@ func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, d
 
 	checks := engine.New(st, log, mailer)
 	site, err := web.NewWithOptions(st, log, checks.Reload, mailer, web.Options{
-		OIDC: oidcProvider, OIDCAllowedDomains: oidcAllowedDomains, PublicURL: publicURL, TrustedProxies: trustedProxies, SetupToken: setupToken,
+		OIDC: oidcProvider, OIDCAllowedDomains: oidcAllowedDomains, PublicURL: publicURL, TrustedProxies: trustedProxies, SetupToken: setupToken, MFAEncryptionKey: mfaKey,
 	})
 	if err != nil {
 		return err

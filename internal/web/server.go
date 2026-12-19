@@ -54,6 +54,7 @@ type Server struct {
 	publicURL                  string
 	trustedProxies             []netip.Prefix
 	setupToken                 string
+	mfaKey                     []byte
 	now                        func() time.Time
 	startedAt                  time.Time
 }
@@ -70,6 +71,10 @@ type Options struct {
 	// SetupToken, when set, must be presented to claim the first
 	// admin account on a fresh install (UPPIES_SETUP_TOKEN).
 	SetupToken string
+	// MFAEncryptionKey is the base64 32-byte key encrypting TOTP
+	// secrets at rest (UPPIES_MFA_ENCRYPTION_KEY). Empty disables
+	// enrollment and fails closed for enrolled accounts.
+	MFAEncryptionKey string
 }
 
 // New builds the server. monitorsChanged is called after every monitor
@@ -96,6 +101,10 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 	if err != nil {
 		return nil, fmt.Errorf("invalid trusted proxies: %w", err)
 	}
+	mfaKey, err := parseMFAKey(options.MFAEncryptionKey)
+	if err != nil {
+		return nil, err
+	}
 	s := &Server{
 		store:                      st,
 		log:                        log,
@@ -106,6 +115,7 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 		publicURL:                  publicURL,
 		trustedProxies:             trustedProxies,
 		setupToken:                 options.SetupToken,
+		mfaKey:                     mfaKey,
 		pages:                      make(map[string]*template.Template),
 		loginAttempts:              newAttemptLimiter(maxLoginFailures),
 		accountAttempts:            newAttemptLimiter(maxLoginFailures),
