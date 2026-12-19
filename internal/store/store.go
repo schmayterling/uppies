@@ -720,6 +720,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, errors.Join(fmt.Errorf("migrate %s: %w", path, err), closeErr)
 	}
 	s.schema = len(migrations)
+	if err := s.backfillPushTokenHashes(ctx); err != nil {
+		closeErr := db.Close()
+		return nil, errors.Join(fmt.Errorf("hash legacy push tokens in %s: %w", path, err), closeErr)
+	}
 	return s, nil
 }
 

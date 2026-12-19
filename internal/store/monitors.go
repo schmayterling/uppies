@@ -3,7 +3,9 @@ package store
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"slices"
 
@@ -129,9 +131,13 @@ type Monitor struct {
 	LastLatencyMs int64
 	LastError     string
 
-	// PushToken is the secret in a push monitor's URL, empty for other kinds.
-	PushToken    string
-	LastPushAtMs int64
+	// PushToken is the secret in a push monitor's URL. It is transient:
+	// set only in memory when a token is minted (so the URL can be shown
+	// once); the store persists only its SHA-256 hash (AUTH-18).
+	PushToken string
+	// PushTokenHash is the SHA-256 hex digest of PushToken as stored.
+	PushTokenHash string
+	LastPushAtMs  int64
 	// CertExpiresAtMs is when the certificate seen by the last TLS check expires, 0 if none.
 	CertExpiresAtMs int64
 	// CertWarnedDays is the last warning threshold already alerted on, 0 for none.
@@ -140,7 +146,7 @@ type Monitor struct {
 
 const monitorColumns = `id, name, kind, target, keyword, interval_s, timeout_ms, retries,
 	retry_interval_s, recovery_checks, paused, status, status_since_ms, fail_streak, ok_streak,
-	failing_since_ms, last_check_at_ms, last_latency_ms, last_error, push_token, last_push_at_ms,
+	failing_since_ms, last_check_at_ms, last_latency_ms, last_error, push_token_hash, last_push_at_ms,
 	cert_expires_at_ms, cert_warned_days, tags, auto_create_incident, auto_resolve_incident, ignore_tls_errors,
 	http_method, accepted_status_codes, http_headers, socks_proxy, dane, group_rule`
 
@@ -153,7 +159,7 @@ func scanMonitor(row rowScanner) (Monitor, error) {
 	err := row.Scan(&m.ID, &m.Name, &m.Kind, &m.Target, &m.Keyword, &m.IntervalS, &m.TimeoutMs,
 		&m.Retries, &m.RetryIntervalS, &m.RecoveryChecks, &m.Paused, &m.Tracker.Status, &m.StatusSinceMs,
 		&m.Tracker.FailStreak, &m.Tracker.OKStreak, &m.Tracker.FailingSinceMs, &m.LastCheckAtMs,
-		&m.LastLatencyMs, &m.LastError, &m.PushToken, &m.LastPushAtMs, &m.CertExpiresAtMs, &m.CertWarnedDays, &m.Tags,
+		&m.LastLatencyMs, &m.LastError, &m.PushTokenHash, &m.LastPushAtMs, &m.CertExpiresAtMs, &m.CertWarnedDays, &m.Tags,
 		&m.AutoCreateIncident, &m.AutoResolveIncident, &m.IgnoreTLSErrors, &m.HTTPMethod, &m.AcceptedStatusCodes, &m.HTTPHeaders,
 		&m.SOCKSProxy, &m.DANE, &m.GroupRule)
 	return m, err
@@ -397,6 +403,65 @@ func (s *Store) GroupMembers(ctx context.Context, groupID int64) ([]Monitor, err
 		where g.group_id = ? order by m.position, m.id`, groupID)
 }
 
+// pushTokenHash digests a presented push token for storage and lookup.
+func pushTokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// storedPushHash is the hash to persist for m: a freshly minted
+// PushToken wins over a carried-over hash; the plaintext column is
+// always written empty (AUTH-18).
+func storedPushHash(m Monitor) string {
+	if m.PushToken != "" {
+		return pushTokenHash(m.PushToken)
+	}
+	return m.PushTokenHash
+}
+
+// backfillPushTokenHashes rewrites any legacy plaintext push tokens
+// (pre-v44 rows, restored backups) to hashed form at startup. Runs
+// after migration on every backend; idempotent.
+func (s *Store) backfillPushTokenHashes(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, "select id, push_token from monitors where push_token <> ''")
+	if err != nil {
+		return err
+	}
+	type legacyRow struct {
+		id    int64
+		token string
+	}
+	var legacy []legacyRow
+	for rows.Next() {
+		var row legacyRow
+		if err := rows.Scan(&row.id, &row.token); err != nil {
+			rows.Close()
+			return err
+		}
+		legacy = append(legacy, row)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if len(legacy) == 0 {
+		return nil
+	}
+	return s.write(ctx, func(tx *transaction) error {
+		for _, row := range legacy {
+			if _, err := tx.ExecContext(ctx,
+				"update monitors set push_token_hash = ?, push_token = '' where id = ? and push_token = ?",
+				pushTokenHash(row.token), row.id, row.token); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // CreateMonitor adds a monitor in the unknown state and returns its id.
 func (s *Store) CreateMonitor(ctx context.Context, m Monitor, nowMs int64) (int64, error) {
 	m.GroupRule = cmp.Or(m.GroupRule, GroupAnyDown)
@@ -406,13 +471,13 @@ func (s *Store) CreateMonitor(ctx context.Context, m Monitor, nowMs int64) (int6
 	err := s.write(ctx, func(tx *transaction) error {
 		err := tx.QueryRowContext(ctx, `
 			insert into monitors (name, kind, target, keyword, interval_s, timeout_ms, retries,
-				retry_interval_s, recovery_checks, paused, push_token, status_since_ms, created_at_ms, tags,
+				retry_interval_s, recovery_checks, paused, push_token, push_token_hash, status_since_ms, created_at_ms, tags,
 				auto_create_incident, auto_resolve_incident, ignore_tls_errors, http_method, accepted_status_codes,
 				http_headers, socks_proxy, dane, group_rule, position)
-			values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (select coalesce(max(position), 0) + 1 from monitors))
+			values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (select coalesce(max(position), 0) + 1 from monitors))
 			returning id`,
 			m.Name, m.Kind, m.Target, m.Keyword, m.IntervalS, m.TimeoutMs, m.Retries,
-			m.RetryIntervalS, m.RecoveryChecks, m.Paused, m.PushToken, nowMs, nowMs, m.Tags,
+			m.RetryIntervalS, m.RecoveryChecks, m.Paused, "", storedPushHash(m), nowMs, nowMs, m.Tags,
 			cmp.Or(m.AutoCreateIncident, IncidentCreateDraft), cmp.Or(m.AutoResolveIncident, IncidentResolveDrafts),
 			m.IgnoreTLSErrors, cmp.Or(m.HTTPMethod, "GET"), m.AcceptedStatusCodes, m.HTTPHeaders, m.SOCKSProxy, m.DANE,
 			m.GroupRule).Scan(&m.ID)
@@ -471,14 +536,14 @@ func updateMonitor(ctx context.Context, tx *transaction, m Monitor) error {
 	}
 	res, err := tx.ExecContext(ctx, `
 		update monitors set name = ?, kind = ?, target = ?, keyword = ?, interval_s = ?, timeout_ms = ?,
-			retries = ?, retry_interval_s = ?, recovery_checks = ?, paused = ?, push_token = ?, tags = ?, ignore_tls_errors = ?,
+			retries = ?, retry_interval_s = ?, recovery_checks = ?, paused = ?, push_token = '', push_token_hash = ?, tags = ?, ignore_tls_errors = ?,
 			auto_create_incident = coalesce(nullif(?, ''), auto_create_incident),
 			auto_resolve_incident = coalesce(nullif(?, ''), auto_resolve_incident),
 			http_method = coalesce(nullif(?, ''), http_method),
 			accepted_status_codes = ?, http_headers = ?, socks_proxy = ?, dane = ?, group_rule = ?
 		where id = ?`,
 		m.Name, m.Kind, m.Target, m.Keyword, m.IntervalS, m.TimeoutMs, m.Retries, m.RetryIntervalS,
-		m.RecoveryChecks, m.Paused, m.PushToken, m.Tags, m.IgnoreTLSErrors, m.AutoCreateIncident, m.AutoResolveIncident,
+		m.RecoveryChecks, m.Paused, storedPushHash(m), m.Tags, m.IgnoreTLSErrors, m.AutoCreateIncident, m.AutoResolveIncident,
 		m.HTTPMethod, m.AcceptedStatusCodes, m.HTTPHeaders, m.SOCKSProxy, m.DANE, m.GroupRule, m.ID)
 	if err != nil {
 		return err
@@ -573,7 +638,23 @@ func (s *Store) RecordPush(ctx context.Context, token string, nowMs int64) error
 	if token == "" {
 		return ErrNotFound
 	}
-	res, err := s.db.ExecContext(ctx, "update monitors set last_push_at_ms = ? where push_token = ?", nowMs, token)
+	hash := pushTokenHash(token)
+	res, err := s.db.ExecContext(ctx,
+		"update monitors set last_push_at_ms = ? where push_token_hash = ? and push_token_hash <> ''", nowMs, hash)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 1 {
+		return nil
+	}
+	// Legacy plaintext row (restored backup that predates startup
+	// backfill): match it and upgrade atomically so existing cron
+	// URLs keep working while the plaintext disappears.
+	res, err = s.db.ExecContext(ctx,
+		"update monitors set last_push_at_ms = ?, push_token_hash = ?, push_token = '' where push_token = ?",
+		nowMs, hash, token)
 	if err != nil {
 		return err
 	}
