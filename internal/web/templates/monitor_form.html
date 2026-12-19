@@ -36,7 +36,7 @@
     {{end}}
   </section>
 </div>
-<div class="pane" id="pane-settings" data-pane="settings">
+<div class="pane" id="pane-settings" data-pane="settings"{{if .PushURL}} data-pane-flagged{{end}}>
 {{end}}
 {{if .Saved}}{{template "success" "saved."}}{{end}}
 {{if .Problems}}{{template "error" "changes were not saved. check the fields marked below."}}{{end}}

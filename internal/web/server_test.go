@@ -2157,6 +2157,15 @@ func TestPushTokenRegenerateInvalidatesPreviousURL(t *testing.T) {
 	if token2 == token1 {
 		t.Fatal("regenerated token equals the previous token")
 	}
+	// The response must land back on the settings pane (where the
+	// regenerate form lives), not the default overview pane: the
+	// settings pane is flagged whenever a fresh push URL is shown.
+	if !strings.Contains(string(body), `data-pane-flagged`) {
+		t.Error("regenerate response does not flag the settings pane for the tab script")
+	}
+	if _, js := s.get(t, s.anonymous, "/static/admin.js"); !strings.Contains(js, "data-pane-flagged") {
+		t.Error("admin.js does not honor data-pane-flagged when selecting the initial pane")
+	}
 	if resp := s.post(t, s.anonymous, "/push/"+token1, nil, nil); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("old token after regenerate: got %d, want 404", resp.StatusCode)
 	}

@@ -56,7 +56,7 @@ function showPane(preferFlagged) {
   if (panes.length === 0) {
     return;
   }
-  const flagged = preferFlagged && panes.find((pane) => pane.querySelector("[aria-invalid], .problem, dialog[data-open-on-load]"));
+  const flagged = preferFlagged && panes.find((pane) => pane.hasAttribute("data-pane-flagged") || pane.querySelector("[aria-invalid], .problem, dialog[data-open-on-load]"));
   const asked = panes.find((pane) => "#pane-" + pane.dataset.pane === location.hash);
   const active = flagged || asked || panes[0];
   for (const pane of panes) {
