@@ -151,8 +151,10 @@ func TestOIDCTransactionsAreSingleUseAndExpire(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := s.ConsumeOIDCTransaction(ctx, strings.Repeat("a", 64), 1_999)
-	if err != nil || got != record {
-		t.Fatalf("consumed transaction: got %+v err=%v, want %+v", got, err, record)
+	want := record
+	want.Action = "link" // unset actions persist as the default link flow
+	if err != nil || got != want {
+		t.Fatalf("consumed transaction: got %+v err=%v, want %+v", got, err, want)
 	}
 	if _, err := s.ConsumeOIDCTransaction(ctx, strings.Repeat("a", 64), 1_999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("replayed transaction: %v", err)

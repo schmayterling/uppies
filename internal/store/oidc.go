@@ -29,6 +29,10 @@ type OIDCTransaction struct {
 	UserID    int64
 	ReturnTo  string
 	ExpiresAt int64
+	// Action is "link" (default), "unlink", or "stepup" (AUTH-06).
+	Action        string
+	TargetIssuer  string
+	TargetSubject string
 }
 
 // ErrOIDCIdentityInUse means an identity or another identity from the same
@@ -215,6 +219,7 @@ func (s *Store) SaveOIDCTransaction(ctx context.Context, stateHash string, recor
 	if len(stateHash) != 64 || record.Nonce == "" || len(record.Nonce) > 128 ||
 		len(record.Verifier) < 43 || len(record.Verifier) > 128 ||
 		record.UserID < 0 || record.ReturnTo == "" || len(record.ReturnTo) > 2048 ||
+		len(record.Action) > 16 || len(record.TargetIssuer) > 2048 || len(record.TargetSubject) > 255 ||
 		record.ExpiresAt <= nowMs {
 		return errors.New("invalid OIDC transaction")
 	}
@@ -226,10 +231,15 @@ func (s *Store) SaveOIDCTransaction(ctx context.Context, stateHash string, recor
 		if record.UserID != 0 {
 			userID = record.UserID
 		}
+		action := record.Action
+		if action == "" {
+			action = "link"
+		}
 		_, err := tx.ExecContext(ctx, `
-			insert into oidc_transactions (state_hash, nonce, verifier, user_id, return_to, expires_at_ms)
-			values (?, ?, ?, ?, ?, ?)`,
-			stateHash, record.Nonce, record.Verifier, userID, record.ReturnTo, record.ExpiresAt)
+			insert into oidc_transactions (state_hash, nonce, verifier, user_id, return_to, expires_at_ms, action, target_issuer, target_subject)
+			values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			stateHash, record.Nonce, record.Verifier, userID, record.ReturnTo, record.ExpiresAt,
+			action, record.TargetIssuer, record.TargetSubject)
 		if isUnique(err) {
 			return errors.New("OIDC transaction state collision")
 		}
@@ -244,10 +254,10 @@ func (s *Store) ConsumeOIDCTransaction(ctx context.Context, stateHash string, no
 	err := s.write(ctx, func(tx *transaction) error {
 		var userID sql.NullInt64
 		err := tx.QueryRowContext(ctx, `
-			select nonce, verifier, user_id, return_to, expires_at_ms
+			select nonce, verifier, user_id, return_to, expires_at_ms, action, target_issuer, target_subject
 			from oidc_transactions where state_hash = ? and expires_at_ms > ?`,
 			stateHash, nowMs).Scan(&record.Nonce, &record.Verifier, &userID,
-			&record.ReturnTo, &record.ExpiresAt)
+			&record.ReturnTo, &record.ExpiresAt, &record.Action, &record.TargetIssuer, &record.TargetSubject)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
