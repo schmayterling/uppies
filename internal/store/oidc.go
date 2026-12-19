@@ -203,7 +203,11 @@ func (s *Store) UnlinkOIDCIdentity(ctx context.Context, userID int64, issuer, su
 }
 
 // SaveOIDCTransaction stores a one-time authorization transaction and prunes
-// expired transactions in the same write.
+// expired transactions in the same write. The PKCE verifier is stored in
+// plaintext by necessity: it must be presented verbatim to the token
+// endpoint, whose stored challenge is SHA-256(verifier), so hashing it
+// here would break the exchange (AUTH-12). Exposure is bounded by the
+// 10-minute single-use transaction lifetime and DB access controls.
 func (s *Store) SaveOIDCTransaction(ctx context.Context, stateHash string, record OIDCTransaction, nowMs int64) error {
 	if len(stateHash) != 64 || record.Nonce == "" || len(record.Nonce) > 128 ||
 		len(record.Verifier) < 43 || len(record.Verifier) > 128 ||

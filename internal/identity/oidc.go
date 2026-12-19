@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -182,9 +183,36 @@ func (c *client) ensure(ctx context.Context) (*oauth2.Config, *oidc.IDTokenVerif
 			ClientSecret: c.config.ClientSecret,
 			Endpoint:     endpoint,
 			RedirectURL:  c.config.RedirectURL,
-			Scopes:       []string{oidc.ScopeOpenID, "email", "profile"},
+			// Only the claims actually read (email, email_verified,
+			// auth_time): requesting profile would widen IdP consent
+			// for data this client never uses (AUTH-12).
+			Scopes: []string{oidc.ScopeOpenID, "email"},
 		}
-		c.verifier = provider.Verifier(&oidc.Config{ClientID: c.config.ClientID})
+		// Pin accepted signing algorithms explicitly to the
+		// asymmetric set the provider advertises, instead of relying
+		// on library defaults (AUTH-12). Symmetric/none algorithms
+		// are never admitted; RS256 remains the fail-closed fallback.
+		var discovery struct {
+			Algorithms []string `json:"id_token_signing_alg_values_supported"`
+		}
+		if err := provider.Claims(&discovery); err != nil {
+			return nil, nil, fmt.Errorf("read OIDC discovery claims: %w", err)
+		}
+		allowed := []string{oidc.RS256, oidc.RS384, oidc.RS512, oidc.ES256, oidc.ES384,
+			oidc.ES512, oidc.PS256, oidc.PS384, oidc.PS512, oidc.EdDSA}
+		var pinned []string
+		for _, alg := range discovery.Algorithms {
+			if slices.Contains(allowed, alg) {
+				pinned = append(pinned, alg)
+			}
+		}
+		if len(pinned) == 0 {
+			pinned = []string{oidc.RS256}
+		}
+		c.verifier = provider.Verifier(&oidc.Config{
+			ClientID:             c.config.ClientID,
+			SupportedSigningAlgs: pinned,
+		})
 	}
 	return c.oauth, c.verifier, nil
 }
