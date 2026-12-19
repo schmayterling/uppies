@@ -74,7 +74,7 @@
         <input id="confirmation-{{$u.ID}}" name="confirmation" type="password" autocomplete="new-password" required minlength="15"{{if and $password (index $.Problems "confirmation")}} aria-invalid="true" aria-describedby="confirmation-problem-{{$u.ID}}"{{end}}>
         {{if $password}}{{with index $.Problems "confirmation"}}<p class="problem" id="confirmation-problem-{{$u.ID}}">{{.}}</p>{{end}}{{end}}
       </div>
-      <p class="hint" id="set-password-hint-{{$u.ID}}">changing it signs the user out of all devices.</p>
+      <p class="hint" id="set-password-hint-{{$u.ID}}" data-password-meter="password-{{$u.ID}}">changing it signs the user out of all devices.</p>
       <div class="actions"><button class="button" type="submit">set password</button><button class="button quiet" type="button" data-close-dialog>cancel</button></div>
     </form>
   </dialog>
@@ -122,7 +122,7 @@
     <div class="field">
       <label for="new-password">temporary password</label>
       <input id="new-password" name="password" type="password" autocomplete="new-password" required minlength="15" aria-describedby="new-password-hint{{if and (eq .FormMode "create") (index .Problems "password")}} new-password-problem{{end}}"{{if and (eq .FormMode "create") (index .Problems "password")}} aria-invalid="true"{{end}}>
-      <p class="hint" id="new-password-hint">at least 15 characters. tell them to change it after signing in.</p>
+      <p class="hint" id="new-password-hint" data-password-meter="new-password">at least 15 characters. tell them to change it after signing in.</p>
       {{if eq .FormMode "create"}}{{with index .Problems "password"}}<p class="problem" id="new-password-problem">{{.}}</p>{{end}}{{end}}
     </div>
     <div class="actions"><button class="button" type="submit">add user</button><button class="button quiet" type="button" data-close-dialog>cancel</button></div>

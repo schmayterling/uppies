@@ -84,3 +84,15 @@ func TestCommonPasswordListIsEnforced(t *testing.T) {
 		t.Fatalf("create user with breached password: got %d, want 422", resp.StatusCode)
 	}
 }
+
+func TestPasswordMeterHintsPresent(t *testing.T) {
+	s := newSite(t)
+	_, profile := s.get(t, s.admin, "/admin/profile")
+	if !strings.Contains(profile, `data-password-meter="new"`) {
+		t.Error("profile new-password field must carry a data-password-meter hint")
+	}
+	_, users := s.get(t, s.admin, "/admin/users")
+	if !strings.Contains(users, "data-password-meter=") {
+		t.Error("users page password fields must carry data-password-meter hints")
+	}
+}

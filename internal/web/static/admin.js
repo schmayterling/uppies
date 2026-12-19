@@ -804,3 +804,19 @@ document.addEventListener("change", (event) => {
     showKindRows(event.target.form);
   }
 });
+
+// Length meter for password fields that carry a data-password-meter
+// hint: visual progress only, updated while typing without live
+// announcements. The server-side policy stays authoritative.
+document.addEventListener("input", (event) => {
+  const target = event.target;
+  if (target.type !== "password" || !target.id) return;
+  for (const hint of document.querySelectorAll("[data-password-meter]")) {
+    if (hint.dataset.passwordMeter !== target.id) continue;
+    const min = Number(target.minLength) || 0;
+    const len = [...target.value].length;
+    hint.textContent = len >= min
+      ? `${len} characters \u2014 long enough.`
+      : `${len} of at least ${min} characters.`;
+  }
+});

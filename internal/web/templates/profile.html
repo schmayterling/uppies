@@ -39,7 +39,7 @@
         <label class="srow-copy" for="new"><span>new password</span></label>
         <div class="srow-control password-control">
           <input id="new" name="new" type="password" autocomplete="new-password" required minlength="15" aria-describedby="new-password-help{{if index .Problems "new"}} new-problem{{end}}"{{if index .Problems "new"}} aria-invalid="true"{{end}}>
-          <p class="hint" id="new-password-help">at least 15 characters; other devices will be signed out.</p>
+          <p class="hint" id="new-password-help" data-password-meter="new">at least 15 characters; other devices will be signed out.</p>
         </div>
         {{with index .Problems "new"}}<p class="problem srow-problem" id="new-problem">{{.}}</p>{{end}}
       </div>
