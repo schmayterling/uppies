@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -80,14 +79,6 @@ func (l *attemptLimiter) recent(client string, now time.Time) []time.Time {
 		}
 	}
 	return kept
-}
-
-func clientAddress(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }
 
 func hashToken(token string) string {
@@ -197,8 +188,8 @@ func (s *Server) startSession(ctx context.Context, w http.ResponseWriter, r *htt
 		Expires:  expires,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		// A reverse proxy that terminates TLS reports the original scheme in this header.
-		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+		// Secure behind direct TLS or a trusted proxy reporting HTTPS (proxy.go).
+		Secure: s.isHTTPS(r),
 	})
 	return nil
 }
@@ -324,7 +315,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	username := strings.TrimSpace(r.PostForm.Get("username"))
 	page := credentialsPage{Chrome: s.signInChrome(r, "sign in"), Username: username, OIDCEnabled: s.oidc != nil}
-	client := clientAddress(r)
+	client := s.clientAddress(r)
 	if s.loginAttempts.blocked(client, s.now()) {
 		page.Problem = "too many failed attempts. wait five minutes and try again."
 		w.Header().Set("Retry-After", "300")

@@ -242,7 +242,7 @@ func (s *Server) handleIndexIncidents(w http.ResponseWriter, r *http.Request) {
 	if calendarYear < now.Year() {
 		page.NextYear = calendarYear + 1
 	}
-	canonical := publicOrigin(r, instance.PublicURL)
+	canonical := s.publicOrigin(r, instance.PublicURL)
 	canonical.Path = "/incidents"
 	params := make(url.Values)
 	if page.FilterYear != 0 {

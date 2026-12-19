@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,6 +51,7 @@ type Server struct {
 	oidc                       identity.Provider
 	oidcAllowedDomainsOverride string
 	publicURL                  string
+	trustedProxies             []netip.Prefix
 	now                        func() time.Time
 	startedAt                  time.Time
 }
@@ -59,6 +61,10 @@ type Options struct {
 	OIDC               identity.Provider
 	OIDCAllowedDomains string
 	PublicURL          string
+	// TrustedProxies is a comma-separated list of IPs/CIDRs whose
+	// X-Forwarded-For/X-Forwarded-Proto headers are honored. Empty
+	// trusts nobody.
+	TrustedProxies string
 }
 
 // New builds the server. monitorsChanged is called after every monitor
@@ -81,6 +87,10 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 	if err != nil {
 		return nil, fmt.Errorf("invalid public URL: %w", err)
 	}
+	trustedProxies, err := parseTrustedProxies(options.TrustedProxies)
+	if err != nil {
+		return nil, fmt.Errorf("invalid trusted proxies: %w", err)
+	}
 	s := &Server{
 		store:                      st,
 		log:                        log,
@@ -89,6 +99,7 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 		oidc:                       options.OIDC,
 		oidcAllowedDomainsOverride: allowedDomainsOverride,
 		publicURL:                  publicURL,
+		trustedProxies:             trustedProxies,
 		pages:                      make(map[string]*template.Template),
 		loginAttempts:              newAttemptLimiter(maxLoginFailures),
 		oidcStarts:                 newAttemptLimiter(maxOIDCStarts),
@@ -303,7 +314,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	}))
 	// Scheduled jobs are not browsers, and the token already proves who calls.
 	crossOrigin.AddInsecureBypassPattern("POST /push/{token}")
-	return crossOrigin.Handler(securityHeaders(limitBody(mux))), nil
+	return crossOrigin.Handler(s.securityHeaders(limitBody(mux))), nil
 }
 
 // isPrivatePath reports whether a path belongs to the authenticated
@@ -317,12 +328,15 @@ func isPrivatePath(path string) bool {
 		strings.HasPrefix(path, "/auth/")
 }
 
-func securityHeaders(next http.Handler) http.Handler {
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
+		if s.isHTTPS(r) {
+			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
 		if isPrivatePath(r.URL.Path) {
 			h.Set("X-Robots-Tag", "noindex")
 			h.Set("Cache-Control", "no-store")

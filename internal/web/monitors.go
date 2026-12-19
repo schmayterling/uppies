@@ -84,7 +84,7 @@ type badgeBuilder struct {
 
 // newBadgeBuilder reads the badge form's choices from the address and works
 // out the badge's own address. Without a status page there is no badge.
-func newBadgeBuilder(r *http.Request, monitorID int64, pages []store.Project) badgeBuilder {
+func (s *Server) newBadgeBuilder(r *http.Request, monitorID int64, pages []store.Project) badgeBuilder {
 	query := r.URL.Query()
 	b := badgeBuilder{
 		Kinds: badgeKinds, Swatches: accentSwatches,
@@ -118,7 +118,7 @@ func newBadgeBuilder(r *http.Request, monitorID int64, pages []store.Project) ba
 	}
 	b.Path = fmt.Sprintf("/s/%s/monitors/%d/88x31.png?%s", b.Slug, monitorID, options.Encode())
 	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+	if s.isHTTPS(r) {
 		scheme = "https"
 	}
 	b.URL = scheme + "://" + r.Host + b.Path
@@ -180,14 +180,14 @@ func groupProblem(err error, problems map[string]string) error {
 func (s *Server) monitorOverview(r *http.Request, page *monitorFormPage) error {
 	ctx := r.Context()
 	page.Editing = true
-	page.PushURL = pushURL(r, page.Monitor)
+	page.PushURL = s.pushURL(r, page.Monitor)
 	page.State, page.Word = componentState(page.Monitor)
 	pages, err := s.pagesByMonitor(ctx)
 	if err != nil {
 		return err
 	}
 	page.Pages = pages[page.Monitor.ID]
-	page.Badge = newBadgeBuilder(r, page.Monitor.ID, page.Pages)
+	page.Badge = s.newBadgeBuilder(r, page.Monitor.ID, page.Pages)
 	instance, err := s.store.Instance(ctx)
 	if err != nil {
 		return err

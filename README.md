@@ -36,7 +36,7 @@ go build -o uppies ./cmd/uppies
 
 open [localhost:8080](http://localhost:8080) to create your admin account, then add a monitor and put it on a status page.
 
-for a public install, use an https reverse proxy that forwards `Host` and `X-Forwarded-Proto`.
+for a public install, use an https reverse proxy that forwards `Host` and `X-Forwarded-Proto`, and set `UPPIES_TRUSTED_PROXIES` to the proxy's IP or CIDR (for example `172.18.0.1` or `172.18.0.0/16` in compose). Forwarded headers are honored only from trusted proxies; without this setting cookies are not marked `Secure` behind a proxy.
 
 ## Optional OpenID Connect sign-in
 

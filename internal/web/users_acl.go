@@ -415,7 +415,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	client := clientAddress(r)
+	client := s.clientAddress(r)
 	now := s.now()
 	if s.loginAttempts.blocked(client, now) {
 		w.Header().Set("Retry-After", "300")
@@ -499,6 +499,6 @@ func (s *Server) handleDeleteOwnUser(w http.ResponseWriter, r *http.Request) {
 func (s *Server) expireSessionCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode,
-		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+		Secure: s.isHTTPS(r),
 	})
 }

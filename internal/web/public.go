@@ -267,7 +267,7 @@ func (s *Server) handlePublicList(w http.ResponseWriter, r *http.Request) {
 	page.Chrome.Auth = page.Layout == "compact"
 	page.Chrome.SignInLink = true
 
-	canonical := publicOrigin(r, instance.PublicURL)
+	canonical := s.publicOrigin(r, instance.PublicURL)
 	canonical.Path = "/"
 	for _, p := range projects {
 		if p.Domain != "" && p.Domain == canonical.Hostname() {
@@ -412,7 +412,7 @@ func (s *Server) renderStatusPage(w http.ResponseWriter, r *http.Request, projec
 		s.fail(w, r, err)
 		return
 	}
-	origin := publicOrigin(r, page.instance.PublicURL)
+	origin := s.publicOrigin(r, page.instance.PublicURL)
 	page.Chrome.BrandLink = navbarDestination(project, page.TZ, page.instance.PublicURL)
 	page.Chrome.setPublicMetadata(projectURL(origin, project, "", nil), project.Name, project.NoIndex)
 	s.render(w, r, http.StatusOK, "status.html", page)

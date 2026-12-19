@@ -69,7 +69,7 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		Chrome: s.signInChrome(r, "reset password"),
 		Token:  r.PostForm.Get("token"),
 	}
-	if !s.resetAttempts.allowAttempt(clientAddress(r), s.now()) {
+	if !s.resetAttempts.allowAttempt(s.clientAddress(r), s.now()) {
 		page.Problem = "too many reset attempts. wait five minutes before trying again."
 		w.Header().Set("Retry-After", "300")
 		s.render(w, r, http.StatusTooManyRequests, "reset_password.html", page)

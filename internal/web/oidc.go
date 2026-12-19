@@ -57,7 +57,7 @@ func (s *Server) handleOIDCLinkStart(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	client := clientAddress(r)
+	client := s.clientAddress(r)
 	now := s.now()
 	if s.loginAttempts.blocked(client, now) {
 		w.Header().Set("Retry-After", "300")
@@ -88,7 +88,7 @@ func (s *Server) handleOIDCLinkStart(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) startOIDCFlow(w http.ResponseWriter, r *http.Request, userID int64, returnTo string) {
 	now := s.now()
-	client := clientAddress(r)
+	client := s.clientAddress(r)
 	if s.oidcStarts.blocked(client, now) {
 		w.Header().Set("Retry-After", "300")
 		w.Header().Set("Cache-Control", "no-store")
@@ -134,7 +134,7 @@ func (s *Server) startOIDCFlow(w http.ResponseWriter, r *http.Request, userID in
 		MaxAge:   int(oidcStateLifetime.Seconds()),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+		Secure:   s.isHTTPS(r),
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, authorizationURL, http.StatusSeeOther)
@@ -148,7 +148,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	state := r.URL.Query().Get("state")
 	cookie, cookieErr := r.Cookie(oidcStateCookie)
-	clearOIDCStateCookie(w, r)
+	s.clearOIDCStateCookie(w, r)
 	if state == "" || cookieErr != nil || subtle.ConstantTimeCompare([]byte(state), []byte(cookie.Value)) != 1 {
 		http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusSeeOther)
 		return
@@ -246,7 +246,7 @@ func profileLocation(returnTo, key, value string) string {
 	return u.String()
 }
 
-func clearOIDCStateCookie(w http.ResponseWriter, r *http.Request) {
+func (s *Server) clearOIDCStateCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     oidcStateCookie,
 		Value:    "",
@@ -255,7 +255,7 @@ func clearOIDCStateCookie(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   -1,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+		Secure:   s.isHTTPS(r),
 	})
 }
 

@@ -707,12 +707,12 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 }
 
 // pushURL builds the address a push monitor's job must request.
-func pushURL(r *http.Request, m store.Monitor) string {
+func (s *Server) pushURL(r *http.Request, m store.Monitor) string {
 	if m.PushToken == "" {
 		return ""
 	}
 	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+	if s.isHTTPS(r) {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host + "/push/" + m.PushToken

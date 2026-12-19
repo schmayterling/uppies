@@ -28,12 +28,12 @@ func parsePublicOrigin(text string) (url.URL, bool) {
 	return url.URL{Scheme: u.Scheme, Host: strings.ToLower(u.Host)}, true
 }
 
-func publicOrigin(r *http.Request, configured string) url.URL {
+func (s *Server) publicOrigin(r *http.Request, configured string) url.URL {
 	if origin, ok := parsePublicOrigin(configured); ok {
 		return origin
 	}
 	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+	if s.isHTTPS(r) {
 		scheme = "https"
 	}
 	origin, _ := parsePublicOrigin(scheme + "://" + r.Host)
@@ -77,7 +77,7 @@ func (s *Server) crawlOrigin(r *http.Request) (url.URL, store.Project, bool, err
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return url.URL{}, project, false, err
 	}
-	origin := publicOrigin(r, instance.PublicURL)
+	origin := s.publicOrigin(r, instance.PublicURL)
 	if project.Domain != "" {
 		origin.Host = project.Domain
 		return origin, project, !project.NoIndex, nil
