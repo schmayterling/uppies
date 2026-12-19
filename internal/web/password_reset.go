@@ -82,8 +82,8 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 	case len(page.Token) != 43:
 		s.auditAuth(r, "password_reset", 0, "failure", "invalid_token")
 		page.Problem = "this reset link is invalid or has expired. ask an administrator for a new one."
-	case len(password) < minPasswordLen:
-		page.Problems = map[string]string{"password": "choose a password of at least 10 characters."}
+	case passwordProblem(password) != "":
+		page.Problems = map[string]string{"password": passwordProblem(password)}
 	case password != confirmation:
 		page.Problems = map[string]string{"confirmation": "the passwords do not match."}
 	default:

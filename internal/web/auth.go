@@ -18,7 +18,6 @@ import (
 const (
 	sessionCookie   = "uppies_session"
 	sessionLifetime = 30 * 24 * time.Hour
-	minPasswordLen  = 10
 
 	maxLoginFailures         = 5
 	loginAttemptWindow       = 5 * time.Minute
@@ -321,8 +320,8 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case username == "" || len(username) > 64:
 		page.Problem = "enter a username of up to 64 bytes."
-	case len(password) < minPasswordLen:
-		page.Problem = "choose a password of at least 10 characters."
+	case passwordProblem(password) != "":
+		page.Problem = passwordProblem(password)
 	}
 	if page.Problem != "" {
 		s.render(w, r, http.StatusUnprocessableEntity, "setup.html", page)

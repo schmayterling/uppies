@@ -138,8 +138,8 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	if !store.ValidUserRole(role) {
 		problems["role"] = "choose admin, editor, or viewer."
 	}
-	if len(password) < minPasswordLen {
-		problems["password"] = "choose a password of at least 10 characters."
+	if problem := passwordProblem(password); problem != "" {
+		problems["password"] = problem
 	}
 	if len(problems) == 0 {
 		err := s.store.CreateUserWithRole(r.Context(), username, email, role, hashPassword(password), s.now().UnixMilli())
@@ -223,8 +223,8 @@ func (s *Server) handleAdminSetPassword(w http.ResponseWriter, r *http.Request) 
 	}
 	password, confirmation := r.PostForm.Get("password"), r.PostForm.Get("confirmation")
 	problems := make(map[string]string)
-	if len(password) < minPasswordLen {
-		problems["password"] = "choose a password of at least 10 characters."
+	if problem := passwordProblem(password); problem != "" {
+		problems["password"] = problem
 	}
 	if password != confirmation {
 		problems["confirmation"] = "the passwords do not match."
@@ -466,8 +466,8 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	password, confirmation := r.PostForm.Get("new"), r.PostForm.Get("confirmation")
-	if len(password) < minPasswordLen {
-		problems["new"] = "choose a password of at least 10 characters."
+	if problem := passwordProblem(password); problem != "" {
+		problems["new"] = problem
 	}
 	if password != confirmation {
 		problems["confirmation"] = "the passwords do not match."
