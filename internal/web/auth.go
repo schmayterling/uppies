@@ -189,6 +189,18 @@ func (l *attemptLimiter) recent(client string, now time.Time) []time.Time {
 	return kept
 }
 
+// notifySecurity best-effort emails a security notice to the user's
+// address (AUTH-14). A missing mailer/address or a send failure never
+// rolls back the completed change; failures are logged.
+func (s *Server) notifySecurity(ctx context.Context, user store.User, subject, body string) {
+	if s.mailer == nil || user.Email == "" {
+		return
+	}
+	if err := s.mailer.SendSecurityNotice(ctx, user.Email, user.Username, subject, body); err != nil {
+		s.log.Error("security notice email", "user_id", user.ID, "error", err)
+	}
+}
+
 func hashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])

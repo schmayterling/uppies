@@ -205,6 +205,10 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.auditAuth(r, "oidc_link", transaction.UserID, "success", "", "oidc_issuer", principal.Issuer)
+		if user, err := s.store.UserByID(r.Context(), transaction.UserID); err == nil {
+			s.notifySecurity(r.Context(), user, "Identity linked",
+				"An identity from "+principal.Issuer+" was linked to your Uppies account. If this was not you, sign in and remove it under Profile.")
+		}
 		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "done", "oidc"), http.StatusSeeOther)
 		return
 	}
@@ -348,6 +352,7 @@ func (s *Server) handleOIDCUnlink(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, profile+"?oidc=password", http.StatusSeeOther)
 		return
 	}
+	unlinkUser, _ := s.store.UserByID(r.Context(), userID)
 	if err := s.store.UnlinkOIDCIdentity(r.Context(), userID, issuer, subject, tokenHash); errors.Is(err, store.ErrNotFound) {
 		s.auditAuth(r, "oidc_unlink", userID, "failure", "identity_not_found", "oidc_issuer", issuer)
 		http.Redirect(w, r, profile, http.StatusSeeOther)
@@ -357,6 +362,8 @@ func (s *Server) handleOIDCUnlink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditAuth(r, "oidc_unlink", userID, "success", "", "oidc_issuer", issuer)
+	s.notifySecurity(r.Context(), unlinkUser, "Identity unlinked",
+		"An identity from "+issuer+" was unlinked from your Uppies account. If this was not you, sign in and check your linked identities under Profile.")
 	http.Redirect(w, r, profile+"?done=deleted", http.StatusSeeOther)
 }
 

@@ -188,6 +188,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if !store.ValidUserRole(role) {
 		problems["role"] = "choose admin, editor, or viewer."
 	}
+	previousUser, _ := s.store.UserByID(r.Context(), id)
 	if len(problems) == 0 {
 		err := s.store.UpdateUser(r.Context(), id, username, email, role)
 		if errors.Is(err, store.ErrUsernameTaken) {
@@ -204,6 +205,14 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditAuth(r, "user_updated", me, "success", "", "target_user_id", id, "username", username, "role", role)
+	// Notify the PREVIOUS address when the contact email changes, so a
+	// hijacked admin session cannot silently reroute password resets
+	// (AUTH-14). Full two-address confirmed email change remains a
+	// documented follow-up; addresses are admin-managed by design.
+	if previousUser.Email != "" && previousUser.Email != email {
+		s.notifySecurity(r.Context(), previousUser, "Email address changed",
+			"An Uppies administrator changed the email address on your account to "+email+". If this was not you, contact your administrator immediately.")
+	}
 	if id == me && role != store.RoleAdmin {
 		http.Redirect(w, r, profilePath(role)+"?done=profile", http.StatusSeeOther)
 		return
@@ -260,10 +269,13 @@ func (s *Server) handleAdminSetPassword(w http.ResponseWriter, r *http.Request) 
 		s.renderUsersProblem(w, r, "password", id, "", "", "", problems)
 		return
 	}
+	targetUser, _ := s.store.UserByID(r.Context(), id)
 	if err := s.store.SetUserPassword(r.Context(), id, hashPassword(password)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	s.notifySecurity(r.Context(), targetUser, "Password changed",
+		"An Uppies administrator changed your password and signed out all of your sessions. If this was not expected, contact your administrator.")
 	actorID := int64(0)
 	if account, ok := requestAccount(r); ok {
 		actorID = account.user.ID
@@ -503,11 +515,14 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		s.renderProfileProblems(w, r, problems)
 		return
 	}
+	changedUser, _ := s.store.UserByID(r.Context(), userID)
 	if err := s.store.SetPassword(r.Context(), userID, hashPassword(password), tokenHash); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	s.auditAuth(r, "password_change", userID, "success", "")
+	s.notifySecurity(r.Context(), changedUser, "Password changed",
+		"Your Uppies password was changed. Other sessions were signed out. If this was not you, reset your password immediately.")
 	profile, err := s.profilePathForUserID(r.Context(), userID)
 	if err != nil {
 		s.fail(w, r, err)
