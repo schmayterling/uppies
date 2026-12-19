@@ -1,11 +1,11 @@
 {{define "main"}}
 <div class="editor">
   <div class="editor-controls">
-    <nav class="crumbs meta" aria-label="breadcrumb"><a href="/admin/projects">status pages</a> / <a href="/admin/projects/{{.Project.ID}}">{{.Project.Name}}</a> / editor</nav>
+    <nav class="crumbs meta" aria-label="breadcrumb"><a href="{{.Chrome.RolePrefix}}/status-pages">status pages</a> / <a href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}">{{.Project.Name}}</a> / editor</nav>
     <div class="title-row">
       <h1>editor</h1>
       <span class="actions">
-        <a class="button quiet" href="/admin/projects/{{.Project.ID}}/settings">{{template "icon" "settings"}}settings</a>
+        <a class="button quiet" href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/settings">{{template "icon" "settings"}}settings</a>
         <a class="button quiet" href="/s/{{.Project.Slug}}">{{template "icon" "external-link"}}view status page</a>
       </span>
     </div>
@@ -13,9 +13,9 @@
     <section aria-labelledby="monitors-heading">
       <div class="title-row">
         <h2 id="monitors-heading">monitors</h2>
-        <a class="button quiet" href="/admin/monitors/new?page={{.Project.ID}}">{{template "icon" "plus"}}new monitor</a>
+        <a class="button quiet" href="{{.Chrome.RolePrefix}}/monitors/new?page={{.Project.ID}}">{{template "icon" "plus"}}new monitor</a>
       </div>
-      <form method="post" action="/admin/projects/{{.Project.ID}}/placements" data-autosave data-order>
+      <form method="post" action="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/placements" data-autosave data-order>
         {{range .Groups}}
         <section class="editor-group order-group" aria-label="{{or .Category "no category"}}"{{if .Category}} draggable="true" data-drag="category"{{end}}>
           <input type="hidden" name="item" value="c:{{.Category}}">
@@ -35,7 +35,7 @@
               <input type="hidden" name="item" value="m:{{.ID}}">
               <span class="order-grip" aria-hidden="true">{{template "icon" "grip"}}</span>
               <span class="editor-name">
-                <a class="with-icon" href="/admin/monitors/{{.ID}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a>
+                <a class="with-icon" href="{{$.Chrome.RolePrefix}}/monitors/{{.ID}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a>
                 <span class="meta">{{template "state" .}} · {{.Uptime}}</span>
               </span>
               <span class="editor-moves">
@@ -81,7 +81,7 @@
 
     <section aria-labelledby="look-heading">
       <h2 id="look-heading">appearance</h2>
-      <form method="post" action="/admin/projects/{{.Project.ID}}/look" data-autosave>
+      <form method="post" action="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/look" data-autosave>
         <div class="group">
           <div class="srow">
             <div class="srow-copy" id="theme-label"><span>theme</span></div>
@@ -132,7 +132,7 @@
         </div>
         <div class="savebar"><button class="button" type="submit">save appearance</button></div>
       </form>
-      <p class="hint">change the name, links or logo in <a href="/admin/projects/{{.Project.ID}}/settings">settings</a>.</p>
+      <p class="hint">change the name, links or logo in <a href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/settings">settings</a>.</p>
     </section>
   </div>
   <div class="editor-preview">

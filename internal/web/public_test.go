@@ -20,7 +20,7 @@ func TestPageAnnouncementIsPinnedAndClearedThroughSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings := fmt.Sprintf("/admin/projects/%d/settings", id)
+	settings := fmt.Sprintf("/admin/status-pages/%d/settings", id)
 	form := url.Values{
 		"name": {"Acme"}, "theme": {"light"}, "accent_hue": {"200"},
 		"history_days": {"90"}, "timezone": {"UTC"},

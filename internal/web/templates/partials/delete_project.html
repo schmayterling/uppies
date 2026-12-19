@@ -9,7 +9,7 @@
   <dialog id="delete-project" aria-labelledby="delete-project-heading">
     <h2 id="delete-project-heading">delete {{.Project.Name}}?</h2>
     <p>this permanently deletes the page, its incidents and maintenance windows. the monitors stay available.</p>
-    <form class="actions" method="post" action="/admin/projects/{{.Project.ID}}/delete">
+    <form class="actions" method="post" action="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/delete">
       <button class="button danger" type="submit">delete status page</button>
       <button class="button quiet" type="button" data-close-dialog>cancel</button>
     </form>
