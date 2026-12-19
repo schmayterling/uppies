@@ -1,6 +1,7 @@
 package web
 
 import (
+	_ "embed" // common_passwords.txt is compiled in
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -26,8 +27,7 @@ func passwordProblem(password string) string {
 }
 
 // isCommonPassword reports whether the normalized password appears in
-// the embedded common/breached list. The list itself lands with the
-// next commit in this stack; until then the set is empty.
+// the embedded common/breached list.
 func isCommonPassword(password string) bool {
 	_, bad := breachedPasswords[normalizePassword(password)]
 	return bad
@@ -37,4 +37,18 @@ func normalizePassword(password string) string {
 	return strings.ToLower(strings.TrimSpace(password))
 }
 
-var breachedPasswords = map[string]struct{}{}
+// common_passwords.txt lists commonly used and breached passwords
+// (lower-case, one per line), a curated selection from widely
+// published top-password corpora; see THIRD_PARTY.md. It is embedded
+// so enforcement works offline on self-hosted installs.
+//
+//go:embed common_passwords.txt
+var commonPasswordList string
+
+var breachedPasswords = func() map[string]struct{} {
+	set := make(map[string]struct{})
+	for _, password := range strings.Fields(commonPasswordList) {
+		set[password] = struct{}{}
+	}
+	return set
+}()

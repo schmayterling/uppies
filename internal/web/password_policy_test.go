@@ -1,6 +1,8 @@
 package web
 
 import (
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -38,7 +40,7 @@ func TestPasswordProblemProperty(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		password := rapid.String().Draw(t, "password")
 		problem := passwordProblem(password)
-		wantOK := utf8.RuneCountInString(password) >= minPasswordLen
+		wantOK := utf8.RuneCountInString(password) >= minPasswordLen && !isCommonPassword(password)
 		if (problem == "") != wantOK {
 			t.Fatalf("passwordProblem(%q) = %q, wantOK=%v (runes=%d)", password, problem, wantOK, utf8.RuneCountInString(password))
 		}
@@ -53,5 +55,32 @@ func TestPasswordTemplatesRequireFifteenCharacters(t *testing.T) {
 	}
 	if strings.Contains(profile, `minlength="10"`) {
 		t.Error("profile password fields still advertise minlength=10")
+	}
+}
+
+func TestCommonPasswordListIsEnforced(t *testing.T) {
+	checked := 0
+	for password := range breachedPasswords {
+		if utf8.RuneCountInString(password) < minPasswordLen {
+			continue
+		}
+		checked++
+		problem := passwordProblem(password)
+		if !strings.Contains(problem, "too common") {
+			t.Errorf("listed password %q: problem = %q, want too-common rejection", password, problem)
+		}
+		// Case and surrounding-whitespace variants normalize to the same entry.
+		if problem := passwordProblem(strings.ToUpper(password)); !strings.Contains(problem, "too common") {
+			t.Errorf("uppercase variant of %q: problem = %q, want too-common rejection", password, problem)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no blocklisted passwords at or above the length floor; list is ineffective")
+	}
+	// Handler surface: creating a user with a listed password is refused.
+	s := newSite(t)
+	form := url.Values{"username": {"recycled"}, "password": {"123456789012345"}}
+	if resp := s.post(t, s.admin, "/admin/users", form, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("create user with breached password: got %d, want 422", resp.StatusCode)
 	}
 }
