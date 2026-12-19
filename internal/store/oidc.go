@@ -184,22 +184,25 @@ func (s *Store) OIDCIdentities(ctx context.Context, userID int64) ([]OIDCIdentit
 	return identities, rows.Err()
 }
 
-// UnlinkOIDCIdentity removes an identity only when it belongs to userID.
-func (s *Store) UnlinkOIDCIdentity(ctx context.Context, userID int64, issuer, subject string) error {
-	res, err := s.db.ExecContext(ctx,
-		"delete from oidc_identities where user_id = ? and identity_hash = ?",
-		userID, oidcIdentityHash(issuer, subject))
-	if err != nil {
+// UnlinkOIDCIdentity removes an identity only when it belongs to userID
+// and, in the same transaction, ends the user's other sessions except
+// keepTokenHash: unlinking a possibly-compromised identity must not
+// leave sibling sessions alive (AUTH-14). A failed unlink (identity
+// not found) leaves sessions untouched.
+func (s *Store) UnlinkOIDCIdentity(ctx context.Context, userID int64, issuer, subject, keepTokenHash string) error {
+	return s.write(ctx, func(tx *transaction) error {
+		res, err := tx.ExecContext(ctx,
+			"delete from oidc_identities where user_id = ? and identity_hash = ?",
+			userID, oidcIdentityHash(issuer, subject))
+		if err != nil {
+			return err
+		}
+		if err := requireOneRow(res); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "delete from sessions where user_id = ? and token_hash <> ?", userID, keepTokenHash)
 		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n != 1 {
-		return ErrNotFound
-	}
-	return nil
+	})
 }
 
 // SaveOIDCTransaction stores a one-time authorization transaction and prunes

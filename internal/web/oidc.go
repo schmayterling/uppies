@@ -294,7 +294,7 @@ func (s *Server) handleOIDCUnlink(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	userID, _, ok, err := s.sessionUser(r)
+	userID, tokenHash, ok, err := s.sessionUser(r)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -326,7 +326,7 @@ func (s *Server) handleOIDCUnlink(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	issuer, subject := r.PostForm.Get("issuer"), r.PostForm.Get("subject")
-	if err := s.store.UnlinkOIDCIdentity(r.Context(), userID, issuer, subject); errors.Is(err, store.ErrNotFound) {
+	if err := s.store.UnlinkOIDCIdentity(r.Context(), userID, issuer, subject, tokenHash); errors.Is(err, store.ErrNotFound) {
 		s.auditAuth(r, "oidc_unlink", userID, "failure", "identity_not_found", "oidc_issuer", issuer)
 		http.Redirect(w, r, profile, http.StatusSeeOther)
 		return

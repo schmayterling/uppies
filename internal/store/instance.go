@@ -395,6 +395,16 @@ func (s *Store) SetPassword(ctx context.Context, userID int64, passwordHash, kee
 	})
 }
 
+// RevokeOtherSessions ends every session of a user except keepTokenHash
+// (empty revokes all). Used after credential/identity changes so a
+// stolen session does not outlive the change (AUTH-08/AUTH-14).
+func (s *Store) RevokeOtherSessions(ctx context.Context, userID int64, keepTokenHash string) error {
+	return s.write(ctx, func(tx *transaction) error {
+		_, err := tx.ExecContext(ctx, "delete from sessions where user_id = ? and token_hash <> ?", userID, keepTokenHash)
+		return err
+	})
+}
+
 // PasswordHashByID returns the password hash of an account, or ErrNotFound.
 func (s *Store) PasswordHashByID(ctx context.Context, userID int64) (string, error) {
 	var hash string
