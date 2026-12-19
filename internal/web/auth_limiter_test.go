@@ -1,11 +1,20 @@
 package web
 
 import (
+	"context"
 	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"pgregory.net/rapid"
+
+	"uppies/internal/store"
 )
 
 func TestAttemptLimiterSaturationProperty(t *testing.T) {
@@ -93,5 +102,61 @@ func TestAttemptLimiterResetAndWindowExpiry(t *testing.T) {
 	}
 	if l.blocked("k", now.Add(loginAttemptWindow)) {
 		t.Fatal("should be free once the window has passed")
+	}
+}
+
+func TestPersistedAccountLockoutSurvivesServerRestart(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "uppies.db")
+	st, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.CreateUserWithRole(ctx, "may", "", store.RoleAdmin, hashPassword("correct-horse-battery"), 1); err != nil {
+		t.Fatal(err)
+	}
+	const wrongPassword = "wrong-password-value"
+	serverFor := func(srv *Server) *httptest.Server {
+		handler, err := srv.Handler()
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := httptest.NewServer(handler)
+		t.Cleanup(s.Close)
+		return s
+	}
+	post := func(base, password string) int {
+		resp, err := http.PostForm(base+"/admin/login", url.Values{
+			"username": {"may"}, "password": {password},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	srv1, err := NewWithOptions(st, slog.New(slog.NewTextHandler(io.Discard, nil)), func() {}, nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s1 := serverFor(srv1)
+	for i := 0; i < maxLoginFailures; i++ {
+		if code := post(s1.URL, wrongPassword); code != http.StatusUnauthorized {
+			t.Fatalf("wrong login %d: got %d, want 401", i+1, code)
+		}
+	}
+	if code := post(s1.URL, "correct-horse-battery"); code != http.StatusTooManyRequests {
+		t.Fatalf("locked login: got %d, want 429", code)
+	}
+	// A fresh server over the same store (restart) still blocks: the
+	// account counter is persisted, not just in memory.
+	srv2, err := NewWithOptions(st, slog.New(slog.NewTextHandler(io.Discard, nil)), func() {}, nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2 := serverFor(srv2)
+	if code := post(s2.URL, "correct-horse-battery"); code != http.StatusTooManyRequests {
+		t.Fatalf("login after restart: got %d, want 429 from persisted counter", code)
 	}
 }

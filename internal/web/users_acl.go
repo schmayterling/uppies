@@ -482,7 +482,12 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	client := s.clientAddress(r)
 	account := userKey(userID)
 	now := s.now()
-	if s.loginAttempts.blocked(client, now) || s.accountAttempts.blocked(account, now) {
+	acctBlocked, acctErr := s.accountBlocked(r.Context(), account, now)
+	if acctErr != nil {
+		s.fail(w, r, acctErr)
+		return
+	}
+	if s.loginAttempts.blocked(client, now) || acctBlocked {
 		w.Header().Set("Retry-After", "300")
 		s.renderProfileProblems(w, r, map[string]string{
 			"current": "too many failed attempts. wait five minutes and try again.",
@@ -508,7 +513,10 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		if !matches {
 			s.auditAuth(r, "password_change", userID, "failure", "current_password_mismatch")
 			s.loginAttempts.recordAttempt(client, now)
-			s.accountAttempts.recordAttempt(account, now)
+			if err := s.recordAccountFailure(r.Context(), account, now); err != nil {
+				s.fail(w, r, err)
+				return
+			}
 			problems["current"] = "that is not your current password."
 		}
 	}

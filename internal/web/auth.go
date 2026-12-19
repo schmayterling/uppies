@@ -120,6 +120,21 @@ func userKey(userID int64) string {
 	return fmt.Sprintf("uid:%d", userID)
 }
 
+// accountBlocked/record/reset wrap the persisted per-account login
+// counter (AUTH-03 phase 2): failures survive restarts and are shared
+// across instances, unlike the in-memory per-IP limiter.
+func (s *Server) accountBlocked(ctx context.Context, account string, now time.Time) (bool, error) {
+	return s.store.LoginAttemptBlocked(ctx, account, now.UnixMilli(), maxLoginFailures)
+}
+
+func (s *Server) recordAccountFailure(ctx context.Context, account string, now time.Time) error {
+	return s.store.RecordLoginFailure(ctx, account, now.UnixMilli())
+}
+
+func (s *Server) resetAccountFailures(ctx context.Context, account string) error {
+	return s.store.ResetLoginFailures(ctx, account)
+}
+
 type stepUpOutcome int
 
 const (
@@ -144,7 +159,11 @@ func (s *Server) checkStepUp(r *http.Request, userID int64) (stepUpOutcome, erro
 	client := s.clientAddress(r)
 	account := userKey(userID)
 	now := s.now()
-	if s.loginAttempts.blocked(client, now) || s.accountAttempts.blocked(account, now) {
+	acctBlocked, err := s.accountBlocked(r.Context(), account, now)
+	if err != nil {
+		return stepUpBad, err
+	}
+	if s.loginAttempts.blocked(client, now) || acctBlocked {
 		return stepUpLimited, nil
 	}
 	matches, err := verifyPassword(hash, r.PostForm.Get("current"))
@@ -153,7 +172,9 @@ func (s *Server) checkStepUp(r *http.Request, userID int64) (stepUpOutcome, erro
 	}
 	if !matches {
 		s.loginAttempts.recordAttempt(client, now)
-		s.accountAttempts.recordAttempt(account, now)
+		if err := s.recordAccountFailure(r.Context(), account, now); err != nil {
+			return stepUpBad, err
+		}
 		return stepUpBad, nil
 	}
 	return stepUpOK, nil
@@ -493,7 +514,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	client := s.clientAddress(r)
 	account := accountKey(username)
 	now := s.now()
-	if s.loginAttempts.blocked(client, now) || s.accountAttempts.blocked(account, now) {
+	acctBlocked, acctErr := s.accountBlocked(r.Context(), account, now)
+	if acctErr != nil {
+		s.fail(w, r, acctErr)
+		return
+	}
+	if s.loginAttempts.blocked(client, now) || acctBlocked {
 		s.auditAuth(r, "login", 0, "throttled", "rate_limited", "username", username)
 		page.Problem = "too many failed attempts. wait five minutes and try again."
 		w.Header().Set("Retry-After", "300")
@@ -525,12 +551,18 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if unknownUser || passwordDisabled || !matches {
 		s.auditAuth(r, "login", userID, "failure", reason, "username", username)
 		s.loginAttempts.recordAttempt(client, now)
-		s.accountAttempts.recordAttempt(account, now)
+		if err := s.recordAccountFailure(r.Context(), account, now); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 		page.Problem = "that username and password do not match."
 		s.render(w, r, http.StatusUnauthorized, "login.html", page)
 		return
 	}
-	s.accountAttempts.reset(account)
+	if err := s.resetAccountFailures(r.Context(), account); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.afterFirstFactor(w, r, userID, "/overview", "login", "username", username)
 }
 

@@ -60,7 +60,12 @@ func (s *Server) handleOIDCLinkStart(w http.ResponseWriter, r *http.Request) {
 	client := s.clientAddress(r)
 	account := userKey(userID)
 	now := s.now()
-	if s.loginAttempts.blocked(client, now) || s.accountAttempts.blocked(account, now) {
+	acctBlocked, acctErr := s.accountBlocked(r.Context(), account, now)
+	if acctErr != nil {
+		s.fail(w, r, acctErr)
+		return
+	}
+	if s.loginAttempts.blocked(client, now) || acctBlocked {
 		s.auditAuth(r, "oidc_link", userID, "throttled", "rate_limited")
 		w.Header().Set("Retry-After", "300")
 		http.Redirect(w, r, profile+"?oidc=limited", http.StatusSeeOther)
@@ -84,7 +89,10 @@ func (s *Server) handleOIDCLinkStart(w http.ResponseWriter, r *http.Request) {
 	if !matches {
 		s.auditAuth(r, "oidc_link", userID, "failure", "current_password_mismatch")
 		s.loginAttempts.recordAttempt(client, now)
-		s.accountAttempts.recordAttempt(account, now)
+		if err := s.recordAccountFailure(r.Context(), account, now); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 		http.Redirect(w, r, profile+"?oidc=password", http.StatusSeeOther)
 		return
 	}
