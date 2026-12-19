@@ -58,8 +58,9 @@ func (s *Server) handleOIDCLinkStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client := s.clientAddress(r)
+	account := userKey(userID)
 	now := s.now()
-	if s.loginAttempts.blocked(client, now) {
+	if s.loginAttempts.blocked(client, now) || s.accountAttempts.blocked(account, now) {
 		w.Header().Set("Retry-After", "300")
 		http.Redirect(w, r, profile+"?oidc=limited", http.StatusSeeOther)
 		return
@@ -80,6 +81,7 @@ func (s *Server) handleOIDCLinkStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if !matches {
 		s.loginAttempts.recordAttempt(client, now)
+		s.accountAttempts.recordAttempt(account, now)
 		http.Redirect(w, r, profile+"?oidc=password", http.StatusSeeOther)
 		return
 	}

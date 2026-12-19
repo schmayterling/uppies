@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -23,19 +24,24 @@ const (
 	loginAttemptWindow       = 5 * time.Minute
 	maxOIDCStarts            = 10
 	maxPasswordResetAttempts = 5
-	// maxTrackedClients bounds the limiter's memory. Past it, old entries are dropped.
+	// maxTrackedClients bounds the limiter's memory. At the cap, expired
+	// entries are evicted; if none can be freed, new keys fail closed
+	// rather than evicting live blocks (AUTH-03).
 	maxTrackedClients = 10_000
 )
 
-// attemptLimiter bounds authentication attempts from one client address.
+// attemptLimiter bounds authentication attempts per key (client IP or
+// account) inside a sliding window. The stored recent-attempt count for
+// any key never exceeds limit, even under concurrent failures.
 type attemptLimiter struct {
-	mu       sync.Mutex
-	attempts map[string][]time.Time
-	limit    int
+	mu         sync.Mutex
+	attempts   map[string][]time.Time
+	limit      int
+	maxClients int
 }
 
 func newAttemptLimiter(limit int) *attemptLimiter {
-	return &attemptLimiter{attempts: make(map[string][]time.Time), limit: limit}
+	return &attemptLimiter{attempts: make(map[string][]time.Time), limit: limit, maxClients: maxTrackedClients}
 }
 
 // blocked reports whether client has used up its attempts.
@@ -45,13 +51,46 @@ func (l *attemptLimiter) blocked(client string, now time.Time) bool {
 	return len(l.recent(client, now)) >= l.limit
 }
 
+// reset clears a key's recorded attempts (used after a successful login
+// so the account counter restarts; the per-IP counter is left alone).
+func (l *attemptLimiter) reset(client string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.attempts, client)
+}
+
+// admitLocked ensures room for a possibly-new key. Existing keys always
+// fit. It reports whether the key may be recorded: false means the
+// limiter is saturated with live entries and the new key fails closed.
+// The caller holds mu.
+func (l *attemptLimiter) admitLocked(client string, now time.Time) bool {
+	if _, exists := l.attempts[client]; exists {
+		return true
+	}
+	if len(l.attempts) < l.maxClients {
+		return true
+	}
+	for key := range l.attempts {
+		if len(l.recent(key, now)) == 0 {
+			delete(l.attempts, key)
+			return true
+		}
+	}
+	return false
+}
+
 func (l *attemptLimiter) recordAttempt(client string, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.attempts) >= maxTrackedClients {
-		clear(l.attempts)
+	recent := l.recent(client, now)
+	if len(recent) >= l.limit {
+		l.attempts[client] = recent
+		return
 	}
-	l.attempts[client] = append(l.recent(client, now), now)
+	if !l.admitLocked(client, now) {
+		return
+	}
+	l.attempts[client] = append(recent, now)
 }
 
 // allowAttempt atomically records one attempt unless the client reached its limit.
@@ -63,11 +102,22 @@ func (l *attemptLimiter) allowAttempt(client string, now time.Time) bool {
 		l.attempts[client] = recent
 		return false
 	}
-	if _, exists := l.attempts[client]; !exists && len(l.attempts) >= maxTrackedClients {
-		clear(l.attempts)
+	if !l.admitLocked(client, now) {
+		return false
 	}
 	l.attempts[client] = append(recent, now)
 	return true
+}
+
+// accountKey normalizes a submitted username into an account-limiter key.
+// Lookup in the store is exact-match, so merging case variants here can
+// only over-block shared spellings, never under-block.
+func accountKey(username string) string {
+	return "acct:" + strings.ToLower(strings.TrimSpace(username))
+}
+
+func userKey(userID int64) string {
+	return fmt.Sprintf("uid:%d", userID)
 }
 
 // recent returns client's attempts inside the window. The caller holds mu.
@@ -316,7 +366,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	username := strings.TrimSpace(r.PostForm.Get("username"))
 	page := credentialsPage{Chrome: s.signInChrome(r, "sign in"), Username: username, OIDCEnabled: s.oidc != nil}
 	client := s.clientAddress(r)
-	if s.loginAttempts.blocked(client, s.now()) {
+	account := accountKey(username)
+	now := s.now()
+	if s.loginAttempts.blocked(client, now) || s.accountAttempts.blocked(account, now) {
 		page.Problem = "too many failed attempts. wait five minutes and try again."
 		w.Header().Set("Retry-After", "300")
 		s.render(w, r, http.StatusTooManyRequests, "login.html", page)
@@ -339,11 +391,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if unknownUser || passwordDisabled || !matches {
-		s.loginAttempts.recordAttempt(client, s.now())
+		s.loginAttempts.recordAttempt(client, now)
+		s.accountAttempts.recordAttempt(account, now)
 		page.Problem = "that username and password do not match."
 		s.render(w, r, http.StatusUnauthorized, "login.html", page)
 		return
 	}
+	s.accountAttempts.reset(account)
 	if err := s.startSession(r.Context(), w, r, userID); err != nil {
 		s.fail(w, r, err)
 		return
