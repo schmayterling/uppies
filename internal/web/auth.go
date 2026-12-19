@@ -270,7 +270,7 @@ func (s *Server) signInChrome(r *http.Request, title string) chrome {
 	c := chrome{Title: title, Auth: true, AuthLayout: "centered", AuthBackground: "plain", Favicon: s.faviconAddress(r.Context())}
 	instance, err := s.store.Instance(r.Context())
 	if err != nil {
-		s.log.Error("read instance settings", "path", r.URL.Path, "error", err)
+		s.log.Error("read instance settings", "path", logPath(r), "error", err)
 		return c
 	}
 	c.Brand, c.AuthLayout, c.AuthBackground = instance.Name, instance.LoginLayout, instance.LoginBackground
@@ -280,7 +280,7 @@ func (s *Server) signInChrome(r *http.Request, title string) chrome {
 	}
 	c.AuthImage, err = s.store.InstanceImageVersion(r.Context(), store.ImageLoginBackground)
 	if err != nil {
-		s.log.Error("read sign-in background", "path", r.URL.Path, "error", err)
+		s.log.Error("read sign-in background", "path", logPath(r), "error", err)
 	}
 	if c.AuthImage == 0 {
 		c.AuthBackground = "gradient"

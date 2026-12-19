@@ -361,7 +361,7 @@ func (s *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	if _, err := io.WriteString(w, themeCSS(project)); err != nil {
-		s.log.Error("write theme", "path", r.URL.Path, "error", err)
+		s.log.Error("write theme", "path", logPath(r), "error", err)
 	}
 }
 
@@ -473,7 +473,7 @@ func (s *Server) handleBadge(w http.ResponseWriter, r *http.Request) {
 		labelWidth, height, labelWidth, wordWidth, height, badgeColours[overallViews[status].state],
 		labelWidth/2, labelWidth+wordWidth/2, word)
 	if err != nil {
-		s.log.Error("write badge", "path", r.URL.Path, "error", err)
+		s.log.Error("write badge", "path", logPath(r), "error", err)
 	}
 }
 

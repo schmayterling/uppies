@@ -391,6 +391,6 @@ func (s *Server) writeBadge(w http.ResponseWriter, r *http.Request, spec badgeSp
 		_, err = io.WriteString(w, drawBadge(spec))
 	}
 	if err != nil {
-		s.log.Error("write badge", "path", r.URL.Path, "error", err)
+		s.log.Error("write badge", "path", logPath(r), "error", err)
 	}
 }

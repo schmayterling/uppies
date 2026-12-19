@@ -363,12 +363,22 @@ func limitBody(next http.Handler) http.Handler {
 	})
 }
 
+// logPath returns the request path safe for logs: push-monitor
+// capability URLs carry their credential in the path, so the token
+// segment is redacted wherever a path is logged (AUTH-18).
+func logPath(r *http.Request) string {
+	if strings.HasPrefix(r.URL.Path, "/push/") {
+		return "/push/{token}"
+	}
+	return r.URL.Path
+}
+
 // render writes a page. data must have the fields base.html reads.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := s.pages[page].Execute(w, data); err != nil {
-		s.log.Error("render page", "page", page, "path", r.URL.Path, "error", err)
+		s.log.Error("render page", "page", page, "path", logPath(r), "error", err)
 	}
 }
 
@@ -396,7 +406,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 			Message: "shorten the text or choose a smaller file, then try again.",
 		})
 	default:
-		s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+		s.log.Error("request failed", "method", r.Method, "path", logPath(r), "error", err)
 		s.render(w, r, http.StatusInternalServerError, "error.html", errorPage{
 			Chrome:  chrome{Title: "error", Auth: true},
 			Heading: "something broke on our side.",

@@ -87,10 +87,10 @@ func (s *Server) adminChrome(r *http.Request, title string) chrome {
 	if account, ok := requestAccount(r); ok {
 		c.Role = account.user.Role
 	} else if userID, _, ok, err := s.sessionUser(r); err != nil {
-		s.log.Error("load signed-in user for navigation", "path", r.URL.Path, "error", err)
+		s.log.Error("load signed-in user for navigation", "path", logPath(r), "error", err)
 	} else if ok {
 		if user, err := s.store.UserByID(r.Context(), userID); err != nil {
-			s.log.Error("load role for navigation", "path", r.URL.Path, "error", err)
+			s.log.Error("load role for navigation", "path", logPath(r), "error", err)
 		} else {
 			c.Role = user.Role
 		}
@@ -99,23 +99,23 @@ func (s *Server) adminChrome(r *http.Request, title string) chrome {
 	c.ProfilePath = c.RolePrefix + "/profile"
 	instance, err := s.store.Instance(r.Context())
 	if err != nil {
-		s.log.Error("load instance settings", "path", r.URL.Path, "error", err)
+		s.log.Error("load instance settings", "path", logPath(r), "error", err)
 	} else {
 		c.Brand = instance.Name
 	}
 	c.Location = instanceZone(instance).Zone
 	logos, err := s.store.LogoVersions(r.Context())
 	if err != nil {
-		s.log.Error("load sidebar logos", "path", r.URL.Path, "error", err)
+		s.log.Error("load sidebar logos", "path", logPath(r), "error", err)
 	}
 	projects, err := s.store.Projects(r.Context())
 	if err != nil {
-		s.log.Error("load sidebar projects", "path", r.URL.Path, "error", err)
+		s.log.Error("load sidebar projects", "path", logPath(r), "error", err)
 		return c
 	}
 	monitors, err := s.store.PlacedMonitors(r.Context())
 	if err != nil {
-		s.log.Error("load sidebar monitors", "path", r.URL.Path, "error", err)
+		s.log.Error("load sidebar monitors", "path", logPath(r), "error", err)
 		return c
 	}
 	position := make(map[int64]int, len(projects))

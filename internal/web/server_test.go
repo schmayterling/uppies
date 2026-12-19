@@ -2057,3 +2057,18 @@ func TestAuthenticatedPagesAreNotCached(t *testing.T) {
 		t.Errorf("public GET /: Cache-Control = no-store, want public caching preserved")
 	}
 }
+
+func TestLogPathRedactsPushTokens(t *testing.T) {
+	for path, want := range map[string]string{
+		"/push/secret-token-value": "/push/{token}",
+		"/push/":                   "/push/{token}",
+		"/admin/monitors/3":        "/admin/monitors/3",
+		"/push":                    "/push",
+		"/":                        "/",
+	} {
+		r := httptest.NewRequest(http.MethodGet, "http://example.test"+path, nil)
+		if got := logPath(r); got != want {
+			t.Errorf("logPath(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
