@@ -2166,6 +2166,9 @@ func TestPushTokenRegenerateInvalidatesPreviousURL(t *testing.T) {
 	if _, js := s.get(t, s.anonymous, "/static/admin.js"); !strings.Contains(js, "data-pane-flagged") {
 		t.Error("admin.js does not honor data-pane-flagged when selecting the initial pane")
 	}
+	if _, js := s.get(t, s.anonymous, "/static/admin.js"); !strings.Contains(js, `endsWith("/push-token")`) {
+		t.Error("admin.js does not canonicalize the push-token URL after a regenerate render")
+	}
 	if resp := s.post(t, s.anonymous, "/push/"+token1, nil, nil); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("old token after regenerate: got %d, want 404", resp.StatusCode)
 	}
@@ -2174,5 +2177,15 @@ func TestPushTokenRegenerateInvalidatesPreviousURL(t *testing.T) {
 	}
 	if _, page := s.get(t, s.admin, fmt.Sprintf("/admin/monitors/%d", monitorID)); strings.Contains(page, "/push/"+token2) {
 		t.Error("edit page re-showed the regenerated push address")
+	}
+	// Refreshing the regenerate URL (which stays in the address bar
+	// after the POST render) must not 405: the GET renders the same
+	// monitor page without minting or re-showing the address.
+	status, page := s.get(t, s.admin, fmt.Sprintf("/admin/monitors/%d/push-token", monitorID))
+	if status != http.StatusOK {
+		t.Fatalf("refresh after regenerate: got %d, want 200", status)
+	}
+	if strings.Contains(page, "/push/"+token2) {
+		t.Error("refresh re-showed the regenerated push address")
 	}
 }

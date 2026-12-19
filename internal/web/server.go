@@ -326,6 +326,10 @@ func (s *Server) Handler() (http.Handler, error) {
 	monitorReader("GET /admin/monitors/{id}", s.handleMonitorAccess)
 	monitorEditor("POST /admin/monitors/{id}", s.handleUpdateMonitor)
 	monitorEditor("POST /admin/monitors/{id}/push-token", s.handleRegeneratePushToken)
+	// The regenerate POST renders in place at this URL, so a refresh
+	// (e.g. after switching panes) re-requests it with GET: render the
+	// monitor page without minting or re-showing the address.
+	monitorEditor("GET /admin/monitors/{id}/push-token", s.handleEditMonitorForm)
 	monitorEditor("POST /admin/monitors/{id}/delete", s.handleDeleteMonitor)
 	monitorEditor("GET /admin/projects/{id}/incidents/new", s.handleNewIncidentForm)
 	monitorEditor("POST /admin/projects/{id}/incidents", s.handleCreateIncident)

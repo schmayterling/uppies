@@ -77,6 +77,12 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   showPane(true);
   document.documentElement.classList.add("panes-ready");
+  // A just-generated push address is rendered by its POST at
+  // .../push-token; canonicalize the address to the monitor page
+  // (keeping the pane hash) so refreshes and shared links use it.
+  if (location.pathname.endsWith("/push-token")) {
+    history.replaceState(null, "", location.pathname.slice(0, -"/push-token".length) + location.hash);
+  }
 });
 window.addEventListener("hashchange", () => showPane(false));
 document.addEventListener("click", (event) => {
