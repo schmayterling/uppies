@@ -664,6 +664,38 @@ alter table monitors drop column previous_kind;
 	`
 	alter table maintenance_windows add column canceled_at_ms integer default null;
 	`,
+	// Step 44 adds auth lifecycle state: session creation/last-seen for
+	// idle expiry (last_seen 0 = unknown, pre-v44 grace), API-token
+	// last-used, hashed push tokens, and TOTP MFA columns/tables.
+	// Session created_at_ms is backfilled as expires-30d, which is how
+	// every existing session was minted.
+	`
+	alter table sessions add column created_at_ms integer not null default 0;
+	alter table sessions add column last_seen_at_ms integer not null default 0;
+	update sessions set created_at_ms = max(0, expires_at_ms - 2592000000) where created_at_ms = 0;
+	alter table api_tokens add column last_used_at_ms integer;
+	alter table monitors add column push_token_hash text not null default '';
+	create unique index monitors_push_token_hash on monitors(push_token_hash) where push_token_hash <> '';
+	alter table users add column totp_pending_secret_enc text not null default '';
+	alter table users add column totp_pending_expires_at_ms integer not null default 0;
+	alter table users add column totp_secret_enc text not null default '';
+	alter table users add column totp_enrolled_at_ms integer not null default 0;
+	alter table users add column totp_last_used_step integer not null default 0;
+	create table mfa_pending_logins (
+		token_hash text primary key check (length(token_hash) = 64),
+		user_id integer not null references users(id) on delete cascade,
+		expires_at_ms integer not null,
+		attempts integer not null default 0 check (attempts >= 0)
+	) strict;
+	create index mfa_pending_logins_expires on mfa_pending_logins(expires_at_ms);
+	create table mfa_recovery_codes (
+		code_hash text primary key check (length(code_hash) = 64),
+		user_id integer not null references users(id) on delete cascade,
+		created_at_ms integer not null,
+		used_at_ms integer
+	) strict;
+	create index mfa_recovery_codes_user on mfa_recovery_codes(user_id);
+	`,
 }
 
 // Open opens the database file at path, creating and migrating it as needed.

@@ -56,6 +56,7 @@ create table if not exists monitors (
 	last_error text not null default '',
 	created_at_ms integer not null,
 	push_token text not null default '',
+	push_token_hash text not null default '',
 	last_push_at_ms integer not null default 0,
 	cert_expires_at_ms integer not null default 0,
 	cert_warned_days integer not null default 0,
@@ -73,6 +74,8 @@ create table if not exists monitors (
 ) strict;
 
 create unique index if not exists monitors_push_token on monitors(push_token) where push_token <> '';
+
+create unique index if not exists monitors_push_token_hash on monitors(push_token_hash) where push_token_hash <> '';
 
 create table if not exists checks (
 	id integer primary key,
@@ -161,13 +164,20 @@ create table if not exists users (
 	theme text not null default 'auto' check (theme in ('auto', 'light', 'dark')),
 	accent_hue integer not null default 200 check (accent_hue between 0 and 360),
 	password_hash text not null,
-	created_at_ms integer not null
+	created_at_ms integer not null,
+	totp_pending_secret_enc text not null default '',
+	totp_pending_expires_at_ms integer not null default 0,
+	totp_secret_enc text not null default '',
+	totp_enrolled_at_ms integer not null default 0,
+	totp_last_used_step integer not null default 0
 ) strict;
 
 create table if not exists sessions (
 	token_hash text primary key,
 	user_id integer not null references users(id) on delete cascade,
-	expires_at_ms integer not null
+	expires_at_ms integer not null,
+	created_at_ms integer not null default 0,
+	last_seen_at_ms integer not null default 0
 ) strict;
 
 create index if not exists sessions_user on sessions(user_id);
@@ -179,6 +189,24 @@ create table if not exists password_resets (
 ) strict;
 
 create index if not exists password_resets_user on password_resets(user_id);
+
+create table if not exists mfa_pending_logins (
+	token_hash text not null primary key check (length(token_hash) = 64),
+	user_id integer not null references users(id) on delete cascade,
+	expires_at_ms integer not null,
+	attempts integer not null default 0 check (attempts >= 0)
+) strict;
+
+create index if not exists mfa_pending_logins_expires on mfa_pending_logins(expires_at_ms);
+
+create table if not exists mfa_recovery_codes (
+	code_hash text not null primary key check (length(code_hash) = 64),
+	user_id integer not null references users(id) on delete cascade,
+	created_at_ms integer not null,
+	used_at_ms integer
+) strict;
+
+create index if not exists mfa_recovery_codes_user on mfa_recovery_codes(user_id);
 
 create table if not exists oidc_identities (
 	identity_hash text not null primary key check (length(identity_hash) = 64),
@@ -306,7 +334,8 @@ create table if not exists api_tokens (
 	token_hash text not null unique check (length(token_hash) = 64),
 	created_at_ms integer not null,
 	expires_at_ms integer not null check (expires_at_ms > created_at_ms),
-	revoked_at_ms integer
+	revoked_at_ms integer,
+	last_used_at_ms integer
 ) strict;
 
 create index if not exists api_tokens_user on api_tokens(user_id);
