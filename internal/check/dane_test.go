@@ -428,6 +428,43 @@ func TestRunHTTPWithDANE(t *testing.T) {
 	}
 }
 
+// TestAnswersQueryNameCaseFoldingIsASCII pins RFC 4343 section 2: only ASCII
+// letters fold, so a name that differs from the query under Unicode case
+// folding alone (long s, Kelvin sign) does not answer it.
+func TestAnswersQueryNameCaseFoldingIsASCII(t *testing.T) {
+	tests := []struct {
+		name     string
+		query    string
+		answered string
+		want     bool
+	}{
+		{name: "the same name", query: "s.example.", answered: "s.example.", want: true},
+		{name: "ASCII case differs", query: "s.example.", answered: "S.EXAMPLE.", want: true},
+		{name: "long s is not s", query: "s.example.", answered: "\u017f.example.", want: false},
+		{name: "Kelvin sign is not k", query: "k.example.", answered: "\u212a.example.", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			builder := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: 42, Response: true})
+			if err := builder.StartQuestions(); err != nil {
+				t.Fatal(err)
+			}
+			answered := dnsmessage.Question{Name: dnsmessage.MustNewName(tt.answered), Type: typeTLSA, Class: dnsmessage.ClassINET}
+			if err := builder.Question(answered); err != nil {
+				t.Fatal(err)
+			}
+			message, err := builder.Finish()
+			if err != nil {
+				t.Fatal(err)
+			}
+			question := dnsmessage.Question{Name: dnsmessage.MustNewName(tt.query), Type: typeTLSA, Class: dnsmessage.ClassINET}
+			if got := answersQuery(message, 42, question); got != tt.want {
+				t.Fatalf("answersQuery(%q against %q) = %v, want %v", tt.answered, tt.query, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestFirstNameserver(t *testing.T) {
 	tests := []struct {
 		name      string

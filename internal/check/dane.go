@@ -272,7 +272,7 @@ func lookupTLSA(ctx context.Context, name string) ([]tlsaRecord, error) {
 				continue
 			}
 			owned = append(owned, ownedRecord{
-				owner: strings.ToLower(resource.Name.String()),
+				owner: asciiLower(resource.Name.String()),
 				record: tlsaRecord{
 					usage: unknown.Data[0], selector: unknown.Data[1], matchingType: unknown.Data[2], data: unknown.Data[3:],
 				},
@@ -282,7 +282,7 @@ func lookupTLSA(ctx context.Context, name string) ([]tlsaRecord, error) {
 			if err != nil {
 				return nil, err
 			}
-			aliases[strings.ToLower(resource.Name.String())] = strings.ToLower(cname.CNAME.String())
+			aliases[asciiLower(resource.Name.String())] = asciiLower(cname.CNAME.String())
 		default:
 			// The answer may also hold signatures that lead to the TLSA records.
 			if err := parser.SkipAnswer(); err != nil {
@@ -293,7 +293,7 @@ func lookupTLSA(ctx context.Context, name string) ([]tlsaRecord, error) {
 	// A TLSA record counts only under the queried name or a name it reaches
 	// through the CNAMEs in this answer, so follow each alias chain from the
 	// queried name before taking any records.
-	allowed := map[string]bool{strings.ToLower(queryName.String()): true}
+	allowed := map[string]bool{asciiLower(queryName.String()): true}
 	for changed := true; changed; {
 		changed = false
 		for owner, target := range aliases {
@@ -406,9 +406,23 @@ func exchangeOn(conn net.Conn, network string, query []byte, id uint16, question
 	return answer, nil
 }
 
+// asciiLower lower-cases only ASCII letters. DNS names fold case for ASCII
+// letters only (RFC 4343 section 2), and a name's bytes need not be valid
+// UTF-8, so strings.ToLower and strings.EqualFold, which fold by Unicode
+// rules, must not be applied to them.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
 // answersQuery reports whether message is a response to the query with this ID and question.
 // DNS names are case-insensitive (RFC 4343), and a resolver may randomize the case
-// of the name it echoes back, so the names are compared without regard to case.
+// of the name it echoes back, so the names are compared folding ASCII case only.
 func answersQuery(message []byte, id uint16, question dnsmessage.Question) bool {
 	var parser dnsmessage.Parser
 	header, err := parser.Start(message)
@@ -417,5 +431,5 @@ func answersQuery(message []byte, id uint16, question dnsmessage.Question) bool 
 	}
 	answered, err := parser.Question()
 	return err == nil && answered.Type == question.Type && answered.Class == question.Class &&
-		strings.EqualFold(answered.Name.String(), question.Name.String())
+		asciiLower(answered.Name.String()) == asciiLower(question.Name.String())
 }
