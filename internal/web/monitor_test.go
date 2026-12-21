@@ -317,7 +317,7 @@ func TestMonitorDetailPagesAndBadges(t *testing.T) {
 		t.Error("the builder of a monitor on no status page must say why there is no badge")
 	}
 	// The status page's settings list the badges of every component it shows, and of no other monitor.
-	_, badges := s.get(t, s.admin, fmt.Sprintf("/admin/projects/%d/settings", projectID))
+	_, badges := s.get(t, s.admin, fmt.Sprintf("/admin/status-pages/%d/settings", projectID))
 	if !strings.Contains(badges, public+"/88x31.png?show=uptime") || strings.Contains(badges, fmt.Sprintf("/monitors/%d/88x31.png", hiddenID)) {
 		t.Error("the settings must list the badges of the components on the page, and none for a monitor that is not on it")
 	}

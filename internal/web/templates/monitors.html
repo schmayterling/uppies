@@ -2,7 +2,7 @@
 <header class="list-intro">
   <div class="title-row">
     <h1>monitors</h1>
-    {{if ne .Chrome.Role "viewer"}}<a class="button" href="/admin/monitors/new">{{template "icon" "plus"}}new monitor</a>{{end}}
+    {{if ne .Chrome.Role "viewer"}}<a class="button" href="{{.Chrome.RolePrefix}}/monitors/new">{{template "icon" "plus"}}new monitor</a>{{end}}
   </div>
   <p class="muted">add a monitor to one or more status pages from each page's editor. set its category separately on each page.</p>
 </header>
@@ -42,7 +42,7 @@
   </div>
   <p class="hint" role="status" data-search-status></p>
 </div>
-{{if ne .Chrome.Role "viewer"}}<form method="post" action="/admin/monitors/order" data-order id="searched-table">{{else}}<div id="searched-table">{{end}}
+{{if ne .Chrome.Role "viewer"}}<form method="post" action="{{.Chrome.RolePrefix}}/monitors/order" data-order id="searched-table">{{else}}<div id="searched-table">{{end}}
   <div class="panel table-scroll monitor-table">
   <table class="dense manage-rows">
     <thead><tr><th scope="col" class="grip-cell"><span class="visually-hidden">{{if ne .Chrome.Role "viewer"}}drag to reorder{{end}}</span></th><th scope="col">monitor</th><th scope="col">state</th><th scope="col">status pages</th><th scope="col">last check</th><th scope="col" class="number">response time</th></tr></thead>
@@ -52,7 +52,7 @@
       <tr{{if ne $.Chrome.Role "viewer"}} draggable="true" data-drag="row"{{end}} data-state="{{if .Paused}}paused{{else}}{{.State}}{{end}}" data-kind="{{.Kind}}" data-page="{{range .Pages}} {{.ID}}{{else}}none{{end}}" data-tag="{{range .TagList}} {{.Key}}{{end}}" data-search-text="{{.Name}}{{if and $showDetails (ne .Kind "push") (ne .Kind "group")}} {{.Target}}{{end}} {{.Word}} {{.Tags}}{{range .Pages}} {{.Name}}{{end}}">
         <td class="grip-cell">{{if ne $.Chrome.Role "viewer"}}<span class="order-grip" aria-hidden="true">{{template "icon" "grip"}}</span>{{end}}</td>
         <th scope="row">
-          {{if ne $.Chrome.Role "viewer"}}<input type="hidden" name="item" value="m:{{.ID}}">{{end}}<a class="with-icon" href="/admin/monitors/{{.ID}}" title="{{.Name}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a>
+          {{if ne $.Chrome.Role "viewer"}}<input type="hidden" name="item" value="m:{{.ID}}">{{end}}<a class="with-icon" href="{{$.Chrome.RolePrefix}}/monitors/{{.ID}}" title="{{.Name}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a>
           {{if $showDetails}}{{template "monitor-target-note" (pair .Monitor "")}}{{end}}
           {{if .TagList}}<ul class="meta monitor-tags" aria-label="tags">{{range .TagList}}<li title="{{.Name}}">{{.Name}}</li>{{end}}</ul>{{end}}
         </th>
@@ -60,7 +60,7 @@
           {{template "state" .}}
           {{if and $showDetails .LastError (eq .State "down")}}{{template "table-note" .LastError}}{{end}}
         </td>
-        <td class="pages">{{if .Pages}}{{template "table-page-links" .Pages}}{{else}}<span class="muted">none</span>{{end}}</td>
+        <td class="pages">{{if .Pages}}{{template "table-page-links" (pair .Pages $.Chrome.RolePrefix)}}{{else}}<span class="muted">none</span>{{end}}</td>
         <td class="checked">{{if .LastCheckAtMs}}<time datetime="{{rfc3339 .LastCheckAtMs}}">{{local $.Chrome.Location .LastCheckAtMs}}</time>{{else}}<span class="muted">not yet</span>{{end}}</td>
         {{template "table-latency" .}}
       </tr>
@@ -71,6 +71,6 @@
   </div>
 {{if ne .Chrome.Role "viewer"}}</form><p class="hint" data-order-hint>drag a monitor to reorder the list.</p>{{else}}</div>{{end}}
 {{else}}
-<p class="panel empty">no monitors yet. {{if ne .Chrome.Role "viewer"}}<a href="/admin/monitors/new">create a monitor</a> to start checking.{{end}}</p>
+<p class="panel empty">no monitors yet. {{if ne .Chrome.Role "viewer"}}<a href="{{.Chrome.RolePrefix}}/monitors/new">create a monitor</a> to start checking.{{end}}</p>
 {{end}}
 {{end}}

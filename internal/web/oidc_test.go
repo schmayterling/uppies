@@ -129,8 +129,8 @@ func TestOIDCLoginUsesLinkedIdentityAndOneTimeState(t *testing.T) {
 	if err := callback.Body.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/overview" {
-		t.Fatalf("OIDC callback: got %d to %q, want 303 to /overview", callback.StatusCode, callback.Header.Get("Location"))
+	if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/overview" {
+		t.Fatalf("OIDC callback: got %d to %q, want 302 to /overview", callback.StatusCode, callback.Header.Get("Location"))
 	}
 	if provider.calls != 1 {
 		t.Fatalf("provider authenticate called %d times, want 1", provider.calls)
@@ -146,7 +146,7 @@ func TestOIDCLoginUsesLinkedIdentityAndOneTimeState(t *testing.T) {
 	if err := callback.Body.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/login?oidc=failed" {
+	if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/admin/login?oidc=failed" {
 		t.Fatalf("replayed callback: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
 	}
 	if provider.calls != 1 {
@@ -176,7 +176,7 @@ func TestOIDCProvisionedAccountCanSignInWithAdminSetPassword(t *testing.T) {
 	if err := callback.Body.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/overview" {
+	if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/overview" {
 		t.Fatalf("new identity callback: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
 	}
 	userID, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject)
@@ -190,7 +190,7 @@ func TestOIDCProvisionedAccountCanSignInWithAdminSetPassword(t *testing.T) {
 		ssoID != userID || passwordHash != store.OIDCPasswordDisabledHash {
 		t.Fatalf("new SSO user: id=%d hash=%q err=%v", ssoID, passwordHash, err)
 	}
-	if status, _ := s.get(t, browser, "/admin/monitors"); status != http.StatusOK {
+	if status, _ := s.get(t, browser, "/viewer/monitors"); status != http.StatusOK {
 		t.Fatalf("new SSO identity did not receive a session: %d", status)
 	}
 	_, profile := s.get(t, browser, "/viewer/profile")
@@ -261,7 +261,7 @@ func TestOIDCLoginDoesNotProvisionWhenEmailIsNotAllowed(t *testing.T) {
 			if err := callback.Body.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/login?oidc=domain" {
+			if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/admin/login?oidc=domain" {
 				t.Fatalf("disallowed identity callback: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
 			}
 			if _, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject); !errors.Is(err, store.ErrNotFound) {
@@ -317,7 +317,7 @@ func TestOIDCLinkRequiresLocalSessionAndCanBeRemoved(t *testing.T) {
 	if err := callback.Body.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/profile?done=oidc" {
+	if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/admin/profile?done=oidc" {
 		t.Fatalf("identity link callback: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
 	}
 	userID, _, err := s.store.UserPasswordHash(context.Background(), "may")
@@ -371,7 +371,7 @@ func TestOIDCLinkRequiresVerifiedEmailAtAnAllowedDomain(t *testing.T) {
 			if err := callback.Body.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/profile?oidc=domain" {
+			if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/admin/profile?oidc=domain" {
 				t.Fatalf("disallowed identity link: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
 			}
 			if _, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject); !errors.Is(err, store.ErrNotFound) {
@@ -412,7 +412,7 @@ func TestOIDCLoginRechecksTheCurrentVerifiedEmailDomain(t *testing.T) {
 	if err := callback.Body.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/login?oidc=domain" {
+	if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/admin/login?oidc=domain" {
 		t.Fatalf("login outside current allowed domain: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
 	}
 	if status, _ := s.get(t, browser, "/overview"); status != http.StatusSeeOther {
@@ -453,7 +453,7 @@ func TestOIDCAllowedDomainsEnvironmentOverridesInstanceSetting(t *testing.T) {
 	if err := callback.Body.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/overview" {
+	if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/overview" {
 		t.Fatalf("environment allowlist was not applied: got %d to %q", callback.StatusCode, callback.Header.Get("Location"))
 	}
 
