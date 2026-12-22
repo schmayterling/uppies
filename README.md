@@ -38,7 +38,7 @@ open [localhost:8080](http://localhost:8080) to create your admin account, then 
 
 for a public install, use an https reverse proxy that forwards `Host` and `X-Forwarded-Proto`.
 
-[API reference](API.md) · [Roadmap](ROADMAP.md)
+[Import from Uptime Kuma](docs/kuma-import.md) · [API reference](API.md) · [Roadmap](ROADMAP.md)
 
 ## license
 
