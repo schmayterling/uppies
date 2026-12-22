@@ -45,6 +45,7 @@ type Server struct {
 	pages                      map[string]*template.Template
 	appCSS                     []byte
 	loginAttempts              *attemptLimiter
+	userLoginAttempts          *attemptLimiter
 	oidcStarts                 *attemptLimiter
 	resetAttempts              *attemptLimiter
 	oidc                       identity.Provider
@@ -91,6 +92,7 @@ func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), m
 		publicURL:                  publicURL,
 		pages:                      make(map[string]*template.Template),
 		loginAttempts:              newAttemptLimiter(maxLoginFailures),
+		userLoginAttempts:          newAttemptLimiter(maxUserLoginFailures),
 		oidcStarts:                 newAttemptLimiter(maxOIDCStarts),
 		resetAttempts:              newAttemptLimiter(maxPasswordResetAttempts),
 		now:                        time.Now,
