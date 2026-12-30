@@ -50,7 +50,7 @@ profile lists active sessions. sessions expire after 24 hours of inactivity or 3
 
 back up the database before upgrading. schema 46 replaces stored push tokens with hashes. existing push urls keep working. copy each new url when it appears. regenerating it invalidates the previous url. to roll back to schema 43, restore the pre-upgrade database with the previous binary.
 
-[Import from Uptime Kuma](docs/kuma-import.md) · [API reference](API.md) · [Roadmap](ROADMAP.md)
+[Releases](docs/releases.md) · [Import from Uptime Kuma](docs/kuma-import.md) · [API reference](API.md) · [Roadmap](ROADMAP.md)
 
 ## license
 

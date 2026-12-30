@@ -15,11 +15,14 @@ timeline view and public status pages for several projects from one install.
 go build ./... && go vet ./... && go test -race ./...
 ```
 
-Last run: 2026-12-17, build, vet and race tests passed for schema 43.
+[CI on 2026-12-30](https://github.com/schmayterling/uppies/actions/runs/52759507987) passed build, vet and race tests for schema 46.
 
 ## Done and verified
 
 Each line names how it was verified.
+
+- [Nightly and releases](docs/releases.md) runs at 18:00 UTC and accepts manual versions. Changed commits earn a beta after checks on both Linux architectures. An unchanged revision or completed check failure produces a nightly. The main container workflow still publishes `latest`.
+- On 2026-12-30 (+08:00), the release tool passed race tests, version selection checks and local webhook tests. A disposable registry confirmed that both platform images and the `beta` and `nightly` indexes matched the saved images. Action pins, actionlint, zizmor's default checks and Docker build checks passed.
 
 - Schema 46 adds optional MFA, session controls and a persisted five-minute sign-in limit. Check `UPPIES_TRUSTED_PROXIES` before upgrading behind a proxy. Back up first. Rolling back to schema 43 needs the old database because the migration replaces plaintext push tokens with hashes.
 - On 2026-12-30 (+08:00), the backend workflow passed under `-race` on SQLite, Turso SQLite, PostgreSQL 18, MariaDB 11.4 and Turso Postgres. Populated schema 43 fixtures kept their admin grants and push URLs after migration and restart. The MariaDB test also resumes an interrupted migration.

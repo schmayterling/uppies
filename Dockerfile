@@ -7,7 +7,8 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/uppies ./cmd/uppies \
+ARG VERSION
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w${VERSION:+ -X main.version=$VERSION}" -o /out/uppies ./cmd/uppies \
     && mkdir /out/data
 
 # Turso SQLite loads a native library that requires glibc and libgcc.
