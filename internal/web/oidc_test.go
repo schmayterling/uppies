@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"pgregory.net/rapid"
 	"uppies/internal/identity"
@@ -83,6 +84,7 @@ func TestOIDCLoginUsesLinkedIdentityAndOneTimeState(t *testing.T) {
 		identity: identity.Identity{
 			Issuer: "https://idp.example.test", Subject: "user-123",
 			Email: "may@example.test", EmailVerified: true,
+			AuthTime: time.Now().Unix(),
 		},
 		code: "auth-code",
 	}
@@ -214,7 +216,7 @@ func TestOIDCProvisionedAccountCanSignInWithAdminSetPassword(t *testing.T) {
 		t.Fatalf("new SSO account accepted a local password: %d", resp.StatusCode)
 	}
 	if resp := s.post(t, s.admin, "/admin/users/"+int64Path(userID)+"/password", url.Values{
-		"password": {"admin-set-password"}, "confirmation": {"admin-set-password"},
+		"password": {"admin-set-password"}, "confirmation": {"admin-set-password"}, "current": {"correct-horse-battery"},
 	}, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("admin set SSO account password: got %d to %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
@@ -327,12 +329,30 @@ func TestOIDCLinkRequiresLocalSessionAndCanBeRemoved(t *testing.T) {
 	if linkedUser, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject); err != nil || linkedUser != userID {
 		t.Fatalf("linked identity: user=%d err=%v, want %d", linkedUser, err, userID)
 	}
+	// Unlink requires stepping up with the current password (AUTH-06).
+	otherBrowser := loginUserForTest(t, s, "may", "correct-horse-battery")
 	resp = s.post(t, s.admin, "/admin/auth/oidc/unlink", url.Values{
 		"issuer":  {provider.identity.Issuer},
 		"subject": {provider.identity.Subject},
+		"current": {"not-my-password"},
+	}, nil)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/admin/profile?oidc=password" {
+		t.Fatalf("unlink with wrong current password: got %d to %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if linkedUser, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject); err != nil || linkedUser != userID {
+		t.Fatalf("identity after refused unlink: user=%d err=%v, want still linked", linkedUser, err)
+	}
+	resp = s.post(t, s.admin, "/admin/auth/oidc/unlink", url.Values{
+		"issuer":  {provider.identity.Issuer},
+		"subject": {provider.identity.Subject},
+		"current": {"correct-horse-battery"},
 	}, nil)
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/admin/profile?done=deleted" {
 		t.Fatalf("identity unlink: got %d to %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	// The other browser's session was revoked by the unlink.
+	if status, _ := s.get(t, otherBrowser, "/overview"); status != http.StatusSeeOther {
+		t.Fatalf("other session after unlink: got %d, want 303 to login", status)
 	}
 	if _, err := s.store.OIDCUser(context.Background(), provider.identity.Issuer, provider.identity.Subject); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unlinked identity lookup: %v", err)
@@ -424,7 +444,7 @@ func TestOIDCAllowedDomainsEnvironmentOverridesInstanceSetting(t *testing.T) {
 	provider := &fakeOIDCProvider{
 		identity: identity.Identity{
 			Issuer: "https://idp.example.test", Subject: "may",
-			Email: "may@uppies.dev", EmailVerified: true,
+			Email: "may@uppies.dev", EmailVerified: true, AuthTime: time.Now().Unix(),
 		},
 		code: "auth-code",
 	}

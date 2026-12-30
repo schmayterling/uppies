@@ -1,0 +1,39 @@
+{{define "main"}}
+{{with .Problem}}{{template "error" .}}{{end}}
+{{if .RecoveryCodes}}
+<h1 id="mfa-codes-heading">save your recovery codes</h1>
+<p class="muted">each code works once, if you lose access to your authenticator app. they are shown only now — store them somewhere safe.</p>
+<ul>
+  {{range .RecoveryCodes}}<li><code>{{.}}</code></li>{{end}}
+</ul>
+<p><a href="/overview">continue</a></p>
+{{else if .SecretBase32}}
+<h1 id="mfa-enroll-heading">set up two-factor authentication</h1>
+<p class="muted">add this secret to your authenticator app, then enter the 6-digit code it shows.</p>
+<div class="field">
+  <span>secret key (type this manually if a QR scan is not possible)</span>
+  <p><code id="mfa-secret">{{.SecretBase32}}</code></p>
+  <p class="hint">or open this link in your authenticator app: <code>{{.OtpauthURL}}</code></p>
+</div>
+<form class="form" method="post" action="{{.EnrollAction}}" aria-labelledby="mfa-enroll-heading">
+  <div class="field">
+    <label for="enroll-code">verification code</label>
+    <input id="enroll-code" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" required autofocus>
+  </div>
+  <button class="button wide" type="submit">enable two-factor authentication</button>
+</form>
+{{else if .Enrolled}}
+<h1 id="mfa-enroll-heading">two-factor authentication is on</h1>
+<p class="muted">you can disable it or generate new recovery codes from your profile.</p>
+{{else}}
+<h1 id="mfa-enroll-heading">set up two-factor authentication</h1>
+<p class="muted">confirm your current password to start. you will next see a secret key to add to your authenticator app.</p>
+<form class="form" method="post" action="{{.EnrollAction}}" aria-labelledby="mfa-enroll-heading">
+  <div class="field">
+    <label for="enroll-current">current password</label>
+    <input id="enroll-current" name="current" type="password" autocomplete="current-password" required autofocus>
+  </div>
+  <button class="button wide" type="submit">start setup</button>
+</form>
+{{end}}
+{{end}}

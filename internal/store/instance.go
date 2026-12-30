@@ -205,6 +205,9 @@ type User struct {
 	Theme       string
 	AccentHue   int
 	CreatedAtMs int64
+	// MFAEnrolled is populated only by SessionAccount (the request path);
+	// other loaders leave it false. Used for the mandatory-admin gate.
+	MFAEnrolled bool
 }
 
 // ErrUsernameTaken is returned when a username is already in use.
@@ -391,6 +394,16 @@ func (s *Store) SetPassword(ctx context.Context, userID int64, passwordHash, kee
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "delete from password_resets where user_id = ?", userID)
+		return err
+	})
+}
+
+// RevokeOtherSessions ends every session of a user except keepTokenHash
+// (empty revokes all). Used after credential/identity changes so a
+// stolen session does not outlive the change (AUTH-08/AUTH-14).
+func (s *Store) RevokeOtherSessions(ctx context.Context, userID int64, keepTokenHash string) error {
+	return s.write(ctx, func(tx *transaction) error {
+		_, err := tx.ExecContext(ctx, "delete from sessions where user_id = ? and token_hash <> ?", userID, keepTokenHash)
 		return err
 	})
 }

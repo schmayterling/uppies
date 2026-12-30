@@ -1,0 +1,13 @@
+{{define "main"}}
+<h1 id="mfa-heading">two-factor sign-in</h1>
+<p class="muted">enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
+<form class="form" method="post" action="/admin/login/mfa" aria-labelledby="mfa-heading">
+  {{with .Problem}}{{template "error" .}}{{end}}
+  <div class="field">
+    <label for="code">code</label>
+    <input id="code" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" required autofocus aria-describedby="code-hint">
+    <p class="hint" id="code-hint">6 digits from your authenticator app, or a recovery code.</p>
+  </div>
+  <button class="button wide" type="submit">sign in</button>
+</form>
+{{end}}

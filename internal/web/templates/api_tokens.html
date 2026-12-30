@@ -31,6 +31,11 @@
   {{if eq .Token.Status "active"}}
   <h2 class="group-title">permissions</h2>
   <form class="form" method="post" action="/admin/api-tokens/{{.Token.ID}}/permissions">
+    <div class="field">
+      <label for="token-current-permissions">your current password</label>
+      <input id="token-current-permissions" name="current" type="password" autocomplete="current-password" required>
+      {{with index .Problems "current"}}<p class="problem" id="current-problem-permissions">{{.}}</p>{{end}}
+    </div>
     {{template "token-permissions" .}}
     <div class="actions"><button class="button" type="submit">save permissions</button></div>
   </form>
@@ -38,6 +43,11 @@
     <summary class="token-disclosure">revoke token</summary>
     <form method="post" action="/admin/api-tokens/{{.Token.ID}}/revoke">
       <p class="muted">revoking this token stops it from authenticating immediately.</p>
+      <div class="field">
+        <label for="token-current-revoke">your current password</label>
+        <input id="token-current-revoke" name="current" type="password" autocomplete="current-password" required>
+        {{with index .Problems "current"}}<p class="problem" id="current-problem-revoke">{{.}}</p>{{end}}
+      </div>
       <button class="button danger" type="submit">revoke token</button>
     </form>
   </details>
@@ -52,6 +62,11 @@
   <dialog id="new-token" aria-labelledby="new-token-heading"{{if .Problems}} data-open-on-load{{end}}>
     <h2 id="new-token-heading">create token</h2>
     <form class="form" method="post" action="/admin/api-tokens">
+      <div class="field">
+        <label for="token-current">your current password</label>
+        <input id="token-current" name="current" type="password" autocomplete="current-password" required{{if index .Problems "current"}} aria-invalid="true" aria-describedby="current-problem"{{end}}>
+        {{with index .Problems "current"}}<p class="problem" id="current-problem">{{.}}</p>{{end}}
+      </div>
       <div class="field">
         <label for="token-name">name</label>
         <input id="token-name" name="name" value="{{.Name}}" autocomplete="off" maxlength="80" required autofocus{{if index .Problems "name"}} aria-invalid="true" aria-describedby="token-name-problem"{{end}}>
@@ -77,7 +92,7 @@
   <div class="group">
     {{range .Tokens}}
     <div class="srow">
-      <span class="srow-copy"><a class="target" href="/admin/api-tokens/{{.ID}}">{{.Name}}</a><small>{{.Status}} · {{.Owner}} · expires <time datetime="{{rfc3339 .ExpiresAtMs}}">{{local $.Chrome.Location .ExpiresAtMs}}</time></small></span>
+      <span class="srow-copy"><a class="target" href="/admin/api-tokens/{{.ID}}">{{.Name}}</a><small>{{.Status}} · {{.Owner}} · expires <time datetime="{{rfc3339 .ExpiresAtMs}}">{{local $.Chrome.Location .ExpiresAtMs}}</time> · {{if .LastUsedAtMs}}last used <time datetime="{{rfc3339 .LastUsedAtMs}}">{{local $.Chrome.Location .LastUsedAtMs}}</time>{{else}}never used{{end}}</small></span>
       <span class="srow-control meta">{{.PermissionCount}} {{if eq .PermissionCount 1}}permission{{else}}permissions{{end}}</span>
     </div>
     {{else}}

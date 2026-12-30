@@ -30,14 +30,14 @@ func TestAPIMonitorCRUDKeepsCredentialBearingSettingsPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if push.PushToken == "" {
-		t.Fatal("push monitor has no generated credential")
+	if push.PushToken != "" || len(push.PushTokenHash) != 64 {
+		t.Fatal("push monitor has no generated credential (only its hash is stored)")
 	}
 	paths := []string{"/monitors", "/monitors/1", "/monitors/2"}
 	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {
 			_, body := s.api(t, http.MethodGet, path, token, "", http.StatusOK)
-			for _, forbidden := range []string{target, keyword, push.PushToken, `"target"`, `"push_token"`, `"last_error"`} {
+			for _, forbidden := range []string{target, keyword, push.PushTokenHash, `"target"`, `"push_token"`, `"last_error"`} {
 				if strings.Contains(body, forbidden) {
 					t.Fatal("read response exposes a write-only or private field")
 				}

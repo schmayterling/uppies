@@ -21,6 +21,10 @@ Last run: 2026-12-17, build, vet and race tests passed for schema 43.
 
 Each line names how it was verified.
 
+- Schema 46 adds optional MFA, session controls and a persisted five-minute sign-in limit. Check `UPPIES_TRUSTED_PROXIES` before upgrading behind a proxy. Back up first. Rolling back to schema 43 needs the old database because the migration replaces plaintext push tokens with hashes.
+- On 2026-12-30 (+08:00), the backend workflow passed under `-race` on SQLite, Turso SQLite, PostgreSQL 18, MariaDB 11.4 and Turso Postgres. Populated schema 43 fixtures kept their admin grants and push URLs after migration and restart. The MariaDB test also resumes an interrupted migration.
+- Chromium, WebKit and Firefox checked editor sign-in, push address creation and regeneration, and reloads at the role-specific monitor URL. Chromium found no axe violations at 390 and 1280 px after the notices finished animating.
+
 - The DANE test resolver reserves TCP and UDP on one loopback port before it serves either transport. On 2026-12-30 (+08:00), three of six runs failed in setup before this change. All six passed afterward, as did 25 runs of `go test -race -run '^TestRunHTTPWithDANE$' ./internal/check`. The assertions and timeouts are unchanged.
 
 - Public incident history now includes maintenance on the global and project timelines and calendars. Windows appear on their start day and keep their own count. Canceled windows stay private. The project status page moves a window from planned work to recent history when it ends.

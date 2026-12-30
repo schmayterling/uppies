@@ -11,7 +11,7 @@ import (
 //go:embed schema/*.sql
 var backendSchemas embed.FS
 
-const backendSchemaVersion = 43
+const backendSchemaVersion = 46
 
 const schemaTable = `create table if not exists uppies_schema (
 	id integer primary key check (id = 1),
@@ -125,6 +125,21 @@ func (s *Store) applyBackendSchema(ctx context.Context, q queries) error {
 			version = target
 			continue
 		}
+		// MariaDB may have committed the v46 DROP before the version
+		// update. Never mistake a metadata error for an absent column.
+		backfill := version == 45
+		if backfill && s.Backend() == MariaDB {
+			var err error
+			backfill, err = mariaDBColumnExists(ctx, q, "monitors", "push_token")
+			if err != nil {
+				return fmt.Errorf("check legacy push token column: %w", err)
+			}
+		}
+		if backfill {
+			if err := backfillPushTokens(ctx, q); err != nil {
+				return fmt.Errorf("hash legacy push tokens before schema v46: %w", err)
+			}
+		}
 		if err := applySchemaFile(ctx, q, filename); err != nil {
 			return err
 		}
@@ -159,7 +174,8 @@ func backendSchemaHasObject(ctx context.Context, q queries, backend Backend, kin
 		case Postgres, TursoPG:
 			query = "select exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = ? and column_name = ?)"
 		case MariaDB:
-			query = "select exists (select 1 from information_schema.columns where table_schema = database() and table_name = ? and column_name = ?)"
+			exists, err := mariaDBColumnExists(ctx, q, table, name)
+			return err == nil && exists
 		default:
 			return false
 		}
@@ -168,6 +184,15 @@ func backendSchemaHasObject(ctx context.Context, q queries, backend Backend, kin
 	default:
 		return false
 	}
+}
+
+func mariaDBColumnExists(ctx context.Context, q queries, table, name string) (bool, error) {
+	var exists bool
+	err := q.QueryRowContext(ctx, `
+		select exists (select 1 from information_schema.columns
+		where table_schema = database() and table_name = ? and column_name = ?)`,
+		table, name).Scan(&exists)
+	return exists, err
 }
 
 func backendSchemaHasAccountACL(ctx context.Context, q queries, backend Backend) bool {

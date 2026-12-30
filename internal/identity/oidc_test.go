@@ -63,6 +63,7 @@ func TestOIDCProviderDiscoversExchangesAndValidatesIdentity(t *testing.T) {
 			"exp": time.Now().Add(5 * time.Minute).Unix(),
 			"iat": time.Now().Unix(), "auth_time": authTime, "nonce": tokenNonce,
 			"email": "user@example.test", "email_verified": true,
+			"acr": "urn:test:gold", "amr": []string{"pwd", "mfa"},
 		})
 		if err != nil {
 			http.Error(w, "could not sign token", http.StatusInternalServerError)
@@ -111,6 +112,9 @@ func TestOIDCProviderDiscoversExchangesAndValidatesIdentity(t *testing.T) {
 	if got.Issuer != server.URL || got.Subject != "subject-123" ||
 		got.Email != "user@example.test" || !got.EmailVerified {
 		t.Fatalf("verified identity: %+v", got)
+	}
+	if got.ACR != "urn:test:gold" || len(got.AMR) != 2 || got.AMR[0] != "pwd" || got.AMR[1] != "mfa" || got.AuthTime != authTime {
+		t.Fatalf("assurance claims: %+v", got)
 	}
 	if codeVerifier != verifier {
 		t.Fatalf("token endpoint code_verifier = %q, want %q", codeVerifier, verifier)

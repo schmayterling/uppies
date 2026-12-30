@@ -146,3 +146,36 @@ func TestValidateEmail(t *testing.T) {
 		})
 	}
 }
+
+func TestSendSecurityNoticeEmail(t *testing.T) {
+	addr, received := fakeSMTP(t)
+	mailer := &Mailer{Addr: addr, From: "uppies@example.com"}
+	err := mailer.SendSecurityNotice(context.Background(), "sam@example.test", "sam",
+		"Identity linked\r\nBcc: attacker@example.com",
+		"An identity was linked to your Uppies account.\r\nBcc: attacker@example.com\nIf this was not you, sign in and remove it.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := <-received
+	for _, want := range []string{
+		"RCPT TO:<sam@example.test>",
+		"Subject: Identity linked  Bcc: attacker@example.com\r\n",
+		"An identity was linked to your Uppies account.",
+		"If this was not you, sign in and remove it.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("security notice is missing %q:\n%s", want, got)
+		}
+	}
+	headers, _, _ := strings.Cut(got, "\r\n\r\n")
+	if strings.Contains(headers, "\r\nBcc:") {
+		t.Errorf("security notice headers contain an injected Bcc: %q", headers)
+	}
+	var nilMailer *Mailer
+	if err := nilMailer.SendSecurityNotice(context.Background(), "sam@example.test", "sam", "s", "b"); !errors.Is(err, ErrNoMailer) {
+		t.Fatalf("nil mailer: err=%v, want ErrNoMailer", err)
+	}
+	if err := mailer.SendSecurityNotice(context.Background(), "not-an-email", "sam", "s", "b"); err == nil {
+		t.Fatal("invalid recipient accepted")
+	}
+}

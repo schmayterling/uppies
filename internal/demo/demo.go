@@ -5,8 +5,8 @@ package demo
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
-	"strings"
 	"time"
 
 	"uppies/internal/health"
@@ -187,8 +187,9 @@ func seedMonitor(ctx context.Context, st *store.Store, now time.Time, projectID 
 		Paused: spec.paused,
 	}
 	if spec.kind == "push" {
-		// A token goes into a URL, so the spaces of the name become dashes.
-		m.PushToken = "demo-" + strings.ReplaceAll(spec.name, " ", "-")
+		// Random like a real push token (AUTH-18); the demo self-reports
+		// with this in-memory plaintext after CreateMonitor hashes it.
+		m.PushToken = rand.Text()
 	}
 	id, err := st.CreateMonitor(ctx, m, nowMs)
 	if err != nil {

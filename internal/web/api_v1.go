@@ -132,16 +132,19 @@ func (s *Server) requireAPIPermission(permission string, next http.HandlerFunc) 
 func (s *Server) checkAPIPermission(w http.ResponseWriter, r *http.Request, permission string) bool {
 	token := bearerToken(r)
 	if token == "" {
+		s.auditAuth(r, "api_auth", 0, "failure", "missing_or_malformed_token", "route", r.Pattern)
 		s.apiUnauthorized(w, r)
 		return false
 	}
 	allowed, err := s.store.APITokenAllows(r.Context(), hashToken(token), permission, s.now().UnixMilli())
 	switch {
 	case errors.Is(err, store.ErrNotFound):
+		s.auditAuth(r, "api_auth", 0, "failure", "invalid_token", "route", r.Pattern)
 		s.apiUnauthorized(w, r)
 	case err != nil:
 		s.apiFailure(w, r, err)
 	case permission != "" && !allowed:
+		s.auditAuth(r, "api_auth", 0, "failure", "insufficient_permission", "route", r.Pattern, "permission", permission)
 		s.apiError(w, r, http.StatusForbidden, "insufficient_permission", "This token requires "+permission+".")
 	default:
 		return true

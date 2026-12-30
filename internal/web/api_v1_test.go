@@ -63,7 +63,7 @@ func TestAPIRequiresBearerAndRechecksGrantsAndRevocation(t *testing.T) {
 	token := createAPIToken(t, s)
 	s.api(t, http.MethodGet, collection, token, "", http.StatusForbidden)
 
-	edit := url.Values{"permission": {"status_pages:read"}}
+	edit := url.Values{"permission": {"status_pages:read"}, "current": {"correct-horse-battery"}}
 	if res := s.post(t, s.admin, "/admin/api-tokens/1/permissions", edit, nil); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("save permissions: got %d, want 303", res.StatusCode)
 	}
@@ -75,14 +75,14 @@ func TestAPIRequiresBearerAndRechecksGrantsAndRevocation(t *testing.T) {
 		t.Fatal("method-not-allowed response lacks the Allow header")
 	}
 
-	if res := s.post(t, s.admin, "/admin/api-tokens/1/permissions", nil, nil); res.StatusCode != http.StatusSeeOther {
+	if res := s.post(t, s.admin, "/admin/api-tokens/1/permissions", url.Values{"current": {"correct-horse-battery"}}, nil); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("clear permissions: got %d, want 303", res.StatusCode)
 	}
 	s.api(t, http.MethodGet, collection, token, "", http.StatusForbidden)
 	if res := s.post(t, s.admin, "/admin/api-tokens/1/permissions", edit, nil); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("restore permissions: got %d, want 303", res.StatusCode)
 	}
-	if res := s.post(t, s.admin, "/admin/api-tokens/1/revoke", nil, nil); res.StatusCode != http.StatusSeeOther {
+	if res := s.post(t, s.admin, "/admin/api-tokens/1/revoke", url.Values{"current": {"correct-horse-battery"}}, nil); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("revoke token: got %d, want 303", res.StatusCode)
 	}
 	s.api(t, http.MethodGet, collection, token, "", http.StatusUnauthorized)

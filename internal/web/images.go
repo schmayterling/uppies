@@ -138,6 +138,6 @@ func (s *Server) writeImage(w http.ResponseWriter, r *http.Request, contentType 
 	// site's origin, so the file is served sandboxed with everything switched off.
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
 	if _, err := w.Write(data); err != nil {
-		s.log.Error("write image", "path", r.URL.Path, "error", err)
+		s.log.Error("write image", "path", logPath(r), "error", err)
 	}
 }

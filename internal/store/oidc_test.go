@@ -129,10 +129,10 @@ func TestOIDCIdentityLinkLookupAndUnlink(t *testing.T) {
 		identities[0].LinkedAtMs != 10 {
 		t.Fatalf("linked identities: %+v", identities)
 	}
-	if err := s.UnlinkOIDCIdentity(ctx, otherID, issuer, "subject-1"); !errors.Is(err, ErrNotFound) {
+	if err := s.UnlinkOIDCIdentity(ctx, otherID, issuer, "subject-1", ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unlink another user's identity: %v", err)
 	}
-	if err := s.UnlinkOIDCIdentity(ctx, userID, issuer, "subject-1"); err != nil {
+	if err := s.UnlinkOIDCIdentity(ctx, userID, issuer, "subject-1", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.OIDCUser(ctx, issuer, "subject-1"); !errors.Is(err, ErrNotFound) {
@@ -151,8 +151,10 @@ func TestOIDCTransactionsAreSingleUseAndExpire(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := s.ConsumeOIDCTransaction(ctx, strings.Repeat("a", 64), 1_999)
-	if err != nil || got != record {
-		t.Fatalf("consumed transaction: got %+v err=%v, want %+v", got, err, record)
+	want := record
+	want.Action = "link" // unset actions persist as the default link flow
+	if err != nil || got != want {
+		t.Fatalf("consumed transaction: got %+v err=%v, want %+v", got, err, want)
 	}
 	if _, err := s.ConsumeOIDCTransaction(ctx, strings.Repeat("a", 64), 1_999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("replayed transaction: %v", err)
@@ -276,5 +278,42 @@ func TestLegacyAuthSchemaRebasesOverUpstreamMigrations(t *testing.T) {
 				t.Fatalf("legacy schema version = %d, want %d", s.schema, len(migrations))
 			}
 		})
+	}
+}
+
+func TestUnlinkOIDCIdentityRevokesOtherSessions(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	if err := s.CreateUser(ctx, "unlinker", "hash", 1); err != nil {
+		t.Fatal(err)
+	}
+	userID, _, err := s.UserPasswordHash(ctx, "unlinker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const issuer = "https://accounts.example.test"
+	if err := s.LinkOIDCIdentity(ctx, userID, issuer, "subject-9", "", 10); err != nil {
+		t.Fatal(err)
+	}
+	for _, hash := range []string{"keep-hash", "other-hash"} {
+		if err := s.CreateSession(ctx, hash, userID, 1, 100000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.UnlinkOIDCIdentity(ctx, userID, issuer, "subject-9", "keep-hash"); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := s.SessionUser(ctx, "keep-hash", 2000); id != userID || err != nil {
+		t.Fatalf("acting session after unlink: user=%d err=%v, want live", id, err)
+	}
+	if _, err := s.SessionUser(ctx, "other-hash", 2000); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("other session after unlink: err=%v, want revoked", err)
+	}
+	// A failed unlink (identity already gone) must leave sessions intact.
+	if err := s.UnlinkOIDCIdentity(ctx, userID, issuer, "subject-9", "keep-hash"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second unlink: err=%v, want ErrNotFound", err)
+	}
+	if id, err := s.SessionUser(ctx, "keep-hash", 3000); id != userID || err != nil {
+		t.Fatalf("acting session after failed unlink: user=%d err=%v, want live", id, err)
 	}
 }

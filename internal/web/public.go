@@ -267,7 +267,7 @@ func (s *Server) handlePublicList(w http.ResponseWriter, r *http.Request) {
 	page.Chrome.Auth = page.Layout == "compact"
 	page.Chrome.SignInLink = true
 
-	canonical := publicOrigin(r, instance.PublicURL)
+	canonical := s.publicOrigin(r, instance.PublicURL)
 	canonical.Path = "/"
 	for _, p := range projects {
 		if p.Domain != "" && p.Domain == canonical.Hostname() {
@@ -361,7 +361,7 @@ func (s *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	if _, err := io.WriteString(w, themeCSS(project)); err != nil {
-		s.log.Error("write theme", "path", r.URL.Path, "error", err)
+		s.log.Error("write theme", "path", logPath(r), "error", err)
 	}
 }
 
@@ -412,7 +412,7 @@ func (s *Server) renderStatusPage(w http.ResponseWriter, r *http.Request, projec
 		s.fail(w, r, err)
 		return
 	}
-	origin := publicOrigin(r, page.instance.PublicURL)
+	origin := s.publicOrigin(r, page.instance.PublicURL)
 	page.Chrome.BrandLink = navbarDestination(project, page.TZ, page.instance.PublicURL)
 	page.Chrome.setPublicMetadata(projectURL(origin, project, "", nil), project.Name, project.NoIndex)
 	s.render(w, r, http.StatusOK, "status.html", page)
@@ -473,7 +473,7 @@ func (s *Server) handleBadge(w http.ResponseWriter, r *http.Request) {
 		labelWidth, height, labelWidth, wordWidth, height, badgeColours[overallViews[status].state],
 		labelWidth/2, labelWidth+wordWidth/2, word)
 	if err != nil {
-		s.log.Error("write badge", "path", r.URL.Path, "error", err)
+		s.log.Error("write badge", "path", logPath(r), "error", err)
 	}
 }
 

@@ -31,6 +31,8 @@ func (s *Store) Backend() Backend { return s.db.backend }
 // migrations run in order. The index of a step plus one is the schema version
 // stored in PRAGMA user_version. Never edit a step that has shipped: add one.
 var migrations = []string{
+	// Sequential integer IDs, exposed only behind admin auth; authorization
+	// must never rely on ID secrecy (AUTH-25, see README).
 	`
 create table projects (
 	id integer primary key,
@@ -664,6 +666,71 @@ alter table monitors drop column previous_kind;
 	`
 	alter table maintenance_windows add column canceled_at_ms integer default null;
 	`,
+	// Step 44 adds auth lifecycle state: session creation/last-seen for
+	// idle expiry (last_seen 0 = unknown, pre-v44 grace), API-token
+	// last-used, hashed push tokens, and TOTP MFA columns/tables.
+	// Session created_at_ms is backfilled as expires-30d, which is how
+	// every existing session was minted.
+	`
+	alter table sessions add column created_at_ms integer not null default 0;
+	alter table sessions add column last_seen_at_ms integer not null default 0;
+	update sessions set created_at_ms = max(0, expires_at_ms - 2592000000) where created_at_ms = 0;
+	alter table api_tokens add column last_used_at_ms integer;
+	alter table monitors add column push_token_hash text not null default '';
+	create unique index monitors_push_token_hash on monitors(push_token_hash) where push_token_hash <> '';
+	alter table users add column totp_pending_secret_enc text not null default '';
+	alter table users add column totp_pending_expires_at_ms integer not null default 0;
+	alter table users add column totp_secret_enc text not null default '';
+	alter table users add column totp_enrolled_at_ms integer not null default 0;
+	alter table users add column totp_last_used_step integer not null default 0;
+	create table mfa_pending_logins (
+		token_hash text primary key check (length(token_hash) = 64),
+		user_id integer not null references users(id) on delete cascade,
+		expires_at_ms integer not null,
+		attempts integer not null default 0 check (attempts >= 0)
+	) strict;
+	create index mfa_pending_logins_expires on mfa_pending_logins(expires_at_ms);
+	create table mfa_recovery_codes (
+		code_hash text primary key check (length(code_hash) = 64),
+		user_id integer not null references users(id) on delete cascade,
+		created_at_ms integer not null,
+		used_at_ms integer
+	) strict;
+	create index mfa_recovery_codes_user on mfa_recovery_codes(user_id);
+	`,
+	// Step 45 adds persisted login-attempt counters, session
+	// ip/user-agent metadata, pending email-change state, OIDC
+	// transaction actions (step-up flows), and auth step-up tokens.
+	`
+	create table login_attempts (
+		key_hash text primary key check (length(key_hash) = 64),
+		failures integer not null default 0 check (failures >= 0),
+		window_start_ms integer not null,
+		updated_at_ms integer not null
+	) strict;
+	create index login_attempts_updated on login_attempts(updated_at_ms);
+	alter table sessions add column ip_address text not null default '';
+	alter table sessions add column user_agent text not null default '';
+	alter table users add column pending_email text not null default '' check (length(pending_email) <= 320);
+	alter table users add column pending_email_token_hash text not null default '';
+	alter table users add column pending_email_expires_at_ms integer not null default 0;
+	alter table oidc_transactions add column action text not null default 'link';
+	alter table oidc_transactions add column target_issuer text not null default '';
+	alter table oidc_transactions add column target_subject text not null default '';
+	create table auth_stepups (
+		token_hash text primary key check (length(token_hash) = 64),
+		user_id integer not null references users(id) on delete cascade,
+		expires_at_ms integer not null
+	) strict;
+	create index auth_stepups_expires on auth_stepups(expires_at_ms);
+	`,
+	// Step 46 drops the plaintext push_token column. The migration
+	// loop backfills hashes from it immediately before this step
+	// runs (see migrate), so no credential is lost in the drop.
+	`
+	drop index monitors_push_token;
+	alter table monitors drop column push_token;
+	`,
 }
 
 // Open opens the database file at path, creating and migrating it as needed.
@@ -765,6 +832,14 @@ func (s *Store) migrate(ctx context.Context, path string) error {
 			if hasAccountACL {
 				_, err = conn.ExecContext(ctx, "pragma user_version = 41")
 				continue
+			}
+		}
+		if step == 45 {
+			// Step 46 drops the plaintext column: hash every legacy
+			// token first, on this same connection between step txs.
+			if backfillErr := backfillPushTokens(ctx, conn); backfillErr != nil {
+				err = fmt.Errorf("hash legacy push tokens before schema step 46: %w", backfillErr)
+				break
 			}
 		}
 		if err = applyMigration(ctx, conn, step); err != nil {

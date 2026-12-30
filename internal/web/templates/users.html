@@ -60,16 +60,21 @@
     <h1 class="dialog-title" id="password-user-heading-{{$u.ID}}">set {{$u.Username}}’s password</h1>
     <form class="form" method="post" action="/admin/users/{{$u.ID}}/password" aria-labelledby="password-user-heading-{{$u.ID}}">
       <div class="field">
+        <label for="admin-current-{{$u.ID}}">your current password</label>
+        <input id="admin-current-{{$u.ID}}" name="current" type="password" autocomplete="current-password" required{{if and $password (index $.Problems "current")}} aria-invalid="true" aria-describedby="current-problem-{{$u.ID}}"{{end}}>
+        {{if $password}}{{with index $.Problems "current"}}<p class="problem" id="current-problem-{{$u.ID}}">{{.}}</p>{{end}}{{end}}
+      </div>
+      <div class="field">
         <label for="password-{{$u.ID}}">new password</label>
-        <input id="password-{{$u.ID}}" name="password" type="password" autocomplete="new-password" required minlength="10" aria-describedby="set-password-hint-{{$u.ID}}{{if and $password (index $.Problems "password")}} password-problem-{{$u.ID}}{{end}}"{{if and $password (index $.Problems "password")}} aria-invalid="true"{{end}}{{if $password}} autofocus{{end}}>
+        <input id="password-{{$u.ID}}" name="password" type="password" autocomplete="new-password" required minlength="15" aria-describedby="set-password-hint-{{$u.ID}}{{if and $password (index $.Problems "password")}} password-problem-{{$u.ID}}{{end}}"{{if and $password (index $.Problems "password")}} aria-invalid="true"{{end}}{{if $password}} autofocus{{end}}>
         {{if $password}}{{with index $.Problems "password"}}<p class="problem" id="password-problem-{{$u.ID}}">{{.}}</p>{{end}}{{end}}
       </div>
       <div class="field">
         <label for="confirmation-{{$u.ID}}">confirm new password</label>
-        <input id="confirmation-{{$u.ID}}" name="confirmation" type="password" autocomplete="new-password" required minlength="10"{{if and $password (index $.Problems "confirmation")}} aria-invalid="true" aria-describedby="confirmation-problem-{{$u.ID}}"{{end}}>
+        <input id="confirmation-{{$u.ID}}" name="confirmation" type="password" autocomplete="new-password" required minlength="15"{{if and $password (index $.Problems "confirmation")}} aria-invalid="true" aria-describedby="confirmation-problem-{{$u.ID}}"{{end}}>
         {{if $password}}{{with index $.Problems "confirmation"}}<p class="problem" id="confirmation-problem-{{$u.ID}}">{{.}}</p>{{end}}{{end}}
       </div>
-      <p class="hint" id="set-password-hint-{{$u.ID}}">changing it signs the user out of all devices.</p>
+      <p class="hint" id="set-password-hint-{{$u.ID}}" data-password-meter="password-{{$u.ID}}">changing it signs the user out of all devices.</p>
       <div class="actions"><button class="button" type="submit">set password</button><button class="button quiet" type="button" data-close-dialog>cancel</button></div>
     </form>
   </dialog>
@@ -116,8 +121,8 @@
     </div>
     <div class="field">
       <label for="new-password">temporary password</label>
-      <input id="new-password" name="password" type="password" autocomplete="new-password" required minlength="10" aria-describedby="new-password-hint{{if and (eq .FormMode "create") (index .Problems "password")}} new-password-problem{{end}}"{{if and (eq .FormMode "create") (index .Problems "password")}} aria-invalid="true"{{end}}>
-      <p class="hint" id="new-password-hint">at least 10 characters. tell them to change it after signing in.</p>
+      <input id="new-password" name="password" type="password" autocomplete="new-password" required minlength="15" aria-describedby="new-password-hint{{if and (eq .FormMode "create") (index .Problems "password")}} new-password-problem{{end}}"{{if and (eq .FormMode "create") (index .Problems "password")}} aria-invalid="true"{{end}}>
+      <p class="hint" id="new-password-hint" data-password-meter="new-password">at least 15 characters. tell them to change it after signing in.</p>
       {{if eq .FormMode "create"}}{{with index .Problems "password"}}<p class="problem" id="new-password-problem">{{.}}</p>{{end}}{{end}}
     </div>
     <div class="actions"><button class="button" type="submit">add user</button><button class="button quiet" type="button" data-close-dialog>cancel</button></div>
