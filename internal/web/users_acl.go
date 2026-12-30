@@ -425,7 +425,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	case hash == store.OIDCPasswordDisabledHash:
 		problems["current"] = "this SSO-only account has no local password."
 	default:
-		matches, err := verifyPassword(hash, r.PostForm.Get("current"))
+		matches, err := verifyRequestPassword(r.Context(), hash, r.PostForm.Get("current"))
 		if err != nil {
 			s.fail(w, r, err)
 			return

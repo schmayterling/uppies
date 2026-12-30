@@ -129,7 +129,8 @@ func (s *Store) APITokenAllows(ctx context.Context, tokenHash, permission string
 	var allowed bool
 	err := s.db.QueryRowContext(ctx, `
 		select exists (select 1 from api_token_permissions p where p.token_id = t.id and p.permission = ?)
-		from api_tokens t where t.token_hash = ? and t.expires_at_ms > ? and t.revoked_at_ms is null`,
+		from api_tokens t join users u on u.id = t.user_id
+		where t.token_hash = ? and t.expires_at_ms > ? and t.revoked_at_ms is null and u.role = 'admin'`,
 		permission, tokenHash, nowMs).Scan(&allowed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrNotFound

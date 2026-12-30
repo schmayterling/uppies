@@ -35,6 +35,21 @@ func hashPassword(password string) string {
 	return fmt.Sprintf("argon2id$%d$%d$%d$%s$%s", argonMemoryKiB, argonPasses, argonThreads, encode(salt), encode(key))
 }
 
+var verifySlots = make(chan struct{}, 4)
+
+func verifyRequestPassword(ctx context.Context, hash, password string) (bool, error) {
+	select {
+	case verifySlots <- struct{}{}:
+		defer func() { <-verifySlots }()
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	return verifyPassword(hash, password)
+}
+
 // verifyPassword reports whether password matches a hash from hashPassword.
 func verifyPassword(hash, password string) (bool, error) {
 	parts := strings.Split(hash, "$")

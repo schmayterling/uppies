@@ -73,7 +73,7 @@ func (s *Server) handleOIDCLinkStart(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, profile+"?oidc=password", http.StatusSeeOther)
 		return
 	}
-	matches, err := verifyPassword(passwordHash, r.PostForm.Get("current"))
+	matches, err := verifyRequestPassword(r.Context(), passwordHash, r.PostForm.Get("current"))
 	if err != nil {
 		s.fail(w, r, err)
 		return
