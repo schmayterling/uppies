@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -62,18 +63,34 @@ var strayAnswers = []func(*dnsmessage.Header, *dnsmessage.Question){
 	},
 }
 
+// TCP and UDP allocate ports independently. Keep the TCP reservation until
+// UDP binds to the same port, so neither server starts with a partial pair.
+func listenTLSAPair(t *testing.T) (net.Listener, net.PacketConn) {
+	t.Helper()
+	const maxCandidates = 10
+	for candidate := 1; ; candidate++ {
+		tcp, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		udp, err := net.ListenPacket("udp", tcp.Addr().String())
+		if err == nil {
+			t.Cleanup(func() { tcp.Close() })
+			t.Cleanup(func() { udp.Close() })
+			return tcp, udp
+		}
+		if closeErr := tcp.Close(); closeErr != nil {
+			t.Fatal(errors.Join(err, closeErr))
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) || candidate == maxCandidates {
+			t.Fatal(err)
+		}
+	}
+}
+
 func (f fakeTLSAServer) start(t *testing.T) string {
 	t.Helper()
-	udp, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { udp.Close() })
-	tcp, err := net.Listen("tcp", udp.LocalAddr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { tcp.Close() })
+	tcp, udp := listenTLSAPair(t)
 	go func() {
 		buffer := make([]byte, 65_535)
 		for {
