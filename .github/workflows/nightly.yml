@@ -1,0 +1,298 @@
+name: Nightly and releases
+
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Beta version increment
+        type: choice
+        options: [patch, minor]
+        default: patch
+      version:
+        description: Exact version, optionally ending in ^ to force a beta after completed checks
+        type: string
+        default: ''
+      force_release:
+        description: Force a beta after completed checks, even if they failed. Both packages must verify.
+        type: boolean
+        default: false
+      clean:
+        description: Ignore cached module downloads. All builds and tests always run.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: releases
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Select candidate versions
+    if: github.ref == 'refs/heads/main' && github.repository == 'schmayterling/uppies'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      plan: ${{ steps.prepare.outputs.plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: prepare
+        env:
+          BUMP: ${{ inputs.bump }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          FORCE_RELEASE: ${{ inputs.force_release }}
+        run: go run ./scripts/release prepare >> "$GITHUB_OUTPUT"
+
+  checks:
+    name: Required checks on linux/${{ matrix.arch }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-24.04
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: uppies
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d uppies"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+      mariadb:
+        image: mariadb:11.4@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "1"
+          MARIADB_DATABASE: uppies
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      UPPIES_TEST_POSTGRES: postgres://postgres@127.0.0.1:5432/uppies?sslmode=disable
+      UPPIES_TEST_MARIADB: root@tcp(127.0.0.1:3306)/uppies
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: inputs.clean != true
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: release-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
+      - id: setup
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(go env GOARCH)" = "$ARCH"
+          go mod download
+          go mod verify
+      - id: build
+        run: go build ./...
+      - id: vet
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: go vet ./...
+      - id: test
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -race -count=1 -json ./... | go run ./scripts/release test-results
+      - name: Record each required result without clearing a failing job
+        if: ${{ !cancelled() }}
+        env:
+          BUILD: ${{ steps.build.outcome }}
+          VET: ${{ steps.vet.outcome }}
+          TEST: ${{ steps.test.outputs.complete == 'true' && steps.test.outcome || 'incomplete' }}
+        run: |
+          printf '{"arch":"%s","sha":"%s","run":"%s.%s","build":"%s","vet":"%s","test":"%s"}\n' \
+            "$ARCH" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT" "$BUILD" "$VET" "$TEST" > check.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: check-${{ matrix.arch }}
+          path: check.json
+          overwrite: true
+          retention-days: 1
+          if-no-files-found: error
+
+  decide:
+    name: Decide beta or nightly
+    needs: [prepare, checks]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+      channel: ${{ steps.decide.outputs.channel }}
+      tag: ${{ steps.decide.outputs.tag }}
+      version: ${{ steps.decide.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: check-*
+          path: checks
+      - id: decide
+        env:
+          PLAN: ${{ needs.prepare.outputs.plan }}
+        run: go run ./scripts/release decide >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Verify ${{ needs.decide.outputs.tag }} on linux/${{ matrix.arch }}
+    needs: [prepare, decide]
+    if: ${{ !cancelled() && needs.decide.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-24.04
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.decide.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Compile the versioned image
+        id: build
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(go env GOARCH)" = "$ARCH"
+          docker buildx build --platform "linux/$ARCH" --load --no-cache \
+            --build-arg "VERSION=$VERSION" --tag "uppies-release:$ARCH" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" .
+      - name: Package the same binary for direct downloads
+        id: package
+        run: |
+          container=$(docker create "uppies-release:$ARCH")
+          trap 'docker rm -v "$container"' EXIT
+          docker cp "$container:/uppies" ./uppies
+          tar -czf "uppies-$VERSION-linux-$ARCH.tar.gz" uppies LICENSE THIRD_PARTY.md
+          docker save --output image.tar "uppies-release:$ARCH"
+      - name: Verify the image and extracted archive on native Linux
+        id: verify
+        run: |
+          image_version=$(docker run --rm --network none "uppies-release:$ARCH" -version)
+          test "$image_version" = "uppies $VERSION"
+          mkdir extracted
+          tar -xzf "uppies-$VERSION-linux-$ARCH.tar.gz" -C extracted
+          cmp uppies extracted/uppies
+          archive_version=$(extracted/uppies -version)
+          test "$archive_version" = "uppies $VERSION"
+      - name: Record results and keep only verified packages
+        id: record
+        if: ${{ !cancelled() }}
+        env:
+          PLAN: ${{ needs.prepare.outputs.plan }}
+          CHECKED: ${{ needs.decide.outputs.release }}
+          BUILD_RESULT: ${{ steps.build.outcome }}
+          PACKAGE_RESULT: ${{ steps.package.outcome }}
+          VERIFY_RESULT: ${{ steps.verify.outcome }}
+        run: go run ./scripts/release record
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.record.outcome == 'success' }}
+        with:
+          name: build-${{ matrix.arch }}
+          path: dist/
+          overwrite: true
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: Publish ${{ needs.decide.outputs.channel }} ${{ needs.decide.outputs.tag }}
+    needs: [prepare, decide, build]
+    if: ${{ !cancelled() && needs.decide.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write # Create a draft and publish its checked assets.
+      packages: write # Push the verified platform images and channel indexes to GHCR.
+    env:
+      PLAN: ${{ needs.prepare.outputs.plan }}
+      CHECKED: ${{ needs.decide.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the release tool before downloading reports
+        run: go build -o "$RUNNER_TEMP/release" ./scripts/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: check-*
+          path: checks
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-*
+          path: packages
+          merge-multiple: true
+      - name: Recheck the decision, provenance and SHA256 hashes
+        id: verify
+        run: '"$RUNNER_TEMP/release" verify >> "$GITHUB_OUTPUT"'
+      - name: Sign in to GitHub Container Registry
+        if: steps.verify.outputs.complete == 'true'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Publish the checked release and update complete image channels
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/release" publish >> "$GITHUB_OUTPUT"'
+      - name: Announce a new publication on Discord
+        if: steps.publish.outputs.published == 'true'
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: '"$RUNNER_TEMP/release" notify'
+      - name: Summarize the release and recorded failures
+        if: ${{ !cancelled() && steps.publish.outputs.published == 'true' }}
+        run: cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
