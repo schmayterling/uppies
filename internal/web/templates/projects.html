@@ -26,7 +26,7 @@
   </div>
   <p class="hint" role="status" data-search-status></p>
 </div>
-{{if ne .Chrome.Role "viewer"}}<form method="post" action="/admin/projects/order" data-order id="searched-table">{{else}}<div id="searched-table">{{end}}
+{{if ne .Chrome.Role "viewer"}}<form method="post" action="{{.Chrome.RolePrefix}}/status-pages/order" data-order id="searched-table">{{else}}<div id="searched-table">{{end}}
   <div class="panel table-scroll monitor-table">
   <table class="dense pages-rows">
     <thead><tr><th scope="col" class="grip-cell"><span class="visually-hidden">{{if ne .Chrome.Role "viewer"}}drag to reorder{{end}}</span></th><th scope="col">status page</th><th scope="col">state</th><th scope="col" class="number">monitors</th><th scope="col">address</th><th scope="col"><span class="visually-hidden">actions</span></th></tr></thead>
@@ -36,7 +36,7 @@
         <td class="grip-cell">{{if ne $.Chrome.Role "viewer"}}<span class="order-grip" aria-hidden="true">{{template "icon" "grip"}}</span>{{end}}</td>
         <th scope="row">
           {{if ne $.Chrome.Role "viewer"}}<input type="hidden" name="item" value="{{.ID}}">{{end}}
-          <a class="with-icon" href="/admin/projects/{{.ID}}" title="{{.Name}}">{{if .LogoVersion}}<img class="nav-logo" src="/s/{{.Slug}}/images/logo?v={{.LogoVersion}}" alt="" width="12" height="12">{{else}}{{template "icon" "globe"}}{{end}}{{.Name}}</a>
+          <a class="with-icon" href="{{$.Chrome.RolePrefix}}/status-pages/{{.ID}}" title="{{.Name}}">{{if .LogoVersion}}<img class="nav-logo" src="/s/{{.Slug}}/images/logo?v={{.LogoVersion}}" alt="" width="12" height="12">{{else}}{{template "icon" "globe"}}{{end}}{{.Name}}</a>
           {{with .Tagline}}{{template "table-note" .}}{{end}}
         </th>
         <td class="condition">{{template "state" .}}</td>
@@ -48,8 +48,8 @@
         <td class="page-actions">
           {{if ne $.Chrome.Role "viewer"}}
           <span class="row-actions">
-            <a class="button quiet" href="/admin/projects/{{.ID}}/editor">editor</a>
-            <a class="button quiet" href="/admin/projects/{{.ID}}/settings">settings</a>
+            <a class="button quiet" href="{{$.Chrome.RolePrefix}}/status-pages/{{.ID}}/editor">editor</a>
+            <a class="button quiet" href="{{$.Chrome.RolePrefix}}/status-pages/{{.ID}}/settings">settings</a>
           </span>
           {{end}}
         </td>
@@ -66,7 +66,7 @@
 {{if ne .Chrome.Role "viewer"}}
 <dialog id="new-project" aria-labelledby="new-project-heading"{{if .Problems}} data-open-on-load{{end}}>
   <h2 id="new-project-heading">new status page</h2>
-  <form class="form" method="post" action="/admin/projects">
+  <form class="form" method="post" action="{{.Chrome.RolePrefix}}/status-pages">
     <div class="field">
       <label for="name">name</label>
       <input id="name" name="name" value="{{.Name}}" required maxlength="120"{{if index .Problems "name"}} aria-invalid="true" aria-describedby="name-problem"{{end}}>

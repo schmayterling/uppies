@@ -66,8 +66,8 @@ func editorGroups(categories []string, rows []editorRow) []editorGroup {
 }
 
 // editorURL is where the editor of a status page lives.
-func editorURL(projectID int64) string {
-	return fmt.Sprintf("/admin/projects/%d/editor", projectID)
+func editorURL(r *http.Request, projectID int64) string {
+	return fmt.Sprintf("%s/status-pages/%d/editor", rolePrefixFromPath(r.URL.Path), projectID)
 }
 
 func (s *Server) handleEditor(w http.ResponseWriter, r *http.Request) {
@@ -250,7 +250,7 @@ func (s *Server) handleSavePlacements(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, editorURL(id), http.StatusSeeOther)
+	http.Redirect(w, r, editorURL(r, id), http.StatusSeeOther)
 }
 
 // handleSaveLook stores the look of a status page from its editor: colours,
@@ -294,5 +294,5 @@ func (s *Server) handleSaveLook(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, editorURL(p.ID), http.StatusSeeOther)
+	http.Redirect(w, r, editorURL(r, p.ID), http.StatusSeeOther)
 }

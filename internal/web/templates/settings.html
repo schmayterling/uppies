@@ -1,5 +1,5 @@
 {{define "main"}}
-<nav class="crumbs meta" aria-label="breadcrumb"><a href="/admin/projects">status pages</a> / <a href="/admin/projects/{{.Project.ID}}">{{.Project.Name}}</a> / settings</nav>
+<nav class="crumbs meta" aria-label="breadcrumb"><a href="{{.Chrome.RolePrefix}}/status-pages">status pages</a> / <a href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}">{{.Project.Name}}</a> / settings</nav>
 <div class="settings">
 <h1>settings</h1>
 <nav class="tabs" aria-label="settings sections">
@@ -7,7 +7,7 @@
 </nav>
 {{if .Problems}}{{template "error" "changes were not saved. check the fields marked below."}}{{end}}
 
-<form method="post" action="/admin/projects/{{.Project.ID}}/settings" data-autosave>
+<form method="post" action="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/settings" data-autosave>
   <div class="pane" id="pane-general" data-pane="general">
   <h2 class="group-title">general</h2>
   <div class="group">
@@ -173,7 +173,7 @@
 
 <div class="pane" id="pane-images" data-pane="images">
 <h2 class="group-title">logo and favicon</h2>
-<form method="post" action="/admin/projects/{{.Project.ID}}/images#pane-images" enctype="multipart/form-data" data-autosave>
+<form method="post" action="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}/images#pane-images" enctype="multipart/form-data" data-autosave>
   <div class="group">
     <div class="srow">
       <label class="srow-copy" for="logo"><span>logo</span><small>this logo appears in the navbar if you choose to show it. use png, jpeg, webp, gif or svg up to 512 KB.</small></label>
@@ -224,7 +224,7 @@
       <img class="badge88" src="/s/{{$.Project.Slug}}/monitors/{{.MonitorID}}/88x31.png?show=status" width="88" height="31" alt="the state of {{.Name}}">
       <img class="badge88" src="/s/{{$.Project.Slug}}/monitors/{{.MonitorID}}/88x31.png?show=uptime" width="88" height="31" alt="the uptime of {{.Name}}">
       <img class="badge88" src="/s/{{$.Project.Slug}}/monitors/{{.MonitorID}}/88x31.png?show=p95" width="88" height="31" alt="the p95 response time of {{.Name}}">
-      <a class="button quiet" href="/admin/monitors/{{.MonitorID}}?b_page={{$.Project.Slug}}#pane-badges">badge builder</a>
+      <a class="button quiet" href="{{$.Chrome.RolePrefix}}/monitors/{{.MonitorID}}?b_page={{$.Project.Slug}}#pane-badges">badge builder</a>
     </span>
   </div>
   {{else}}

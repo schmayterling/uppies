@@ -5,7 +5,7 @@ import (
 	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1" //nolint:gosec // RFC 6238 SHA-1 profile; HMAC-SHA1 is the TOTP standard
+	"crypto/sha1"
 	"crypto/subtle"
 	"encoding/base32"
 	"encoding/base64"

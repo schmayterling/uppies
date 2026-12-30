@@ -1,5 +1,5 @@
 {{define "main"}}
-<nav class="crumbs meta" aria-label="breadcrumb"><a href="/overview">overview</a> / <a href="/admin/projects/{{.Project.ID}}">{{.Project.Name}}</a> / incident</nav>
+<nav class="crumbs meta" aria-label="breadcrumb"><a href="/overview">overview</a> / <a href="{{.Chrome.RolePrefix}}/status-pages/{{.Project.ID}}">{{.Project.Name}}</a> / incident</nav>
 <div class="title-row">
   <h1>{{.Incident.Title}}</h1>
   {{if ne .Chrome.Role "viewer"}}

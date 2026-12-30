@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,75 +40,89 @@ type attemptLimiter struct {
 	attempts   map[string][]time.Time
 	limit      int
 	maxClients int
+	nextExpiry time.Time
 }
 
 func newAttemptLimiter(limit int) *attemptLimiter {
 	return &attemptLimiter{attempts: make(map[string][]time.Time), limit: limit, maxClients: maxTrackedClients}
 }
 
-// blocked reports whether client has used up its attempts.
-func (l *attemptLimiter) blocked(client string, now time.Time) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(l.recent(client, now)) >= l.limit
+func limiterKey(client string) string {
+	addr, err := netip.ParseAddr(client)
+	if err != nil {
+		return client
+	}
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return addr.String()
+	}
+	prefix, err := addr.Prefix(64)
+	if err != nil {
+		return client
+	}
+	return prefix.String()
 }
 
-// reset clears a key's recorded attempts (used after a successful login
-// so the account counter restarts; the per-IP counter is left alone).
+// blocked reports whether the limiter can accept another attempt.
+func (l *attemptLimiter) blocked(client string, now time.Time) bool {
+	client = limiterKey(client)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return !l.admitLocked(client, now) || len(l.recent(client, now)) >= l.limit
+}
+
+// reset clears a single key without disturbing other clients.
 func (l *attemptLimiter) reset(client string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.attempts, client)
-}
-
-// admitLocked ensures room for a possibly-new key. Existing keys always
-// fit. It reports whether the key may be recorded: false means the
-// limiter is saturated with live entries and the new key fails closed.
-// The caller holds mu.
-func (l *attemptLimiter) admitLocked(client string, now time.Time) bool {
-	if _, exists := l.attempts[client]; exists {
-		return true
-	}
-	if len(l.attempts) < l.maxClients {
-		return true
-	}
-	for key := range l.attempts {
-		if len(l.recent(key, now)) == 0 {
-			delete(l.attempts, key)
-			return true
-		}
-	}
-	return false
+	delete(l.attempts, limiterKey(client))
+	l.nextExpiry = time.Time{}
 }
 
 func (l *attemptLimiter) recordAttempt(client string, now time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	recent := l.recent(client, now)
-	if len(recent) >= l.limit {
-		l.attempts[client] = recent
-		return
-	}
-	if !l.admitLocked(client, now) {
-		return
-	}
-	l.attempts[client] = append(recent, now)
+	l.allowAttempt(client, now)
 }
 
 // allowAttempt atomically records one attempt unless the client reached its limit.
 func (l *attemptLimiter) allowAttempt(client string, now time.Time) bool {
+	client = limiterKey(client)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	recent := l.recent(client, now)
-	if len(recent) >= l.limit {
-		l.attempts[client] = recent
+	if !l.admitLocked(client, now) {
 		return false
 	}
-	if !l.admitLocked(client, now) {
+	recent := l.recent(client, now)
+	if len(recent) >= l.limit {
 		return false
 	}
 	l.attempts[client] = append(recent, now)
 	return true
+}
+
+// Only an expired key can make room. At capacity, remember the first
+// possible expiry so rejected requests do not repeatedly scan the table.
+func (l *attemptLimiter) admitLocked(client string, now time.Time) bool {
+	if _, exists := l.attempts[client]; exists || len(l.attempts) < l.maxClients {
+		return true
+	}
+	if now.Before(l.nextExpiry) {
+		return false
+	}
+	var first time.Time
+	for key, attempts := range l.attempts {
+		latest := slices.MaxFunc(attempts, time.Time.Compare)
+		expiry := latest.Add(loginAttemptWindow)
+		if !expiry.After(now) {
+			delete(l.attempts, key)
+		} else if first.IsZero() || expiry.Before(first) {
+			first = expiry
+		}
+	}
+	if len(l.attempts) < l.maxClients {
+		return true
+	}
+	l.nextExpiry = first
+	return false
 }
 
 // accountKey normalizes a submitted username into an account-limiter key.
@@ -177,7 +193,7 @@ func (s *Server) checkStepUp(r *http.Request, userID int64) (stepUpOutcome, erro
 	if s.loginAttempts.blocked(client, now) || acctBlocked {
 		return stepUpLimited, nil
 	}
-	matches, err := verifyPassword(hash, r.PostForm.Get("current"))
+	matches, err := verifyRequestPassword(r.Context(), hash, r.PostForm.Get("current"))
 	if err != nil {
 		return stepUpBad, err
 	}
@@ -250,6 +266,29 @@ func requestAccount(r *http.Request) (authenticatedAccount, bool) {
 	return account, ok
 }
 
+func withRequestAccount(r *http.Request, account authenticatedAccount) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), authenticatedAccountKey{}, account))
+}
+
+func (s *Server) accountForRequest(r *http.Request) (authenticatedAccount, bool, error) {
+	if account, ok := requestAccount(r); ok {
+		return account, true, nil
+	}
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return authenticatedAccount{}, false, nil
+	}
+	tokenHash := hashToken(cookie.Value)
+	user, err := s.store.SessionAccount(r.Context(), tokenHash, s.now().UnixMilli())
+	if errors.Is(err, store.ErrNotFound) {
+		return authenticatedAccount{}, false, nil
+	}
+	if err != nil {
+		return authenticatedAccount{}, false, err
+	}
+	return authenticatedAccount{user: user, tokenHash: tokenHash}, true, nil
+}
+
 // signedIn reports whether the request carries a live session.
 func (s *Server) signedIn(r *http.Request) (bool, error) {
 	_, _, ok, err := s.sessionUser(r)
@@ -288,24 +327,19 @@ func mfaGateExempt(path string) bool {
 // requireRoles admits signed-in users with one of the listed roles.
 func (s *Server) requireRoles(next http.HandlerFunc, roles ...string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(sessionCookie)
-		if err != nil {
-			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
-			return
-		}
-		tokenHash := hashToken(cookie.Value)
-		user, err := s.store.SessionAccount(r.Context(), tokenHash, s.now().UnixMilli())
-		if errors.Is(err, store.ErrNotFound) {
-			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
-			return
-		}
+		account, ok, err := s.accountForRequest(r)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		r = r.WithContext(context.WithValue(r.Context(), authenticatedAccountKey{}, authenticatedAccount{
-			user: user, tokenHash: tokenHash,
-		}))
+		if !ok {
+			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+			return
+		}
+		user := account.user
+		if _, cached := requestAccount(r); !cached {
+			r = withRequestAccount(r, account)
+		}
 		for _, role := range roles {
 			if user.Role == role {
 				// Mandatory admin enrollment gate (AUTH-01): admins must
@@ -551,7 +585,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if unknownUser || passwordDisabled {
 		hash = decoyHash
 	}
-	matches, err := verifyPassword(hash, r.PostForm.Get("password"))
+	matches, err := verifyRequestPassword(r.Context(), hash, r.PostForm.Get("password"))
 	if err != nil {
 		s.fail(w, r, err)
 		return

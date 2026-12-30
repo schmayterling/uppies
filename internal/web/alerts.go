@@ -101,7 +101,7 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/alerts", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/alerts"), http.StatusSeeOther)
 }
 
 func (s *Server) handleUpdateWebhookBody(w http.ResponseWriter, r *http.Request) {
@@ -155,7 +155,7 @@ func (s *Server) handleUpdateWebhookBody(w http.ResponseWriter, r *http.Request)
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/alerts", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/alerts"), http.StatusSeeOther)
 }
 
 func findAlertChannel(id string, channels []store.AlertChannel) (store.AlertChannel, error) {
@@ -186,7 +186,7 @@ func (s *Server) handleDeleteChannel(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/alerts", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/alerts"), http.StatusSeeOther)
 }
 
 func (s *Server) handleTestChannel(w http.ResponseWriter, r *http.Request) {

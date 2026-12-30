@@ -12,7 +12,7 @@ import (
 	"uppies/internal/store"
 )
 
-func profilePrefix(role string) string {
+func rolePrefix(role string) string {
 	switch role {
 	case store.RoleEditor:
 		return "/editor"
@@ -24,7 +24,7 @@ func profilePrefix(role string) string {
 }
 
 func profilePath(role string) string {
-	return profilePrefix(role) + "/profile"
+	return rolePrefix(role) + "/profile"
 }
 
 func (s *Server) profilePathForUserID(ctx context.Context, userID int64) (string, error) {
@@ -491,7 +491,7 @@ func (s *Server) handleProfile(w http.ResponseWriter, r *http.Request) {
 		if r.URL.RawQuery != "" {
 			location += "?" + r.URL.RawQuery
 		}
-		http.Redirect(w, r, location, http.StatusSeeOther)
+		http.Redirect(w, r, location, http.StatusFound)
 		return
 	}
 	s.render(w, r, http.StatusOK, "profile.html", page)
@@ -583,7 +583,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		s.auditAuth(r, "password_change", userID, "failure", "password_disabled")
 		problems["current"] = "this SSO-only account has no local password."
 	default:
-		matches, err := verifyPassword(hash, r.PostForm.Get("current"))
+		matches, err := verifyRequestPassword(r.Context(), hash, r.PostForm.Get("current"))
 		if err != nil {
 			s.fail(w, r, err)
 			return

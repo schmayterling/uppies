@@ -92,11 +92,13 @@ document.addEventListener("DOMContentLoaded", () => {
   if (location.hash.startsWith("#pane-")) {
     window.scrollTo(0, 0);
   }
-  // A just-generated push address is rendered by its POST at
-  // .../push-token; canonicalize the address to the monitor page
-  // (keeping the pane hash) so refreshes and shared links use it.
-  if (location.pathname.endsWith("/push-token")) {
-    history.replaceState(null, "", location.pathname.slice(0, -"/push-token".length) + location.hash);
+  // Creation and address replacement render the monitor directly from a
+  // POST. Use the flagged settings form's edit URL for refresh and sharing.
+  if (location.pathname.endsWith("/monitors") || location.pathname.endsWith("/push-token")) {
+    const editor = document.querySelector('[data-pane-flagged] form[data-autosave]');
+    if (editor) {
+      history.replaceState(null, "", editor.getAttribute("action") + location.hash);
+    }
   }
 });
 window.addEventListener("hashchange", () => showPane(false));

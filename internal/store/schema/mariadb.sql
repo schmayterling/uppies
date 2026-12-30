@@ -71,7 +71,10 @@ create table if not exists monitors (
 	http_headers text not null default '',
 	socks_proxy text not null default '',
 	dane smallint not null default 0 check (dane in (0, 1)),
-	group_rule text not null default 'any' check (group_rule in ('any', 'all'))
+	group_rule text not null default 'any' check (group_rule in ('any', 'all')),
+	unique_push_token_hash varchar(64) as (nullif(push_token_hash, '')) virtual invisible,
+	unique key monitors_push_token_hash (unique_push_token_hash),
+	key monitors_push_token_hash_lookup (push_token_hash)
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
 
 create table if not exists checks (

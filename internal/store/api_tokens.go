@@ -23,14 +23,17 @@ type APIToken struct {
 }
 
 const apiTokenMetadata = `
-	select t.id, t.name, u.username, t.created_at_ms, t.expires_at_ms, coalesce(t.revoked_at_ms, 0),
+	select t.id, t.name, u.username, t.created_at_ms, t.expires_at_ms, t.revoked_at_ms,
 		(select count(*) from api_token_permissions p where p.token_id = t.id),
-		coalesce(t.last_used_at_ms, 0)
+		t.last_used_at_ms
 	from api_tokens t join users u on u.id = t.user_id`
 
 func scanAPIToken(row rowScanner) (APIToken, error) {
 	var t APIToken
-	err := row.Scan(&t.ID, &t.Name, &t.Owner, &t.CreatedAtMs, &t.ExpiresAtMs, &t.RevokedAtMs, &t.PermissionCount, &t.LastUsedAtMs)
+	var revoked, lastUsed sql.NullInt64
+	err := row.Scan(&t.ID, &t.Name, &t.Owner, &t.CreatedAtMs, &t.ExpiresAtMs, &revoked, &t.PermissionCount, &lastUsed)
+	t.RevokedAtMs = revoked.Int64
+	t.LastUsedAtMs = lastUsed.Int64
 	return t, err
 }
 
@@ -146,12 +149,14 @@ func shouldRecordLastUsed(nowMs, lastUsedMs int64) bool {
 // (throttled); the empty-permission authentication probe used for
 // 405/404 handling does not count as use.
 func (s *Store) APITokenAllows(ctx context.Context, tokenHash, permission string, nowMs int64) (bool, error) {
-	var id, lastUsedMs int64
+	var id int64
+	var lastUsedMs sql.NullInt64
 	var allowed bool
 	err := s.db.QueryRowContext(ctx, `
-		select t.id, coalesce(t.last_used_at_ms, 0),
+		select t.id, t.last_used_at_ms,
 			exists (select 1 from api_token_permissions p where p.token_id = t.id and p.permission = ?)
-		from api_tokens t where t.token_hash = ? and t.expires_at_ms > ? and t.revoked_at_ms is null`,
+		from api_tokens t join users u on u.id = t.user_id
+		where t.token_hash = ? and t.expires_at_ms > ? and t.revoked_at_ms is null and u.role = 'admin'`,
 		permission, tokenHash, nowMs).Scan(&id, &lastUsedMs, &allowed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrNotFound
@@ -159,7 +164,7 @@ func (s *Store) APITokenAllows(ctx context.Context, tokenHash, permission string
 	if err != nil {
 		return false, err
 	}
-	if allowed && permission != "" && shouldRecordLastUsed(nowMs, lastUsedMs) {
+	if allowed && permission != "" && shouldRecordLastUsed(nowMs, lastUsedMs.Int64) {
 		// Best effort like session touch: a failed bookkeeping write
 		// must not deny a valid credential.
 		_, _ = s.db.ExecContext(ctx,

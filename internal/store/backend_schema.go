@@ -125,9 +125,17 @@ func (s *Store) applyBackendSchema(ctx context.Context, q queries) error {
 			version = target
 			continue
 		}
-		if target == 46 && version > 0 {
-			// Hash legacy plaintext push tokens before v46 drops
-			// the column (same interlock as the SQLite loop).
+		// MariaDB may have committed the v46 DROP before the version
+		// update. Never mistake a metadata error for an absent column.
+		backfill := version == 45
+		if backfill && s.Backend() == MariaDB {
+			var err error
+			backfill, err = mariaDBColumnExists(ctx, q, "monitors", "push_token")
+			if err != nil {
+				return fmt.Errorf("check legacy push token column: %w", err)
+			}
+		}
+		if backfill {
 			if err := backfillPushTokens(ctx, q); err != nil {
 				return fmt.Errorf("hash legacy push tokens before schema v46: %w", err)
 			}
@@ -166,7 +174,8 @@ func backendSchemaHasObject(ctx context.Context, q queries, backend Backend, kin
 		case Postgres, TursoPG:
 			query = "select exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = ? and column_name = ?)"
 		case MariaDB:
-			query = "select exists (select 1 from information_schema.columns where table_schema = database() and table_name = ? and column_name = ?)"
+			exists, err := mariaDBColumnExists(ctx, q, table, name)
+			return err == nil && exists
 		default:
 			return false
 		}
@@ -175,6 +184,15 @@ func backendSchemaHasObject(ctx context.Context, q queries, backend Backend, kin
 	default:
 		return false
 	}
+}
+
+func mariaDBColumnExists(ctx context.Context, q queries, table, name string) (bool, error) {
+	var exists bool
+	err := q.QueryRowContext(ctx, `
+		select exists (select 1 from information_schema.columns
+		where table_schema = database() and table_name = ? and column_name = ?)`,
+		table, name).Scan(&exists)
+	return exists, err
 }
 
 func backendSchemaHasAccountACL(ctx context.Context, q queries, backend Backend) bool {

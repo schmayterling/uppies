@@ -7,21 +7,21 @@ create table if not exists login_attempts (
 
 create index if not exists login_attempts_updated on login_attempts(updated_at_ms);
 
-alter table sessions add column if not exists ip_address text collate "C" not null default '';
+alter table sessions add column ip_address text collate "C" not null default '';
 
-alter table sessions add column if not exists user_agent text collate "C" not null default '';
+alter table sessions add column user_agent text collate "C" not null default '';
 
-alter table users add column if not exists pending_email text collate "C" not null default '';
+alter table users add column pending_email text collate "C" not null default '';
 
-alter table users add column if not exists pending_email_token_hash text collate "C" not null default '';
+alter table users add column pending_email_token_hash text collate "C" not null default '';
 
-alter table users add column if not exists pending_email_expires_at_ms bigint not null default 0;
+alter table users add column pending_email_expires_at_ms bigint not null default 0;
 
-alter table oidc_transactions add column if not exists action text collate "C" not null default 'link';
+alter table oidc_transactions add column action text collate "C" not null default 'link';
 
-alter table oidc_transactions add column if not exists target_issuer text collate "C" not null default '';
+alter table oidc_transactions add column target_issuer text collate "C" not null default '';
 
-alter table oidc_transactions add column if not exists target_subject text collate "C" not null default '';
+alter table oidc_transactions add column target_subject text collate "C" not null default '';
 
 create table if not exists auth_stepups (
 	token_hash text collate "C" primary key check (length(token_hash) = 64),

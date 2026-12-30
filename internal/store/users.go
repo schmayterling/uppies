@@ -135,7 +135,9 @@ func (s *Store) UserSessions(ctx context.Context, userID, nowMs int64) ([]Sessio
 		if err := rows.Scan(&info.TokenHash, &info.CreatedAtMs, &info.LastSeenAtMs, &info.ExpiresAtMs, &info.IPAddress, &info.UserAgent); err != nil {
 			return nil, err
 		}
-		sessions = append(sessions, info)
+		if sessionLive(nowMs, info.ExpiresAtMs, info.LastSeenAtMs) {
+			sessions = append(sessions, info)
+		}
 	}
 	return sessions, rows.Err()
 }

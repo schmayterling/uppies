@@ -125,6 +125,10 @@ func (c *client) AuthorizationURL(ctx context.Context, state, nonce, verifier st
 			oauth2.SetAuthURLParam("prompt", "login"),
 			oauth2.SetAuthURLParam("max_age", "0"),
 		)
+	} else {
+		// The callback checks admin auth_time. OIDC providers must include
+		// that claim when the request sets max_age.
+		options = append(options, oauth2.SetAuthURLParam("max_age", "3600"))
 	}
 	return oauth.AuthCodeURL(state, options...), nil
 }

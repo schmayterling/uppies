@@ -49,6 +49,10 @@ func (s *Server) afterFirstFactor(w http.ResponseWriter, r *http.Request, userID
 	ssoOnly := passwordHash == store.OIDCPasswordDisabledHash
 	enrolled := state.Enrolled() && !ssoOnly
 	mandatoryEnroll := !enrolled && !ssoOnly && user.Role == store.RoleAdmin && s.mfaKey != nil
+	status := http.StatusSeeOther
+	if r.Method == http.MethodGet {
+		status = http.StatusFound
+	}
 	if enrolled || mandatoryEnroll {
 		if s.mfaKey == nil {
 			// Fail closed: an enrolled account must never degrade to
@@ -71,7 +75,7 @@ func (s *Server) afterFirstFactor(w http.ResponseWriter, r *http.Request, userID
 			return
 		}
 		s.auditAuth(r, "mfa_challenge_issued", userID, "success", "", "purpose", purpose)
-		http.Redirect(w, r, target, http.StatusSeeOther)
+		http.Redirect(w, r, target, status)
 		return
 	}
 	if err := s.startSession(ctx, w, r, userID); err != nil {
@@ -79,7 +83,7 @@ func (s *Server) afterFirstFactor(w http.ResponseWriter, r *http.Request, userID
 		return
 	}
 	s.auditAuth(r, auditEvent, userID, "success", "", auditAttrs...)
-	http.Redirect(w, r, returnTo, http.StatusSeeOther)
+	http.Redirect(w, r, returnTo, status)
 }
 
 // issueMFAChallenge mints a pending-login challenge and sets its cookie.

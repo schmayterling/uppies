@@ -123,6 +123,27 @@ func TestSessionIdleExpiryAndTouch(t *testing.T) {
 	}
 }
 
+func TestUserSessionsOmitsIdleSessions(t *testing.T) {
+	ctx := t.Context()
+	s := openTemp(t)
+	id := idleTestUser(t, s)
+	const start = int64(1_700_000_000_000)
+	const expires = start + 2*sessionIdleTimeoutMs
+	if err := s.CreateSession(ctx, "idle", id, start, expires); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateSession(ctx, "boundary", id, start+1, expires); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := s.UserSessions(ctx, id, start+sessionIdleTimeoutMs+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].TokenHash != "boundary" {
+		t.Fatalf("sessions at idle cutoff: got %d, want the one still active", len(listed))
+	}
+}
+
 func TestSessionIdleSentinelGracePeriod(t *testing.T) {
 	ctx := context.Background()
 	s := openTemp(t)

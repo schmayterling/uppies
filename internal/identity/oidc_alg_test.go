@@ -155,4 +155,10 @@ func TestOIDCAuthorizationURLRequestsOnlyNeededScopes(t *testing.T) {
 	if got := u.Query().Get("scope"); got != "openid email" {
 		t.Fatalf("scope = %q, want %q (profile claims are never read)", got, "openid email")
 	}
+	if got := u.Query().Get("max_age"); got != "3600" {
+		t.Fatalf("sign-in max_age = %q, want one hour for admin auth_time", got)
+	}
+	if u.Query().Has("prompt") {
+		t.Fatal("ordinary sign-in forced an immediate reauthentication")
+	}
 }

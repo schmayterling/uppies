@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 
@@ -78,8 +77,8 @@ func TestSSOOnlyUnlinkViaIdPRreauthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = callback.Body.Close()
-	if callback.StatusCode != http.StatusSeeOther || !strings.HasSuffix(callback.Header.Get("Location"), "?done=deleted") {
-		t.Fatalf("unlink callback: got %d to %q, want 303 to profile?done=deleted", callback.StatusCode, callback.Header.Get("Location"))
+	if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/viewer/profile?done=deleted" {
+		t.Fatalf("unlink callback: got %d to %q, want 302 to /viewer/profile?done=deleted", callback.StatusCode, callback.Header.Get("Location"))
 	}
 	if _, err := s.store.OIDCUser(ctx, "https://idp.example.test", "subject-1"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unlinked identity lookup: err=%v, want ErrNotFound", err)
@@ -121,8 +120,8 @@ func TestSSOOnlyAdminStepUpForTokenCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = callback.Body.Close()
-	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/api-tokens" {
-		t.Fatalf("step-up callback: got %d to %q, want 303 back to /admin/api-tokens", callback.StatusCode, callback.Header.Get("Location"))
+	if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/admin/api-tokens" {
+		t.Fatalf("step-up callback: got %d to %q, want 302 back to /admin/api-tokens", callback.StatusCode, callback.Header.Get("Location"))
 	}
 	// Resubmitting with the step-up cookie mints the token.
 	resp = s.post(t, client, "/admin/api-tokens", form, nil)
@@ -173,17 +172,17 @@ func TestOIDCAdminLoginRequiresFreshAuthTime(t *testing.T) {
 	}
 	// Stale IdP authentication must not enter the admin interface.
 	callback := loginWithAuthTime(time.Now().Add(-2 * time.Hour).Unix())
-	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/admin/login?oidc=failed" {
+	if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/admin/login?oidc=failed" {
 		t.Fatalf("stale auth_time admin login: got %d to %q, want failed redirect", callback.StatusCode, callback.Header.Get("Location"))
 	}
 	// Missing auth_time is equally stale for admins.
 	callback = loginWithAuthTime(0)
-	if callback.Header.Get("Location") != "/admin/login?oidc=failed" {
-		t.Fatalf("missing auth_time admin login: got %q, want failed redirect", callback.Header.Get("Location"))
+	if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/admin/login?oidc=failed" {
+		t.Fatalf("missing auth_time admin login: got %d to %q, want 302 to login", callback.StatusCode, callback.Header.Get("Location"))
 	}
 	// Fresh authentication passes.
 	callback = loginWithAuthTime(time.Now().Unix())
-	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != "/overview" {
+	if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/overview" {
 		t.Fatalf("fresh auth_time admin login: got %d to %q, want /overview", callback.StatusCode, callback.Header.Get("Location"))
 	}
 }

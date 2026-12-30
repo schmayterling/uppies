@@ -237,7 +237,7 @@ func (s *Server) handleNewMonitorForm(w http.ResponseWriter, r *http.Request) {
 
 // handleNewMonitorOnPage keeps the old address of the form working.
 func (s *Server) handleNewMonitorOnPage(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, "/admin/monitors/new?page="+r.PathValue("id"), http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/monitors/new")+"?page="+r.PathValue("id"), http.StatusFound)
 }
 
 func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
@@ -303,9 +303,9 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 		s.renderMonitorForm(w, r, http.StatusOK, page)
 		return
 	case placeOn > 0:
-		http.Redirect(w, r, fmt.Sprintf("/admin/projects/%d", placeOn), http.StatusSeeOther)
+		http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d", rolePrefixFromPath(r.URL.Path), placeOn), http.StatusSeeOther)
 	default:
-		http.Redirect(w, r, "/admin/monitors", http.StatusSeeOther)
+		http.Redirect(w, r, rolePath(r, "/monitors"), http.StatusSeeOther)
 	}
 }
 
@@ -423,7 +423,7 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, fmt.Sprintf("/admin/monitors/%d?saved=1#pane-settings", m.ID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/monitors/%d?saved=1#pane-settings", rolePrefixFromPath(r.URL.Path), m.ID), http.StatusSeeOther)
 }
 
 // handleRegeneratePushToken mints a fresh push credential, stores only
@@ -475,7 +475,7 @@ func (s *Server) handleDeleteMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, "/admin/monitors", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/monitors"), http.StatusSeeOther)
 }
 
 // monitorsPage is the data of monitors.html: every monitor of the install, in the admin's order.
@@ -560,5 +560,5 @@ func (s *Server) handleOrderMonitors(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/monitors", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/monitors"), http.StatusSeeOther)
 }

@@ -1,7 +1,7 @@
 {{define "main"}}
 <div class="title-row">
   <h1>overview</h1>
-  {{if ne .Chrome.Role "viewer"}}<a class="button" href="/admin/projects#new-project">{{template "icon" "plus"}}new status page</a>{{end}}
+  {{if ne .Chrome.Role "viewer"}}<a class="button" href="{{.Chrome.RolePrefix}}/status-pages#new-project">{{template "icon" "plus"}}new status page</a>{{end}}
 </div>
 
 {{if .Rows}}
@@ -37,8 +37,8 @@
     <tbody>
       {{range .Rows}}
       <tr>
-        <th scope="row"><a class="with-icon" href="/admin/monitors/{{.ID}}" title="{{.Name}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a></th>
-        <td class="pages">{{if .Pages}}{{template "table-page-links" .Pages}}{{else}}<span class="meta">none</span>{{end}}</td>
+        <th scope="row"><a class="with-icon" href="{{$.Chrome.RolePrefix}}/monitors/{{.ID}}" title="{{.Name}}">{{template "icon" (kindIcon .Kind)}}{{.Name}}</a></th>
+        <td class="pages">{{if .Pages}}{{template "table-page-links" (pair .Pages $.Chrome.RolePrefix)}}{{else}}<span class="meta">none</span>{{end}}</td>
         <td class="condition">{{template "state" .}}</td>
         {{template "table-uptime" .}}
         {{template "table-latency" .}}
@@ -48,9 +48,9 @@
   </table>
   </div>
   {{else if .HasProjects}}
-   <p class="panel empty">no monitors yet. {{if ne .Chrome.Role "viewer"}}<a href="/admin/monitors/new">create a monitor</a> to start checking.{{end}}</p>
+   <p class="panel empty">no monitors yet. {{if ne .Chrome.Role "viewer"}}<a href="{{.Chrome.RolePrefix}}/monitors/new">create a monitor</a> to start checking.{{end}}</p>
   {{else}}
-  <p class="panel empty">nothing is monitored yet. {{if ne .Chrome.Role "viewer"}}<a href="/admin/monitors/new">add a monitor</a>, then <a href="/admin/projects#new-project">create a status page</a> to show it on.{{end}}</p>
+   <p class="panel empty">nothing is monitored yet. {{if ne .Chrome.Role "viewer"}}<a href="{{.Chrome.RolePrefix}}/monitors/new">add a monitor</a>, then <a href="{{.Chrome.RolePrefix}}/status-pages#new-project">create a status page</a> to show it on.{{end}}</p>
   {{end}}
 </section>
 

@@ -120,6 +120,23 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 			if !allowed {
 				t.Fatal("created token does not have its permission")
 			}
+			// A second lookup reads a full millisecond timestamp, not NULL.
+			allowed, err = s.APITokenAllows(ctx, digest, permission, now+1)
+			check(err)
+			if !allowed {
+				t.Fatal("previously used token lost its permission")
+			}
+			tokens, err := s.APITokens(ctx)
+			check(err)
+			if len(tokens) != 1 || tokens[0].LastUsedAtMs != now || tokens[0].RevokedAtMs != 0 {
+				t.Fatalf("token timestamps after reuse: %+v", tokens)
+			}
+			check(s.RevokeAPIToken(ctx, tokens[0].ID, now+2))
+			revoked, _, err := s.APIToken(ctx, tokens[0].ID)
+			check(err)
+			if revoked.LastUsedAtMs != now || revoked.RevokedAtMs != now+2 {
+				t.Fatalf("token timestamps after revocation: %+v", revoked)
+			}
 
 			project, err := s.CreateProject(ctx, "page", "Page", now)
 			check(err)
@@ -268,6 +285,30 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 			saved.Kind = "invalid"
 			if err := s.UpdateMonitor(ctx, saved); err == nil {
 				t.Fatal("updated a monitor to an unsupported kind")
+			}
+
+			const token = "backend-push-fixture"
+			if _, err := s.CreateMonitor(ctx, pushMonitor(token), now); err != nil {
+				t.Fatal(err)
+			}
+			t.Run("unique push tokens", func(t *testing.T) {
+				if _, err := s.CreateMonitor(ctx, pushMonitor(token), now); !isUnique(err) {
+					t.Fatalf("duplicate push token: got %v, want unique constraint", err)
+				}
+			})
+			if target.backend == MariaDB {
+				t.Run("resume after dropping the plaintext column", func(t *testing.T) {
+					// MariaDB commits the v46 DDL before updating the schema version.
+					if _, err := s.db.ExecContext(ctx, "update uppies_schema set version = 45 where id = 1"); err != nil {
+						t.Fatal(err)
+					}
+					if err := s.migrateBackend(ctx); err != nil {
+						t.Fatal(err)
+					}
+					if err := s.RecordPush(ctx, token, now+1); err != nil {
+						t.Fatalf("push after resuming migration: %v", err)
+					}
+				})
 			}
 
 			check(s.DeleteProject(ctx, project))

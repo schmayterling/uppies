@@ -341,7 +341,7 @@ func (s *Server) handleSaveUserAppearance(w http.ResponseWriter, r *http.Request
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/appearance?saved=1", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/appearance?saved=1"), http.StatusSeeOther)
 }
 
 // handleSaveSiteAppearance updates settings shared by the install's public pages.

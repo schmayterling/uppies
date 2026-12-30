@@ -259,8 +259,8 @@ func TestAuthAuditOIDCLogin(t *testing.T) {
 	if err := callback.Body.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if callback.StatusCode != http.StatusSeeOther {
-		t.Fatalf("OIDC callback: got %d, want 303", callback.StatusCode)
+	if callback.StatusCode != http.StatusFound || callback.Header.Get("Location") != "/overview" {
+		t.Fatalf("OIDC callback: got %d to %q, want 302 to /overview", callback.StatusCode, callback.Header.Get("Location"))
 	}
 	logins := capture.find("oidc_login")
 	if len(logins) != 1 || logins[0]["outcome"] != "success" || logins[0]["actor_user_id"] != userID {

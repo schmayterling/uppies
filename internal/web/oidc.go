@@ -86,7 +86,7 @@ func (s *Server) handleOIDCLinkStart(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, profile+"?oidc=password", http.StatusSeeOther)
 		return
 	}
-	matches, err := verifyPassword(passwordHash, r.PostForm.Get("current"))
+	matches, err := verifyRequestPassword(r.Context(), passwordHash, r.PostForm.Get("current"))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -184,13 +184,13 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	s.clearOIDCStateCookie(w, r)
 	if state == "" || cookieErr != nil || subtle.ConstantTimeCompare([]byte(state), []byte(cookie.Value)) != 1 {
 		s.auditAuth(r, "oidc_login", 0, "failure", "state_mismatch")
-		http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusFound)
 		return
 	}
 	transaction, err := s.store.ConsumeOIDCTransaction(r.Context(), hashToken(state), s.now().UnixMilli())
 	if errors.Is(err, store.ErrNotFound) {
 		s.auditAuth(r, "oidc_login", 0, "failure", "transaction_invalid")
-		http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusFound)
 		return
 	}
 	if err != nil {
@@ -240,7 +240,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 			s.notifySecurity(r.Context(), user, "Identity linked",
 				"An identity from "+principal.Issuer+" was linked to your Uppies account. If this was not you, sign in and remove it under Profile.")
 		}
-		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "done", "oidc"), http.StatusSeeOther)
+		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "done", "oidc"), http.StatusFound)
 		return
 	}
 	userID, err := s.store.OIDCUser(r.Context(), principal.Issuer, principal.Subject)
@@ -262,11 +262,16 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	// long-lived IdP SSO session alone is not enough to enter the
 	// admin interface (AUTH-01). Viewers/editors are exempt; new
 	// provisions are viewers by construction.
-	if user, err := s.store.UserByID(r.Context(), userID); err == nil && user.Role == store.RoleAdmin {
+	user, err := s.store.UserByID(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if user.Role == store.RoleAdmin {
 		nowUnix := s.now().Unix()
 		if principal.AuthTime <= 0 || principal.AuthTime > nowUnix+30 || nowUnix-principal.AuthTime > int64((time.Hour).Seconds()) {
 			s.auditAuth(r, "oidc_login", userID, "failure", "stale_auth_time", "oidc_issuer", principal.Issuer, "acr", principal.ACR, "amr", principal.AMR)
-			http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusSeeOther)
+			http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusFound)
 			return
 		}
 	}
@@ -301,7 +306,7 @@ func (s *Server) handleOIDCUnlinkCallback(w http.ResponseWriter, r *http.Request
 	s.auditAuth(r, "oidc_unlink", transaction.UserID, "success", "", "oidc_issuer", principal.Issuer)
 	s.notifySecurity(r.Context(), user, "Identity unlinked",
 		"An identity from "+principal.Issuer+" was unlinked from your Uppies account. If this was not you, sign in and check your linked identities under Profile.")
-	http.Redirect(w, r, profileLocation(transaction.ReturnTo, "done", "deleted"), http.StatusSeeOther)
+	http.Redirect(w, r, profileLocation(transaction.ReturnTo, "done", "deleted"), http.StatusFound)
 }
 
 // handleOIDCStepUpCallback mints a single-use step-up proof after a
@@ -329,7 +334,7 @@ func (s *Server) handleOIDCStepUpCallback(w http.ResponseWriter, r *http.Request
 		Secure: s.isHTTPS(r),
 	})
 	s.auditAuth(r, "oidc_stepup", transaction.UserID, "success", "", "oidc_issuer", issuer)
-	http.Redirect(w, r, safeLocalRedirect(transaction.ReturnTo), http.StatusSeeOther)
+	http.Redirect(w, r, safeLocalRedirect(transaction.ReturnTo), http.StatusFound)
 }
 
 func (s *Server) redirectOIDCDomainFailure(w http.ResponseWriter, r *http.Request, transaction store.OIDCTransaction, issuer string) {
@@ -339,10 +344,10 @@ func (s *Server) redirectOIDCDomainFailure(w http.ResponseWriter, r *http.Reques
 	}
 	s.auditAuth(r, event, transaction.UserID, "failure", "domain_not_allowed", "oidc_issuer", issuer)
 	if transaction.UserID != 0 {
-		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "oidc", "domain"), http.StatusSeeOther)
+		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "oidc", "domain"), http.StatusFound)
 		return
 	}
-	http.Redirect(w, r, "/admin/login?oidc=domain", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/login?oidc=domain", http.StatusFound)
 }
 
 func (s *Server) redirectOIDCFailure(w http.ResponseWriter, r *http.Request, transaction store.OIDCTransaction, reason, issuer string) {
@@ -359,10 +364,10 @@ func (s *Server) redirectOIDCFailure(w http.ResponseWriter, r *http.Request, tra
 	}
 	s.auditAuth(r, event, transaction.UserID, "failure", reason, "oidc_issuer", issuer)
 	if transaction.UserID != 0 {
-		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "oidc", "failed"), http.StatusSeeOther)
+		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "oidc", "failed"), http.StatusFound)
 		return
 	}
-	http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusFound)
 }
 
 func profileLocation(returnTo, key, value string) string {
