@@ -56,7 +56,7 @@ func TestTheEditorExcludesAMonitorFromOnePagesOverallStatus(t *testing.T) {
 		}
 	}
 
-	save := fmt.Sprintf("/admin/projects/%d/placements", acme)
+	save := fmt.Sprintf("/admin/status-pages/%d/placements", acme)
 	field := fmt.Sprintf("exclude-%d", optional)
 	form := url.Values{"item": {fmt.Sprintf("m:%d", core), fmt.Sprintf("m:%d", optional)}, field: {"0", "1"}}
 	s.post(t, s.admin, save, form, nil)
@@ -108,7 +108,7 @@ func TestTheEditorOrdersAddsRemovesAndStylesMonitors(t *testing.T) {
 		t.Fatal(err)
 	}
 	spare := strconv.FormatInt(spareID, 10)
-	save := fmt.Sprintf("/admin/projects/%d/placements", projectID)
+	save := fmt.Sprintf("/admin/status-pages/%d/placements", projectID)
 	// layout reads the page back as "category/name:display:fill" per monitor, then its categories.
 	layout := func() string {
 		t.Helper()
@@ -139,14 +139,14 @@ func TestTheEditorOrdersAddsRemovesAndStylesMonitors(t *testing.T) {
 		t.Fatalf("anonymous save: got %d to %q, want a redirect to /admin/login", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	// The editor is a page of its own. It lists the page's monitors and offers the one that is not on it.
-	editor := fmt.Sprintf("/admin/projects/%d/editor", projectID)
+	editor := fmt.Sprintf("/admin/status-pages/%d/editor", projectID)
 	_, page := s.get(t, s.admin, editor)
 	for _, wanted := range []string{`name="item" value="m:` + api + `"`, `<option value="` + spare + `">queue</option>`, `data-preview src="/s/acme"`, `name="new_category"`} {
 		if !strings.Contains(page, wanted) {
 			t.Errorf("editor page is missing %q", wanted)
 		}
 	}
-	if _, admin := s.get(t, s.admin, fmt.Sprintf("/admin/projects/%d", projectID)); !strings.Contains(admin, editor) || !strings.Contains(admin, `data-pane="incidents"`) {
+	if _, admin := s.get(t, s.admin, fmt.Sprintf("/admin/status-pages/%d", projectID)); !strings.Contains(admin, editor) || !strings.Contains(admin, `data-pane="incidents"`) {
 		t.Error("the status page's admin page must link to the editor and keep incidents in a tab")
 	}
 
@@ -236,7 +236,7 @@ func TestTheEditorSavesTheLookAndTheOrderOfStatusPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	look := fmt.Sprintf("/admin/projects/%d/look", firstID)
+	look := fmt.Sprintf("/admin/status-pages/%d/look", firstID)
 	form := url.Values{
 		"theme": {"dark"}, "accent_hue": {"25"}, "surface": {"paper"}, "corners": {"round"}, "font": {"mono"},
 		"graph_fill": {"none"}, "hide_quiet_days": {"on"}, "custom_css": {".banner { border-width: 3px; }"},
@@ -279,7 +279,7 @@ func TestTheEditorSavesTheLookAndTheOrderOfStatusPages(t *testing.T) {
 		for _, id := range ids {
 			sent.Add("item", strconv.FormatInt(id, 10))
 		}
-		if resp := s.post(t, s.admin, "/admin/projects/order", sent, nil); resp.Header.Get("Location") != "/admin/projects" {
+		if resp := s.post(t, s.admin, "/admin/status-pages/order", sent, nil); resp.Header.Get("Location") != "/admin/status-pages" {
 			t.Fatalf("arrange: got %d to %q, want a redirect to the list", resp.StatusCode, resp.Header.Get("Location"))
 		}
 	}
@@ -290,7 +290,7 @@ func TestTheEditorSavesTheLookAndTheOrderOfStatusPages(t *testing.T) {
 	// The status pages page lists them in that order and reorders them, by one place or as a whole list.
 	listed := func() string {
 		t.Helper()
-		status, page := s.get(t, s.admin, "/admin/projects")
+		status, page := s.get(t, s.admin, "/admin/status-pages")
 		if status != http.StatusOK {
 			t.Fatalf("status pages page: got %d, want 200", status)
 		}
@@ -311,7 +311,7 @@ func TestTheEditorSavesTheLookAndTheOrderOfStatusPages(t *testing.T) {
 	}
 	arrange(secondID, firstID)
 	// A new status page that is refused shows its problem on this page.
-	if resp := s.post(t, s.admin, "/admin/projects", url.Values{"name": {""}, "slug": {"x"}}, nil); resp.StatusCode != http.StatusUnprocessableEntity {
+	if resp := s.post(t, s.admin, "/admin/status-pages", url.Values{"name": {""}, "slug": {"x"}}, nil); resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("a status page without a name: got %d, want 422", resp.StatusCode)
 	}
 	// The public list follows the same order.

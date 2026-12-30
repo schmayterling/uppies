@@ -11,12 +11,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 
 	"uppies/internal/alert"
 	"uppies/internal/demo"
 	"uppies/internal/engine"
+	"uppies/internal/identity"
 	"uppies/internal/store"
 	"uppies/internal/web"
 )
@@ -25,6 +27,31 @@ const (
 	shutdownGrace  = 10 * time.Second
 	heartbeatEvery = time.Minute
 )
+
+// version can be set at build time with -ldflags "-X main.version=v1.2.3".
+// When it is empty, the module version embedded by the Go toolchain is used.
+var version string
+
+// resolveVersion picks the version to report: an explicit build-time value
+// first, then the module version from the build info, then "dev" for local
+// builds that carry neither.
+func resolveVersion(buildTime, module string) string {
+	if buildTime != "" {
+		return buildTime
+	}
+	if module != "" && module != "(devel)" {
+		return module
+	}
+	return "dev"
+}
+
+func currentVersion() string {
+	module := ""
+	if info, ok := debug.ReadBuildInfo(); ok {
+		module = info.Main.Version
+	}
+	return resolveVersion(version, module)
+}
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "import-kuma" {
@@ -37,23 +64,37 @@ func main() {
 	dbBackend := flag.String("db-backend", os.Getenv("UPPIES_DB_BACKEND"), "sqlite (default), postgres, mariadb, turso-sqlite, or tursopg")
 	dbPath := flag.String("db", "uppies.db", "database file for sqlite and turso-sqlite")
 	heartbeatURL := flag.String("heartbeat-url", "", "url to request every minute, so an outside service notices when uppies stops")
-	smtpAddr := flag.String("smtp-addr", "", "host:port of an smtp server for email alerts, for example smtp.example.com:587")
-	smtpFrom := flag.String("smtp-from", "", "sender address for email alerts")
+	smtpAddr := flag.String("smtp-addr", "", "host:port of an smtp server for email and password-reset messages")
+	smtpFrom := flag.String("smtp-from", "", "sender address for email and password-reset messages")
 	demoData := flag.Bool("demo", false, "fill an empty database with demo data that shows every part of the interface")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "usage: uppies [flags]\n       uppies reset-password [flags] username\n       uppies import-kuma [flags] backup\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if *showVersion {
+		fmt.Printf("uppies %s\n", currentVersion())
+		return
+	}
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	oidcConfig := identity.Config{
+		IssuerURL:    os.Getenv("UPPIES_OIDC_ISSUER"),
+		ClientID:     os.Getenv("UPPIES_OIDC_CLIENT_ID"),
+		ClientSecret: os.Getenv("UPPIES_OIDC_CLIENT_SECRET"),
+		RedirectURL:  os.Getenv("UPPIES_OIDC_REDIRECT_URL"),
+	}
+	oidcAllowedDomains := os.Getenv("UPPIES_OIDC_ALLOWED_DOMAINS")
+	publicURL := os.Getenv("UPPIES_PUBLIC_URL")
 	mailer, err := newMailer(*smtpAddr, *smtpFrom)
 	if err != nil {
 		log.Error("uppies cannot start", "error", err)
 		os.Exit(2)
 	}
 	dsn := os.Getenv("UPPIES_DATABASE_URL")
-	if err := run(*addr, store.Backend(*dbBackend), *dbPath, dsn, *heartbeatURL, *demoData, mailer, log); err != nil {
+	if err := run(*addr, store.Backend(*dbBackend), *dbPath, dsn, *heartbeatURL, *demoData,
+		oidcConfig, oidcAllowedDomains, publicURL, mailer, log); err != nil {
 		log.Error("uppies stopped", "error", err)
 		os.Exit(1)
 	}
@@ -104,7 +145,7 @@ func resetPassword(args []string) int {
 		return 1
 	}
 	fmt.Printf("new password for %s: %s\n", username, password)
-	fmt.Println("the account is signed out everywhere. sign in with this password, then change it under users.")
+	fmt.Println("the account is signed out everywhere. sign in with this password, then change it under profile.")
 	return 0
 }
 
@@ -131,9 +172,18 @@ func newMailer(addr, from string) (*alert.Mailer, error) {
 	}, nil
 }
 
-func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, demoData bool, mailer *alert.Mailer, log *slog.Logger) (err error) {
+func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, demoData bool, oidcConfig identity.Config, oidcAllowedDomains, publicURL string, mailer *alert.Mailer, log *slog.Logger) (err error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	var oidcProvider identity.Provider
+	if oidcConfig.IssuerURL != "" || oidcConfig.ClientID != "" ||
+		oidcConfig.ClientSecret != "" || oidcConfig.RedirectURL != "" {
+		oidcProvider, err = identity.NewProvider(oidcConfig)
+		if err != nil {
+			return fmt.Errorf("configure OIDC: %w", err)
+		}
+	}
 
 	st, err := store.OpenBackend(ctx, backend, dbPath, dsn)
 	if err != nil {
@@ -155,7 +205,9 @@ func run(addr string, backend store.Backend, dbPath, dsn, heartbeatURL string, d
 	}
 
 	checks := engine.New(st, log, mailer)
-	site, err := web.New(st, log, checks.Reload, mailer)
+	site, err := web.NewWithOptions(st, log, checks.Reload, mailer, web.Options{
+		OIDC: oidcProvider, OIDCAllowedDomains: oidcAllowedDomains, PublicURL: publicURL,
+	})
 	if err != nil {
 		return err
 	}

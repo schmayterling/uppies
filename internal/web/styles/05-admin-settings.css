@@ -23,12 +23,15 @@ label.srow { cursor: pointer; }
 .srow-copy small { color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-body); overflow-wrap: anywhere; }
 .srow-control { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex: 0 1 auto; min-inline-size: 0; margin-inline-start: auto; }
 .srow-control > input:not([type="checkbox"], [type="file"], [type="radio"]), .srow-control > select { inline-size: 240px; max-inline-size: 100%; }
+.srow-control.password-control { flex-direction: column; align-items: stretch; gap: 0; inline-size: 240px; }
+.srow-control.password-control > input { inline-size: 100%; }
 .srow-control > .number-field { font-variant-numeric: tabular-nums; }
 .srow:has(> .srow-control > .switch) > .srow-copy { flex-basis: 0; }
 @media (max-width: 600px) {
   .srow-control:has(> :is(input:not([type="checkbox"], [type="file"], [type="radio"], [type="hidden"]), select, .select):only-child) {
     flex-basis: 100%;
   }
+  .srow-control.password-control { flex-basis: 100%; inline-size: auto; }
   .srow-control > :is(input:not([type="checkbox"]), select, .select):only-child { flex-grow: 1; }
 }
 .srow-control:has(> form) { flex-wrap: wrap; }

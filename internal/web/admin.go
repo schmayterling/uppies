@@ -73,9 +73,47 @@ type dashboardPage struct {
 // itself still renders.
 func (s *Server) adminChrome(r *http.Request, title string) chrome {
 	sections := map[string]string{
-		"/admin": "overview", "/admin/monitors": "monitors", "/admin/alerts": "alerts", "/admin/projects": "projects", "/admin/appearance": "appearance", "/admin/instance": "instance", "/admin/users": "users",
+		"/overview": "overview", "/admin/instance": "instance", "/admin/users": "users", "/admin/profile": "profile",
+	}
+	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
+		sections[prefix+"/monitors"] = "monitors"
+		sections[prefix+"/status-pages"] = "projects"
+		sections[prefix+"/alerts"] = "alerts"
+		sections[prefix+"/appearance"] = "appearance"
 	}
 	c := chrome{Title: title, Admin: true, Nav: nav{Section: sections[r.URL.Path]}, Favicon: s.faviconAddress(r.Context())}
+	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
+		if strings.HasPrefix(r.URL.Path, prefix+"/status-pages/") {
+			c.Nav.Section = "projects"
+		}
+		if strings.HasPrefix(r.URL.Path, prefix+"/monitors/") {
+			c.Nav.Section = "monitors"
+		}
+		if strings.HasPrefix(r.URL.Path, prefix+"/alerts/") {
+			c.Nav.Section = "alerts"
+		}
+		if strings.HasPrefix(r.URL.Path, prefix+"/appearance/") {
+			c.Nav.Section = "appearance"
+		}
+	}
+	if strings.HasPrefix(r.URL.Path, "/admin/profile") ||
+		strings.HasPrefix(r.URL.Path, "/editor/profile") ||
+		strings.HasPrefix(r.URL.Path, "/viewer/profile") {
+		c.Nav.Section = "profile"
+	}
+	if account, ok := requestAccount(r); ok {
+		c.Role = account.user.Role
+	} else if userID, _, ok, err := s.sessionUser(r); err != nil {
+		s.log.Error("load signed-in user for navigation", "path", r.URL.Path, "error", err)
+	} else if ok {
+		if user, err := s.store.UserByID(r.Context(), userID); err != nil {
+			s.log.Error("load role for navigation", "path", r.URL.Path, "error", err)
+		} else {
+			c.Role = user.Role
+		}
+	}
+	c.RolePrefix = rolePrefix(c.Role)
+	c.ProfilePath = c.RolePrefix + "/profile"
 	instance, err := s.store.Instance(r.Context())
 	if err != nil {
 		s.log.Error("load instance settings", "path", r.URL.Path, "error", err)
@@ -100,7 +138,7 @@ func (s *Server) adminChrome(r *http.Request, title string) chrome {
 	position := make(map[int64]int, len(projects))
 	for i, p := range projects {
 		position[p.ID] = i
-		prefix := fmt.Sprintf("/admin/projects/%d", p.ID)
+		prefix := fmt.Sprintf("%s/status-pages/%d", c.RolePrefix, p.ID)
 		current := r.URL.Path == prefix || strings.HasPrefix(r.URL.Path, prefix+"/")
 		c.Nav.Projects = append(c.Nav.Projects, navProject{Project: p, State: stateNone, Current: current, LogoVersion: logos[p.ID]})
 	}
@@ -155,6 +193,10 @@ func (s *Server) pagesByMonitor(ctx context.Context) (map[int64][]store.Project,
 		}
 	}
 	return pages, nil
+}
+
+func (c chrome) CanViewMonitorDetails() bool {
+	return c.Role == store.RoleAdmin || c.Role == store.RoleEditor
 }
 
 func monitorRows(monitors []store.Monitor) []monitorRow {
@@ -219,6 +261,7 @@ func (s *Server) dashboard(r *http.Request) (dashboardPage, error) {
 		}
 	}
 	listed := make(map[int64]bool)
+	showDetails := page.Chrome.CanViewMonitorDetails()
 	for _, row := range monitorRows(monitors) {
 		switch {
 		case row.Paused:
@@ -226,13 +269,15 @@ func (s *Server) dashboard(r *http.Request) (dashboardPage, error) {
 		case row.State == stateDown:
 			page.Down++
 			item := attentionItem{
-				State: stateDown, Text: row.Name + " is down", Note: row.LastError,
-				Href: fmt.Sprintf("/admin/monitors/%d", row.ID),
+				State: stateDown, Text: row.Name + " is down",
+				Href: fmt.Sprintf("%s/monitors/%d", page.Chrome.RolePrefix, row.ID),
 			}
 			if draftID, drafted := draftOf[row.ID]; drafted {
 				listed[draftID] = true
 				item.Note = "unpublished incident draft"
 				item.Href = fmt.Sprintf("/admin/incidents/%d", draftID)
+			} else if showDetails {
+				item.Note = row.LastError
 			}
 			page.Attention = append(page.Attention, item)
 		case row.State == stateOK:
@@ -341,7 +386,7 @@ func (s *Server) handleOrderProjects(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/projects", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/status-pages"), http.StatusSeeOther)
 }
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
@@ -383,7 +428,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusUnprocessableEntity, "projects.html", page)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/admin/projects/%d", id), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d", rolePrefixFromPath(r.URL.Path), id), http.StatusSeeOther)
 }
 
 // useSystemZone starts a new project in the server's own timezone, which is
@@ -519,7 +564,7 @@ func (s *Server) handleCreateMaintenance(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, fmt.Sprintf("/admin/projects/%d/maintenance/%d", page.Project.ID, windowID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d/maintenance/%d", rolePrefixFromPath(r.URL.Path), page.Project.ID, windowID), http.StatusSeeOther)
 }
 
 func (s *Server) handleDeleteMaintenance(w http.ResponseWriter, r *http.Request) {
@@ -533,7 +578,7 @@ func (s *Server) handleDeleteMaintenance(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, fmt.Sprintf("/admin/projects/%d/maintenance", id), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d/maintenance", rolePrefixFromPath(r.URL.Path), id), http.StatusSeeOther)
 }
 
 func (s *Server) projectPage(r *http.Request) (projectPage, error) {
@@ -610,7 +655,11 @@ func (s *Server) projectPage(r *http.Request) (projectPage, error) {
 		events = events[:timelinePageSize]
 		page.OlderID = events[timelinePageSize-1].ID
 	}
+	showDetails := page.Chrome.CanViewMonitorDetails()
 	for _, e := range events {
+		if e.MonitorID.Valid && !showDetails {
+			e.Detail = ""
+		}
 		page.Events = append(page.Events, eventRow{Event: e, Word: eventWords[e.Kind]})
 	}
 	return page, nil
@@ -627,20 +676,21 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, "/admin/projects", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/status-pages"), http.StatusSeeOther)
 }
 
 // kindLabels names each monitor kind in the form.
 var kindLabels = map[string]string{
-	check.KindHTTP:     "http or https request",
-	check.KindQUIC:     "quic",
-	check.KindTCP:      "tcp port",
-	check.KindSMTP:     "smtp",
-	check.KindPostgres: "postgresql",
-	check.KindDNS:      "dns name",
-	check.KindPing:     "ping",
-	check.KindPush:     "push",
-	check.KindGroup:    "group",
+	check.KindHTTP:      "http or https request",
+	check.KindQUIC:      "quic",
+	check.KindTCP:       "tcp port",
+	check.KindSMTP:      "smtp",
+	check.KindPostgres:  "postgresql",
+	check.KindDNS:       "dns name",
+	check.KindPing:      "ping",
+	check.KindContainer: "docker or podman container",
+	check.KindPush:      "push",
+	check.KindGroup:     "group",
 }
 
 // displayLabels says what each status page display shows.
@@ -655,7 +705,7 @@ var displayLabels = map[string]string{
 var kindIcons = map[string]string{
 	check.KindHTTP: "globe", check.KindTCP: "plug", check.KindDNS: "network",
 	check.KindPing: "activity", check.KindPush: "timer", check.KindQUIC: "network",
-	check.KindSMTP: "mail", check.KindPostgres: "plug", check.KindGroup: "folder",
+	check.KindSMTP: "mail", check.KindPostgres: "plug", check.KindGroup: "folder", check.KindContainer: "server",
 }
 
 var channelIcons = map[string]string{"webhook": "webhook", "discord": "discord", "slack": "hash", "email": "mail"}
@@ -1078,9 +1128,14 @@ func (s *Server) handleDeleteIncident(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	prefix, err := s.sessionRolePrefix(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if err := s.store.DeleteIncident(r.Context(), id); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/admin/projects/%d", in.ProjectID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d", prefix, in.ProjectID), http.StatusSeeOther)
 }

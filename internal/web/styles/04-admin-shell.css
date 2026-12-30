@@ -71,8 +71,10 @@ dialog {
   color: var(--ink);
   box-shadow: var(--shadow-popover);
 }
-dialog::backdrop { background: var(--backdrop); }
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { background: var(--backdrop); overflow: hidden; overscroll-behavior: contain; }
 dialog > h2 { margin-block-end: var(--space-2); }
+dialog > .dialog-title { margin-block-end: var(--space-2); font-size: var(--text-heading); letter-spacing: var(--tracking-heading); }
 dialog .form, dialog form.actions { margin-block-start: var(--space-4); }
 .nav-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-0-5); }
 .nav-list > li { min-inline-size: 0; }

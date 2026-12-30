@@ -16,7 +16,9 @@ type InstanceSettings struct {
 	NavLinks string
 	// PublicURL is the preferred origin for public links and search metadata.
 	PublicURL string
-	// Theme and AccentHue style the admin pages: "auto", "light" or "dark", and a hue from 0 to 360.
+	// Theme and AccentHue style unauthenticated admin/sign-in pages: "auto",
+	// "light" or "dark", and a hue from 0 to 360. Signed-in admin pages use
+	// both preferences from the account.
 	Theme     string
 	AccentHue int
 	// PublicList decides whether the front page lists the status pages to anyone.
@@ -39,6 +41,9 @@ type InstanceSettings struct {
 	ListShowPoweredBy bool
 	// GraphFill is how graphs are filled unless a status page or a monitor says otherwise: one of GraphFills.
 	GraphFill string
+	// OIDCAllowedDomains is a newline-separated exact-domain allowlist for
+	// verified OIDC email addresses. An empty value denies OIDC link and login.
+	OIDCAllowedDomains string
 	// Timezone is the IANA name of the zone the admin pages show times in,
 	// and public pages when the visitor's browser does not tell its own.
 	// Empty means UTC.
@@ -129,6 +134,8 @@ func (s *Store) Instance(ctx context.Context) (InstanceSettings, error) {
 			settings.ListShowPoweredBy = value == "1"
 		case "graph_fill":
 			settings.GraphFill = value
+		case "oidc_allowed_domains":
+			settings.OIDCAllowedDomains = value
 		case "timezone":
 			settings.Timezone = value
 		}
@@ -154,7 +161,8 @@ func (s *Store) SaveInstance(ctx context.Context, settings InstanceSettings) err
 		"list_layout": settings.ListLayout, "graph_fill": settings.GraphFill,
 		"list_announcement": settings.ListAnnouncement, "list_announcement_color": settings.ListAnnouncementColor,
 		"list_footer_text": settings.ListFooterText, "list_show_powered_by": listPoweredBy,
-		"timezone": settings.Timezone,
+		"oidc_allowed_domains": settings.OIDCAllowedDomains,
+		"timezone":             settings.Timezone,
 	}
 	statement := `insert into instance_settings (key, value) values (?, ?)
 		on conflict (key) do update set value = excluded.value`
@@ -171,10 +179,31 @@ func (s *Store) SaveInstance(ctx context.Context, settings InstanceSettings) err
 	})
 }
 
-// User is an admin account.
+const (
+	RoleAdmin  = "admin"
+	RoleEditor = "editor"
+	RoleViewer = "viewer"
+)
+
+func UserRoles() []string { return []string{RoleAdmin, RoleEditor, RoleViewer} }
+
+func ValidUserRole(role string) bool {
+	switch role {
+	case RoleAdmin, RoleEditor, RoleViewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// User is an account that can sign in to Uppies.
 type User struct {
 	ID          int64
 	Username    string
+	Email       string
+	Role        string
+	Theme       string
+	AccentHue   int
 	CreatedAtMs int64
 }
 
@@ -184,9 +213,12 @@ var ErrUsernameTaken = errors.New("username already in use")
 // ErrLastUser is returned when deleting the only account, which would lock everyone out.
 var ErrLastUser = errors.New("the last account cannot be deleted")
 
-// Users lists the admin accounts, oldest first.
+// ErrLastAdmin is returned when changing or deleting the last administrator.
+var ErrLastAdmin = errors.New("the last administrator cannot be removed")
+
+// Users lists accounts, oldest first.
 func (s *Store) Users(ctx context.Context) ([]User, error) {
-	rows, err := s.db.QueryContext(ctx, "select id, username, created_at_ms from users order by id")
+	rows, err := s.db.QueryContext(ctx, "select id, username, email, role, theme, accent_hue, created_at_ms from users order by id")
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +226,7 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 	var users []User
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ID, &u.Username, &u.CreatedAtMs); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.Theme, &u.AccentHue, &u.CreatedAtMs); err != nil {
 			return nil, err
 		}
 		users = append(users, u)
@@ -202,26 +234,138 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 	return users, rows.Err()
 }
 
-// CreateUser adds an admin account, or returns ErrUsernameTaken.
+// CreateUser adds an administrator account, or returns ErrUsernameTaken.
 func (s *Store) CreateUser(ctx context.Context, username, passwordHash string, nowMs int64) error {
+	return s.CreateUserWithRole(ctx, username, "", RoleAdmin, passwordHash, nowMs)
+}
+
+// CreateUserWithRole adds an account, or returns ErrUsernameTaken.
+func (s *Store) CreateUserWithRole(ctx context.Context, username, email, role, passwordHash string, nowMs int64) error {
+	if !ValidUserRole(role) {
+		return errors.New("invalid user role")
+	}
 	_, err := s.db.ExecContext(ctx,
-		"insert into users (username, password_hash, created_at_ms) values (?, ?, ?)", username, passwordHash, nowMs)
+		"insert into users (username, email, role, password_hash, created_at_ms) values (?, ?, ?, ?, ?)",
+		username, email, role, passwordHash, nowMs)
 	if isUnique(err) {
 		return ErrUsernameTaken
 	}
 	return err
 }
 
+// UserByID returns one account or ErrNotFound.
+func (s *Store) UserByID(ctx context.Context, id int64) (User, error) {
+	var u User
+	err := s.db.QueryRowContext(ctx,
+		"select id, username, email, role, theme, accent_hue, created_at_ms from users where id = ?", id).
+		Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.Theme, &u.AccentHue, &u.CreatedAtMs)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	return u, err
+}
+
+// UpdateUserAppearance sets the signed-in account's admin-interface theme and accent hue.
+func (s *Store) UpdateUserAppearance(ctx context.Context, id int64, theme string, accentHue int) error {
+	if theme != "auto" && theme != "light" && theme != "dark" {
+		return errors.New("invalid user theme")
+	}
+	if accentHue < 0 || accentHue > 360 {
+		return errors.New("invalid user accent hue")
+	}
+	return s.write(ctx, func(tx *transaction) error {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "select exists (select 1 from users where id = ?)", id).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return ErrNotFound
+		}
+		_, err := tx.ExecContext(ctx, "update users set theme = ?, accent_hue = ? where id = ?", theme, accentHue, id)
+		return err
+	})
+}
+
+// UpdateUser replaces an account's username, contact email, and role.
+func (s *Store) UpdateUser(ctx context.Context, id int64, username, email, role string) error {
+	if !ValidUserRole(role) {
+		return errors.New("invalid user role")
+	}
+	return s.updateUserFields(ctx, id, username, email, role, true)
+}
+
+// UpdateUserProfile replaces an account's own username. Contact email stays
+// administrator-managed because it is a password-reset destination.
+func (s *Store) UpdateUserProfile(ctx context.Context, id int64, username string) error {
+	return s.updateUserFields(ctx, id, username, "", "", false)
+}
+
+func (s *Store) updateUserFields(ctx context.Context, id int64, username, email, role string, updateEmail bool) error {
+	return s.write(ctx, func(tx *transaction) error {
+		if updateEmail {
+			var currentRole string
+			if err := tx.QueryRowContext(ctx, "select role from users where id = ?", id).Scan(&currentRole); errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			} else if err != nil {
+				return err
+			}
+			if currentRole == RoleAdmin && role != RoleAdmin {
+				var admins int
+				if err := tx.QueryRowContext(ctx, "select count(*) from users where role = ?", RoleAdmin).Scan(&admins); err != nil {
+					return err
+				}
+				if admins <= 1 {
+					return ErrLastAdmin
+				}
+			}
+		}
+		var result sql.Result
+		var err error
+		if !updateEmail {
+			result, err = tx.ExecContext(ctx, "update users set username = ? where id = ?", username, id)
+		} else {
+			result, err = tx.ExecContext(ctx,
+				"update users set username = ?, email = ?, role = ? where id = ?", username, email, role, id)
+		}
+		if isUnique(err) {
+			return ErrUsernameTaken
+		}
+		if err != nil {
+			return err
+		}
+		if err := requireOneRow(result); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "delete from password_resets where user_id = ?", id)
+		return err
+	})
+}
+
 // DeleteUser removes an account and its sessions. It returns ErrLastUser
 // when it is the only account, and ErrNotFound when it does not exist.
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 	return s.write(ctx, func(tx *transaction) error {
+		var role string
+		if err := tx.QueryRowContext(ctx, "select role from users where id = ?", id).Scan(&role); errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
 		var count int
 		if err := tx.QueryRowContext(ctx, "select count(*) from users").Scan(&count); err != nil {
 			return err
 		}
 		if count <= 1 {
 			return ErrLastUser
+		}
+		if role == RoleAdmin {
+			var admins int
+			if err := tx.QueryRowContext(ctx, "select count(*) from users where role = ?", RoleAdmin).Scan(&admins); err != nil {
+				return err
+			}
+			if admins <= 1 {
+				return ErrLastAdmin
+			}
 		}
 		res, err := tx.ExecContext(ctx, "delete from users where id = ?", id)
 		if err != nil {
@@ -243,6 +387,10 @@ func (s *Store) SetPassword(ctx context.Context, userID int64, passwordHash, kee
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "delete from sessions where user_id = ? and token_hash <> ?", userID, keepTokenHash)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "delete from password_resets where user_id = ?", userID)
 		return err
 	})
 }

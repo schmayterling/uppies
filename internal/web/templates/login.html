@@ -1,7 +1,8 @@
 {{define "main"}}
-<h1>sign in</h1>
+<h1 id="sign-in-heading">sign in</h1>
 <p class="muted">to manage your monitors and status pages.</p>
-<form class="form" method="post" action="/admin/login">
+<form class="form" method="post" action="/admin/login" aria-labelledby="sign-in-heading">
+  {{with .Notice}}{{template "success" .}}{{end}}
   {{with .Problem}}{{template "error" .}}{{end}}
   <div class="field">
     <label for="username">username</label>
@@ -13,4 +14,10 @@
   </div>
   <button class="button wide" type="submit">sign in</button>
 </form>
+{{if .OIDCEnabled}}
+<p class="muted" id="oidc-sign-in-label">or sign in with single sign-on.</p>
+<form class="form" method="post" action="/auth/oidc/start" aria-labelledby="oidc-sign-in-label">
+  <button class="button wide" type="submit">continue with SSO</button>
+</form>
+{{end}}
 {{end}}

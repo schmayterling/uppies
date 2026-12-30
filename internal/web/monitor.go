@@ -346,16 +346,17 @@ func (s *Server) handlePageBadge(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	page, err := s.statusPage(r, project)
+	status, err := s.badgeStatus(r.Context(), project)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	state := overallViews[status].state
 	query := r.URL.Query()
 	var spec badgeSpec
 	switch query.Get("show") {
 	case "", "status":
-		spec = statusSpec(project.Name, page.BannerState, pageBadgeWords[page.Overall])
+		spec = statusSpec(project.Name, state, pageBadgeWords[status])
 	case "uptime":
 		days := badgeDays(query, project.HistoryDays)
 		todayStartMs := store.DayStartMs(s.now().UnixMilli())
@@ -365,7 +366,7 @@ func (s *Server) handlePageBadge(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		history, uptime := projectUptimeStrip(rollups, todayStartMs, days)
-		spec = uptimeSpec(project.Name, uptime, history, page.BannerState)
+		spec = uptimeSpec(project.Name, uptime, history, state)
 	default:
 		http.NotFound(w, r)
 		return

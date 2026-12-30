@@ -219,5 +219,5 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusUnprocessableEntity, "settings.html", page)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/admin/projects/%d/settings", p.ID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d/settings", rolePrefixFromPath(r.URL.Path), p.ID), http.StatusSeeOther)
 }

@@ -1,4 +1,4 @@
--- Fresh Uppies schema, version 25.
+-- Fresh Uppies schema, version 27.
 create table if not exists projects (
 	id bigint auto_increment primary key,
 	slug varchar(65) not null unique check (char_length(slug) between 1 and 64),
@@ -39,7 +39,7 @@ create table if not exists projects (
 create table if not exists monitors (
 	id bigint auto_increment primary key,
 	name text not null check (char_length(name) between 1 and 120),
-	kind text not null check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic', 'smtp', 'postgres', 'group')),
+	kind text not null check (kind in ('http', 'tcp', 'dns', 'ping', 'push', 'quic', 'smtp', 'postgres', 'group', 'container')),
 	target text not null check (char_length(target) between 1 and 2048),
 	keyword longtext not null default '',
 	interval_s bigint not null check (interval_s between 20 and 86400),
@@ -161,6 +161,10 @@ create table if not exists events (
 create table if not exists users (
 	id bigint auto_increment primary key,
 	username varchar(65) not null unique check (char_length(username) between 1 and 64),
+	email varchar(320) not null default '',
+	role varchar(16) not null default 'admin',
+	theme varchar(8) not null default 'auto',
+	accent_hue integer not null default 200,
 	password_hash longtext not null,
 	created_at_ms bigint not null
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
@@ -171,6 +175,37 @@ create table if not exists sessions (
 	expires_at_ms bigint not null,
 	key sessions_user (user_id),
 	foreign key (user_id) references users(id) on delete cascade
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
+
+create table if not exists password_resets (
+	token_hash char(64) not null primary key,
+	user_id bigint not null,
+	expires_at_ms bigint not null,
+	key password_resets_user (user_id),
+	constraint password_reset_user foreign key (user_id) references users(id) on delete cascade
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
+
+create table if not exists oidc_identities (
+	identity_hash char(64) not null primary key,
+	issuer_hash char(64) not null,
+	issuer varchar(2048) not null,
+	subject varchar(255) not null,
+	user_id bigint not null,
+	email varchar(320) not null default '',
+	linked_at_ms bigint not null,
+	unique key oidc_identity_user_issuer (user_id, issuer_hash),
+	constraint oidc_identity_user foreign key (user_id) references users(id) on delete cascade
+) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
+
+create table if not exists oidc_transactions (
+	state_hash char(64) not null primary key,
+	nonce varchar(128) not null,
+	verifier varchar(128) not null,
+	user_id bigint null,
+	return_to text not null,
+	expires_at_ms bigint not null,
+	key oidc_transactions_expires (expires_at_ms),
+	constraint oidc_transaction_user foreign key (user_id) references users(id) on delete cascade
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;
 
 create table if not exists project_images (
@@ -193,6 +228,7 @@ create table if not exists maintenance_windows (
 	created_at_ms bigint not null,
 	scoped smallint not null default 0 check (scoped in (0, 1)),
 	until_further_notice smallint not null default 0 check (until_further_notice in (0, 1)),
+	canceled_at_ms bigint default null,
 	key maintenance_windows_project (project_id, ends_at_ms),
 	foreign key (project_id) references projects(id) on delete cascade
 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_nopad_bin;

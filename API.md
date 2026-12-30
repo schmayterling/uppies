@@ -65,7 +65,7 @@ Check `error.code` or the HTTP status. The response includes
 | 403 | `insufficient_permission`, `cross_origin` |
 | 404 | `not_found` for a missing path, invalid ID or resource outside the requested page |
 | 405 | `method_not_allowed`. The allowed methods are in the `Allow` header. |
-| 409 | `slug_taken`, `domain_taken`, `maintenance_not_started` |
+| 409 | `slug_taken`, `domain_taken`, `maintenance_not_started`, `maintenance_canceled` |
 | 413 | `body_too_large` |
 | 415 | `unsupported_media_type` |
 | 422 | `invalid_field`, `unknown_monitor`, `unknown_alert_channel` |
@@ -159,7 +159,7 @@ removes its history and placements.
 | --- | --- | --- |
 | `name` | 1 to 120 characters | Required on create |
 | `tags` | Array of strings split at commas, with whitespace collapsed and case-insensitive duplicates removed. Up to 1,000 characters joined with comma-space. | `[]` |
-| `kind` | `http`, `quic`, `tcp`, `smtp`, `postgres`, `dns`, `ping`, `push`, `group` | `http` |
+| `kind` | `http`, `quic`, `tcp`, `smtp`, `postgres`, `dns`, `ping`, `container`, `push`, `group` | `http` |
 | `target` | Write-only, up to 2,048 characters. Required on create or kind change for checks other than push and group. | Omit or use `""` for push and group |
 | `keyword` | Write-only HTTP response text to match, up to 200 characters. Use `""` to clear it. | `""` |
 | `ignore_tls_errors` | Boolean. Lets HTTP, QUIC and SMTP over TLS accept a certificate that is self-signed, expired or for another name. | `false` |
@@ -192,6 +192,13 @@ ping, use a hostname or address without a scheme or port.
 - A PostgreSQL monitor reports up when the listener gives a valid one-byte
   SSL negotiation reply. The check ends before authentication and runs no
   SQL.
+
+For Docker and Podman, use `{"name":"Web","kind":"container","target":"local/web"}`.
+The target is a [configured host alias](README.md#container-monitors) followed
+by a slash and a container name or ID. Unknown aliases return `422`.
+A running container passes if it has no health check or reports healthy.
+Starting, unhealthy, paused, restarting, stopped and missing containers fail,
+as do engine errors. The usual retry and recovery settings apply.
 
 A group monitor makes no connection. On each check it reads the confirmed
 state of its members. Paused members and members still in the `unknown`
@@ -335,9 +342,15 @@ Reads include past windows and return `id`, `status_page_id`,
 `"ends_at":null`. Use `all_monitors` to tell whole-page coverage from a
 scoped window whose selected monitors were removed.
 
-POST to `/end` with no body or `{}` to end an active window. An upcoming
-window returns `409 maintenance_not_started`. Ending it again returns
-`204` and keeps the recorded end.
+POST to `/end` with no body or `{}` to end an active window. To also allow
+cancellation before the start, send `{"cancel_scheduled":true}`. Without
+that flag, an upcoming window returns `409 maintenance_not_started`.
+Repeating either action returns `204` and keeps the first timestamp.
+
+Canceled windows never pause checks. They disappear from the public page.
+Only canceled windows include `canceled_at` alongside the original schedule.
+PATCH on a canceled window returns `409 maintenance_canceled`. Create a new
+window to reschedule.
 
 GET `/updates` returns messages with `id`, `body` and `at`. POST a
 `body` of 1 to 5,000 characters to add a message. You can read or add

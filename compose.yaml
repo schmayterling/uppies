@@ -1,9 +1,17 @@
 services:
   uppies:
     image: ${UPPIES_IMAGE:-ghcr.io/schmayterling/uppies:latest}
-    command: ["-addr", ":8080", "-db-backend", "tursopg"]
+    command: ["-addr", ":8080", "-db-backend", "tursopg", "-smtp-addr", "${UPPIES_SMTP_ADDR:-}", "-smtp-from", "${UPPIES_SMTP_FROM:-}"]
     environment:
       UPPIES_DATABASE_URL: postgres://postgres@tursopg:5432/postgres?sslmode=disable
+      UPPIES_OIDC_ISSUER: ${UPPIES_OIDC_ISSUER:-}
+      UPPIES_OIDC_CLIENT_ID: ${UPPIES_OIDC_CLIENT_ID:-}
+      UPPIES_OIDC_CLIENT_SECRET: ${UPPIES_OIDC_CLIENT_SECRET:-}
+      UPPIES_OIDC_REDIRECT_URL: ${UPPIES_OIDC_REDIRECT_URL:-}
+      UPPIES_OIDC_ALLOWED_DOMAINS: ${UPPIES_OIDC_ALLOWED_DOMAINS:-}
+      UPPIES_PUBLIC_URL: ${UPPIES_PUBLIC_URL:-}
+      UPPIES_SMTP_USERNAME: ${UPPIES_SMTP_USERNAME:-}
+      UPPIES_SMTP_PASSWORD: ${UPPIES_SMTP_PASSWORD:-}
     depends_on:
       tursopg:
         condition: service_healthy

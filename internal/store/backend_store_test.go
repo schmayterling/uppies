@@ -61,6 +61,17 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 			if !created {
 				t.Fatal("first admin was not created")
 			}
+			account, err := s.UserByID(ctx, 1)
+			check(err)
+			if account.Theme != "auto" || account.AccentHue != 200 {
+				t.Fatalf("new account appearance = %+v, want auto with hue 200", account)
+			}
+			check(s.UpdateUserAppearance(ctx, account.ID, "dark", 25))
+			account, err = s.UserByID(ctx, account.ID)
+			check(err)
+			if account.Theme != "dark" || account.AccentHue != 25 {
+				t.Fatalf("saved account appearance = %+v, want dark with hue 25", account)
+			}
 			created, err = s.CreateFirstUser(ctx, "other", "test hash", now)
 			check(err)
 			if created {
@@ -73,6 +84,33 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 			check(err)
 			if sessionUser != user {
 				t.Fatalf("session owner = %d, want %d", sessionUser, user)
+			}
+			sessionAccount, err := s.SessionAccount(ctx, "test session", now)
+			check(err)
+			if sessionAccount.ID != user || sessionAccount.Role != RoleAdmin {
+				t.Fatalf("session account = %+v, want admin %d", sessionAccount, user)
+			}
+			check(s.LinkOIDCIdentity(ctx, user, "https://issuer.example.test", "subject-1", "", now))
+			oidcUser, err := s.OIDCUser(ctx, "https://issuer.example.test", "subject-1")
+			check(err)
+			if oidcUser != user {
+				t.Fatalf("OIDC identity owner = %d, want %d", oidcUser, user)
+			}
+			ssoUser, err := s.CreateOIDCUser(ctx, "sso@example.test",
+				"https://issuer.example.test", "subject-sso", now)
+			check(err)
+			if ssoUser == user {
+				t.Fatal("new OIDC identity was merged with a local-password account")
+			}
+			if hash, err := s.PasswordHashByID(ctx, ssoUser); err != nil || hash != OIDCPasswordDisabledHash {
+				t.Fatalf("OIDC-only password marker: hash=%q err=%v", hash, err)
+			}
+			check(s.SaveOIDCTransaction(ctx, strings.Repeat("b", 64), OIDCTransaction{
+				Nonce: "nonce", Verifier: strings.Repeat("v", 43), UserID: user,
+				ReturnTo: "/admin", ExpiresAt: now + 60_000,
+			}, now))
+			if _, err := s.ConsumeOIDCTransaction(ctx, strings.Repeat("b", 64), now); err != nil {
+				t.Fatalf("consume OIDC transaction: %v", err)
 			}
 			const permission = "monitors:read"
 			digest := strings.Repeat("a", 64)
@@ -99,6 +137,47 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 			check(err)
 			if len(categories) != 1 || len(placed) != 1 || placed[0].MonitorID != monitor || !placed[0].ExcludeFromStatus {
 				t.Fatalf("layout did not survive the failed replacement: %v %v", categories, placed)
+			}
+
+			start := now + 60_000
+			windowID, err := s.CreateMaintenanceWindow(ctx, MaintenanceWindow{
+				ProjectID: project, Title: "Migration", StartsAtMs: start,
+				UntilFurtherNotice: true, MonitorIDs: []int64{monitor},
+			}, now)
+			check(err)
+			check(s.EndMaintenanceWindow(ctx, project, windowID, start-1, true))
+			check(s.EndMaintenanceWindow(ctx, project, windowID, start+1, true))
+			window, err := s.MaintenanceWindow(ctx, project, windowID)
+			check(err)
+			if window.CanceledAtMs.Int64 != start-1 || window.StartsAtMs != start || !window.UntilFurtherNotice ||
+				!slices.Equal(window.MonitorIDs, []int64{monitor}) || window.RunningAt(start) {
+				t.Fatalf("canceled schedule after retry: %+v", window)
+			}
+			resting, err := s.InMaintenance(ctx, monitor, start)
+			check(err)
+			coverage, err := s.ActiveMaintenanceCoverage(ctx, start, project)
+			check(err)
+			if resting || coverage[project].Covers(monitor) {
+				t.Fatal("canceled window still covers its monitor at the scheduled start")
+			}
+
+			ended, err := s.CreateMaintenanceWindow(ctx, MaintenanceWindow{
+				ProjectID: project, Title: "Network", StartsAtMs: start, EndsAtMs: start + 1, MonitorIDs: []int64{monitor},
+			}, now)
+			check(err)
+			check(s.AddMaintenanceUpdate(ctx, project, ended, "Ready", start))
+			history, err := s.PublicMaintenanceHistory(ctx, 0, start, start+1, IncidentCursor{StartedAtMs: start, ID: 1}, 5)
+			check(err)
+			updates, err := s.LoadMaintenanceDetails(ctx, history)
+			check(err)
+			if len(history) != 1 || history[0].ID != ended || !slices.Equal(history[0].MonitorIDs, []int64{monitor}) ||
+				len(updates[ended]) != 1 || updates[ended][0].Body != "Ready" {
+				t.Fatal("history must show the completed window with scope and updates, excluding the canceled one")
+			}
+			var starts []int64
+			check(s.VisitMaintenanceStartsBetween(ctx, start, start+1, func(at int64) { starts = append(starts, at) }))
+			if !slices.Equal(starts, []int64{start}) {
+				t.Fatalf("public maintenance starts: got %v, want only %d", starts, start)
 			}
 
 			check(s.SaveInstance(ctx, defaultInstance))
@@ -139,6 +218,16 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 				Published: true, StartedAtMs: now,
 			}, IncidentUpdate{Body: "Checking reports."}, now)
 			check(err)
+			states, err := s.PageMonitorStates(ctx, project)
+			check(err)
+			if len(states) != 1 || states[0].ID != monitor || states[0].Tracker.Status != health.Up || !states[0].ExcludeFromStatus {
+				t.Fatalf("unexpected badge monitor states: %+v", states)
+			}
+			summaries, err := s.PageIncidentSummaries(ctx, project, now)
+			check(err)
+			if len(summaries) != 1 || summaries[0].Title != "Investigating" || len(summaries[0].Updates) != 0 {
+				t.Fatalf("unexpected badge incident summaries: %+v", summaries)
+			}
 			counts, err := s.ActiveIncidentCounts(ctx, nil)
 			check(err)
 			if counts[project] != 1 {
@@ -156,9 +245,13 @@ func TestDatabaseBackendWorkflow(t *testing.T) {
 				t.Fatal("the monitor did not load its custom webhook body")
 			}
 
-			for _, kind := range []string{"quic", "smtp", "postgres"} {
+			for _, kind := range []string{"quic", "smtp", "postgres", "container"} {
+				target := "127.0.0.1:443"
+				if kind == "container" {
+					target = "local/web"
+				}
 				service := Monitor{
-					Name: kind, Kind: kind, Target: "127.0.0.1:443",
+					Name: kind, Kind: kind, Target: target,
 					IntervalS: 60, TimeoutMs: 1000, RetryIntervalS: 10, RecoveryChecks: 1,
 				}
 				service.ID, err = s.CreateMonitor(ctx, service, now)

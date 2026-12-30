@@ -31,11 +31,12 @@ func (s *Store) ActiveIncidentCounts(ctx context.Context, maintenance map[int64]
 	return counts, rows.Err()
 }
 
-// IncidentCursor marks a position in the published incident timeline. A zero
-// ID starts at the newest incident.
+// At the same millisecond, incidents precede maintenance. IDs descend
+// within each kind, so the two tables can safely reuse the same ID.
 type IncidentCursor struct {
 	StartedAtMs int64
 	ID          int64
+	Maintenance bool
 }
 
 // PublishedIncidentSummary pairs a public incident, with its updates and
@@ -66,7 +67,10 @@ func (s *Store) publishedIncidentSummaries(ctx context.Context, before IncidentC
 		select ` + incidentSummaryColumns + `, p.name, p.slug, p.timezone
 		from incidents i join projects p on p.id = i.project_id
 		where i.published = 1` + condition
-	if before.ID != 0 {
+	if before.Maintenance {
+		query += " and i.started_at_ms < ?"
+		args = append(args, before.StartedAtMs)
+	} else if before.ID != 0 {
 		query += " and (i.started_at_ms < ? or (i.started_at_ms = ? and i.id < ?))"
 		args = append(args, before.StartedAtMs, before.StartedAtMs, before.ID)
 	}

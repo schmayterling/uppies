@@ -95,6 +95,31 @@ func TestDeliverSendsAnEmail(t *testing.T) {
 	}
 }
 
+func TestSendPasswordResetEmail(t *testing.T) {
+	addr, received := fakeSMTP(t)
+	mailer := &Mailer{Addr: addr, From: "uppies@example.com"}
+	expires := time.Date(2026, 12, 13, 12, 30, 0, 0, time.UTC)
+	if err := mailer.SendPasswordReset(context.Background(), "sam@example.test", "sam",
+		"https://status.example.test/admin/reset-password?token=secure-token", expires); err != nil {
+		t.Fatal(err)
+	}
+	got := <-received
+	for _, want := range []string{
+		"RCPT TO:<sam@example.test>",
+		"Subject: Password reset for Uppies\r\n",
+		"https://status.example.test/admin/reset-password?token=secure-token",
+		"link expires at Sun, 13 Dec 2026 12:30:00 +0000",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("reset email is missing %q:\n%s", want, got)
+		}
+	}
+	headers, _, _ := strings.Cut(got, "\r\n\r\n")
+	if strings.Contains(headers, "Bcc:") {
+		t.Errorf("reset email contains an unexpected header: %q", headers)
+	}
+}
+
 func TestDeliverWithoutAMailerExplainsWhatIsMissing(t *testing.T) {
 	channel := store.AlertChannel{Kind: "email", URL: "ops@example.com"}
 	err := Deliver(context.Background(), nil, channel, Event{Monitor: "api", Down: true}, time.Millisecond)

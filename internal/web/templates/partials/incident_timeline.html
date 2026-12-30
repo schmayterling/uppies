@@ -9,19 +9,29 @@
   <li class="tl-day">
     <div class="tl-when"><h3 class="tl-date">{{.Date}}</h3><span class="chip chip-plain">{{.Ago}}</span></div>
     <div class="tl-what">
-      {{range .Incidents}}
-      <article class="tl-incident">
-        <h4>{{.Title}}</h4>
+      {{range .Entries}}
+      {{$item := or .Maintenance .Incident}}
+      <article class="tl-incident{{if .Maintenance}} maintenance{{end}}">
+        <h4>{{$item.Title}}</h4>
+        {{with .Maintenance}}<p class="meta">{{template "maintenance-dates" (pair . $.Second)}}</p>{{end}}
         <p class="chips">
-          <span class="chip chip-plain">{{.Impact}} impact</span>
-          {{range .Affected}}<span class="chip chip-plain">{{.}}</span>{{end}}
+          {{if .Maintenance}}
+          <span class="chip">maintenance · {{if .Maintenance.Running}}under way{{else}}ended{{end}}</span>
+          {{else}}
+          <span class="chip chip-plain">{{.Incident.Impact}} impact</span>
+          {{end}}
+          {{range $item.Affected}}<span class="chip chip-plain">{{.}}</span>{{end}}
           {{if .ProjectHistory}}
           <a class="chip chip-plain" href="{{.ProjectHistory}}"
              aria-label="{{.ProjectName}} incident history">{{.ProjectName}}</a>
-          {{if not .ResolvedAtMs.Valid}}<span class="chip chip-plain">{{.Status}}</span>{{end}}
+          {{with .Incident}}{{if not .ResolvedAtMs.Valid}}<span class="chip chip-plain">{{.Status}}</span>{{end}}{{end}}
           {{end}}
         </p>
-        {{template "updates" (pair .Updates $.Second)}}
+        {{if .Maintenance}}
+        {{if $item.Updates}}{{template "maintenance-updates" (pair $item.Updates $.Second)}}{{end}}
+        {{else}}
+        {{template "updates" (pair $item.Updates $.Second)}}
+        {{end}}
       </article>
       {{end}}
     </div>

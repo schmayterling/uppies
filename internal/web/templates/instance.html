@@ -33,6 +33,21 @@
       <span class="srow-control"><input class="switch" type="checkbox" name="public_list"{{if .Instance.PublicList}} checked{{end}}></span>
     </label>
   </div>
+  <h2 class="group-title">OIDC sign-in</h2>
+  <p class="muted">Only verified email addresses at these exact domains can link or sign in with OIDC. Subdomains are not included automatically. Leave this list empty to block OIDC sign-in and linking; local password sign-in remains available.</p>
+  <div class="group">
+    <div class="srow" data-stack>
+      <label class="srow-copy" for="oidc_allowed_domains"><span>allowed email domains</span><small>one domain per line; commas are also accepted.</small></label>
+      {{if .OIDCAllowedDomainsOverride}}
+      <textarea id="oidc_allowed_domains" rows="4" readonly aria-describedby="oidc-domains-hint">{{.OIDCAllowedDomainsOverride}}</textarea>
+      <p class="hint" id="oidc-domains-hint">Set by UPPIES_OIDC_ALLOWED_DOMAINS. Remove that environment variable to edit the list here.</p>
+      {{else}}
+      <textarea id="oidc_allowed_domains" name="oidc_allowed_domains" rows="4" maxlength="4096" spellcheck="false"{{if index .Problems "oidc_allowed_domains"}} aria-invalid="true" aria-describedby="oidc-domains-hint oidc-domains-problem"{{else}} aria-describedby="oidc-domains-hint"{{end}}>{{.Instance.OIDCAllowedDomains}}</textarea>
+      <p class="hint" id="oidc-domains-hint">For example: example.com. Internationalized domains are normalized to ASCII.</p>
+      {{with index .Problems "oidc_allowed_domains"}}<p class="problem srow-problem" id="oidc-domains-problem">{{.}}</p>{{end}}
+      {{end}}
+    </div>
+  </div>
   <h2 class="group-title">homepage announcement</h2>
   <div class="group">
     <div class="srow" data-stack>

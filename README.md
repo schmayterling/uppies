@@ -1,39 +1,45 @@
 # uppies
 
-Uppies is a self-hosted uptime monitor with **a public status page for each project**. The same monitor can appear on several pages, and the homepage shows uptime and recent incidents across them.
+uppies is a self-hosted uptime monitor with **a public status page for each project**. the same monitor can appear on several pages, and the homepage shows uptime and recent incidents across them.
 
-[See it live](https://status.ryana.dev/)
+[see it live](https://status.ryana.dev/) • [try the demo](https://tryuppies.ryana.dev/) • [user guide](https://uppies.ryana.dev/docs/) • [api reference](https://uppies.ryana.dev/api/) •  [join the discord](https://discord.gg/k2fbt8aCc2)
 
 ![Uppies homepage with uptime bars for Linkbed, Pawl and Domains](docs/status-page.png)
 
-## Run it
+## features
+- monitor websites, dns, mail servers, databases and [docker or podman containers](#container-monitors)
+- catch missed jobs and certificates about to expire
+- send alerts to discord, slack, email* (requires setup) or a webhook
+- send a heartbeat to another monitor to check on uppies itself
+- give each project its own domain and branding
+- 88x31 badges for your monitors/status pages
+- very customizable!!
+- granular as much as you want it to be
+- clean ui (i am still working on it)
+- fast
+- uppies
 
-From a checkout, start Uppies with Docker Compose. It keeps the SQLite database in a Docker volume.
+## run it!
 
 ```sh
+git clone https://github.com/schmayterling/uppies.git
+cd uppies
 docker compose -f compose.sqlite.yaml up -d
 ```
 
-To build from source, use Go 1.27.4 or newer.
+to build from source, use go 1.27.4 or newer.
 
 ```sh
 go build -o uppies ./cmd/uppies
 ./uppies -addr 127.0.0.1:8080 -db uppies.db
 ```
 
-Open [localhost:8080](http://localhost:8080) to create your admin account, then add a monitor and put it on a status page.
+open [localhost:8080](http://localhost:8080) to create your admin account, then add a monitor and put it on a status page.
 
-For a public install, use an HTTPS reverse proxy that forwards `Host` and `X-Forwarded-Proto`.
-
-If you forget a password, `reset-password` prints a new one and signs the account out everywhere. Point it at the server's database, and add `-db-backend` if the server uses one.
-
-```sh
-docker compose -f compose.sqlite.yaml exec uppies /uppies reset-password -db /data/uppies.db <username>
-./uppies reset-password -db uppies.db <username>
-```
+for a public install, use an https reverse proxy that forwards `Host` and `X-Forwarded-Proto`.
 
 [Import from Uptime Kuma](docs/kuma-import.md) · [API reference](API.md) · [Roadmap](ROADMAP.md)
 
-## License
+## license
 
-Uppies is licensed under the [MIT License](LICENSE).
+uppies is licensed under the [mit License](LICENSE).

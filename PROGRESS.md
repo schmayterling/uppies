@@ -15,12 +15,24 @@ timeline view and public status pages for several projects from one install.
 go build ./... && go vet ./... && go test -race ./...
 ```
 
-Last run: 2026-12-05, build, vet and race tests passed for schema 38.
+Last run: 2026-12-17, build, vet and race tests passed for schema 43.
 
 ## Done and verified
 
 Each line names how it was verified.
 
+- The DANE test resolver reserves TCP and UDP on one loopback port before it serves either transport. On 2026-12-30 (+08:00), three of six runs failed in setup before this change. All six passed afterward, as did 25 runs of `go test -race -run '^TestRunHTTPWithDANE$' ./internal/check`. The assertions and timeouts are unchanged.
+
+- Public incident history now includes maintenance on the global and project timelines and calendars. Windows appear on their start day and keep their own count. Canceled windows stay private. The project status page moves a window from planned work to recent history when it ends.
+- `TestPublicMaintenanceHistory` checks dates, scope, updates and visibility. `TestMixedHistoryCursorTies` checks both preview limits and paging when both kinds start together. `TestHistoryAcrossTheDateLine` checks project years when the visitor is 26 hours behind.
+- Login, OIDC, and password reset limits keep active entries when the table fills. Untracked keys wait for an expiry. Password verification stops waiting for a slot when its request ends. On 2026-12-30 (+08:00), the live-capacity regression failed before the fix and passed afterward. The limiter, password, API token, and rate limit tests passed with `-race`.
+
+- Schema 43 records when a scheduled maintenance window was canceled. The original dates, scope and updates stay in admin history. `TestCancelScheduledMaintenanceKeepsHistory` checks that the public notice disappears. `TestDatabaseBackendWorkflow` checks that a canceled window never pauses its monitors. API clients opt in with `{"cancel_scheduled":true}` on `/end`.
+
+- Viewers can see monitor names, categories and outages. Only admins and editors see targets and raw check errors. `TestRoleAuthorizationAndViewerReadOnlyUI` checks the overview, monitor list, monitor detail, status page and timeline with distinct errors for the first and latest failed checks.
+
+- Schema 39 adds Docker and Podman monitors (issue 56). Operators configure engine aliases so monitor writers cannot select arbitrary sockets or URLs. Fixture tests cover inspection, connection reuse, socket isolation, timeouts and redaction. Form and API tests passed. SQLite and Turso SQLite upgrades from version 38 preserved all 15 demo monitors and 3,757 checks in each database.
+- Docker 26.1.5 and Podman 5.4.2 on Debian 13 passed 56 scheduled checks over Unix sockets and local TCP and HTTPS relays. The checks covered independent health changes, pause, stop, restart, removal, replacement and a certificate hostname mismatch. The monitor status and saved check agreed in each case.
 - Schema 38 adds group monitors (issue 8). A group combines the confirmed states of its members, and a monitor can belong to several groups. With the `any` rule the group is down when any counted member is down, and with `all` only when every counted member is down. Paused members and members still unknown are not counted, and a group with no counted member records nothing. The check's latency is the slowest up member's last latency, and its error names the down members. Groups cannot contain groups, and changing a group to another kind clears its members. The form has a members list and a "group is down when" select, and the API has `member_ids` and `group_rule`. Verified by engine tests for each rule and the error text, form and API tests, each new rule seen failing when broken, the backend workflow on fresh SQLite, Turso SQLite, PostgreSQL 18, MariaDB 11.4 and TursoPG, and a populated schema 37 to 38 upgrade of the demo data on all five, which kept 15 monitors and every check and then saved a new group with members.
 - Schema 37 lets an https HTTP monitor validate its certificate with DANE (issue 22). With the "validate with dane" switch or the API's `dane` field on, the check asks the first nameserver in `/etc/resolv.conf` for the `_<port>._tcp.<host>` TLSA records and trusts them only when the answer has the AD flag. A certificate passes only by matching a record under the RFC 7671 rules, even when no public CA signed it. The check still records the certificate's expiry. DANE refuses http:// targets, other kinds and ignoring TLS errors, and a kind change clears it. Verified by check tests against a fake DNS server and a TLS server with a test CA, form and API tests, each new branch seen failing when broken, the backend workflow on fresh SQLite, Turso SQLite, PostgreSQL 18, MariaDB 11.4 and TursoPG, and a populated schema 36 to 37 upgrade of the demo data on all five.
 - Pull requests and pushes to `main` run `go build ./... && go vet ./... && go test -race ./...` in `.github/workflows/test.yml` (issue 23), with PostgreSQL 18 and MariaDB 11.4 service containers so `TestDatabaseBackendWorkflow` covers those backends too. TursoPG still needs a local run. Verified by actionlint 1.7.12, zizmor with no findings, pinned SHAs checked against the tags, and the workflow passing on its own pull request.
@@ -151,7 +163,7 @@ Each line names how it was verified.
   - Checked in Chromium and WebKit: a drag inside a category, into another category and of a whole category, each saved and still there after a reload.
 - Round 13 (2026-11-23). Schema version 17.
   - Categories belong to each status page (`page_categories`, and `category` on `page_monitors`). There are no global categories, and a monitor has none of its own. The list of all monitors is flat and ordered by dragging.
-  - The editor is its own page, `/admin/projects/<id>/editor`: the left third holds the page's heading and every control, the right two thirds are the preview from the top of the window to the bottom. It arranges monitors and categories by dragging or with arrows, adds and removes categories, and sends the whole arrangement as ordered `item` fields (`c:<category>`, `m:<id>`) with at most one change.
+  - The editor is its own page, `/admin/status-pages/<id>/editor`: the left third holds the page's heading and every control, the right two thirds are the preview from the top of the window to the bottom. It arranges monitors and categories by dragging or with arrows, adds and removes categories, and sends the whole arrangement as ordered `item` fields (`c:<category>`, `m:<id>`) with at most one change.
   - 88x31 badges are general: `/s/<slug>/88x31.svg` for a status page and `/s/<slug>/monitors/<id>/88x31.svg` for a component, with `show=status|uptime` (and `p50|p90|p95|p99` for a component), `days=`, `theme=light` and `label=`. The pixel font covers the lowercase alphabet. `p90.svg`, `p95.svg` and `p99.svg` still work.
   - mstack ui pass. Read in full: `runtime/ui.md`, `runtime/ui-checks.md`, `design/README.md`, `design/BRIEF.md`, `design/corrections.md`, `design/polish/rules.md`, `design/polish/checklist.md`, `design/critique/rules.md`. Not read: the rest of `design/` (about 3.7 MB: taste, slop, variants, personality, references, micro, motion and more). `design/SKILL.md` does not exist.
   - Ran `design/critique/_tools/check.mjs` on five public and eight admin pages (admin through a local proxy that adds the session cookie), and `lint-literals.sh` on the styles (0 literals to fix). Fixed from its findings: hover feedback sits inside `(hover: hover)`, tooltips stay outside on purpose. Section headings on public pages step up to a named 20px. Group labels and field labels differ from the text under them. Two font weights per screen instead of three. Five type sizes on the status page instead of six. Running text is capped at 75 characters. Touch screens get 16px form text. Every page has a description and a favicon. The top bar's brand and links share a size. The interface says "status page" where it said "project".
@@ -164,6 +176,7 @@ Each line names how it was verified.
 
 ## Done but not verified
 
+- The schema 38 to 39 upgrade on a live TursoPG database still needs verification.
 - Round 11 in a browser covered the editor, autosave on one settings field, and that the monitors and alerts pages open. Not driven in a browser: making a category, the alert channel boxes on the monitor form, moving status pages, autosave on the appearance, instance and monitor forms.
 - The editor's drag reorder has no touch support. The arrows work everywhere.
 - The monitors page can only be rearranged by dragging with a mouse: there are no arrows there and no touch support. A monitor's category can still be set in its settings.
@@ -178,6 +191,7 @@ Each line names how it was verified.
 
 ## Decisions
 
+- 2026-12-15. Container monitors reuse connections per HTTP origin or configured Unix socket. Each check still requests a fresh inspection. All Unix requests use the same HTTP host, so sharing one transport across sockets could report the wrong engine's state.
 - 2026-11-22: Go, embedded SQLite through `modernc.org/sqlite` (no cgo), server-rendered pages. Chosen by the user. Rejected: TypeScript on Bun or Node.js, Rust, a single-page app.
 - 2026-11-22: SQLite stays the default database. PostgreSQL is the only planned second backend. Turso and KineDB were considered and set aside: Turso's embedded engine is not at 1.0, Turso Cloud would add a network service, and KineDB is not publicly available.
 - 2026-11-22: One goroutine per monitor in place of a shared time-ordered queue. It is simpler, and the expected size is 5 to 200 monitors.
@@ -217,7 +231,7 @@ Each line names how it was verified.
 - 2026-11-23: The incident history shows one calendar year at a time, in the project's timezone.
 - 2026-11-23: Look settings that a form does not send keep their value, so older forms and scripts still save.
 
-- 2026-11-23: There are no roles. Every account can manage everything. Roles wait for a real need.
+- 2026-11-23 (superseded by PR #47): There are no roles. Every account can manage everything. Roles wait for a real need.
 - 2026-11-23: Maintenance windows stay on each status page's own page, because a window belongs to one status page.
 - 2026-11-23: The sidebar's width is the one animated size in the app. Everything else animates only opacity, colour and scale.
 - 2026-11-23: A measurement taken in a background browser tab can show a transition's start value, because the tab draws no frames. Finish the animations before reading sizes.
@@ -234,6 +248,7 @@ Each line names how it was verified.
 
 ## Do not repeat
 
+- Go's default transport limits TLS handshakes to 10 seconds. An 11-second container check against a stalled handshake must report `no answer within 11s`. Keep transport timeouts above the 60-second monitor limit.
 - Do not put the raw check error into text that can become public. A test caught this once (`TestStatusPageShowsOnlyWhatIsPublic`).
 - `sqlite3 .lint fkey-indexes` reports `daily_rollups(monitor_id)` and `incident_monitors(incident_id)` as unindexed. Both are the leading column of a WITHOUT ROWID primary key, so the report is a false positive.
 - Do not undo a temporary test edit with `git checkout <file>` while that file has other uncommitted changes. It discarded a new migration once. Copy the file aside and copy it back.

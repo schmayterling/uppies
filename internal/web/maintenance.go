@@ -104,7 +104,7 @@ func (s *Server) maintenanceWindowPage(r *http.Request) (maintenanceWindowPage, 
 	page := maintenanceWindowPage{
 		Chrome: s.adminChrome(r, window.Title), Project: project, Zone: zone, Before: before,
 		Window: maintenanceView{MaintenanceWindow: window, Running: window.RunningAt(nowMs), Updates: updates},
-		Ended:  !window.UntilFurtherNotice && window.EndsAtMs <= nowMs,
+		Ended:  window.CanceledAtMs.Valid || (!window.UntilFurtherNotice && window.EndsAtMs <= nowMs),
 	}
 	if len(updates) > timelinePageSize {
 		page.Window.Updates = updates[:timelinePageSize]
@@ -136,7 +136,8 @@ func (s *Server) handleMaintenanceWindow(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleEndMaintenance(w http.ResponseWriter, r *http.Request) {
 	projectID, windowID, err := maintenanceAdminIDs(r)
 	if err == nil {
-		err = s.store.EndMaintenanceWindow(r.Context(), projectID, windowID, s.now().UnixMilli())
+		cancelScheduled := r.PostFormValue("cancel_scheduled") == "1"
+		err = s.store.EndMaintenanceWindow(r.Context(), projectID, windowID, s.now().UnixMilli(), cancelScheduled)
 	}
 	if errors.Is(err, store.ErrMaintenanceNotStarted) {
 		http.Error(w, "this window has not started.", http.StatusConflict)
@@ -147,7 +148,7 @@ func (s *Server) handleEndMaintenance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, fmt.Sprintf("/admin/projects/%d/maintenance/%d", projectID, windowID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d/maintenance/%d", rolePrefixFromPath(r.URL.Path), projectID, windowID), http.StatusSeeOther)
 }
 
 // handleEditMaintenanceUpdate saves new text for an earlier update. The form
@@ -182,7 +183,7 @@ func (s *Server) handleEditMaintenanceUpdate(w http.ResponseWriter, r *http.Requ
 		s.fail(w, r, err)
 		return
 	}
-	back := fmt.Sprintf("/admin/projects/%d/maintenance/%d", projectID, windowID)
+	back := fmt.Sprintf("%s/status-pages/%d/maintenance/%d", rolePrefixFromPath(r.URL.Path), projectID, windowID)
 	if before, err := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64); err == nil && before > 0 {
 		back += fmt.Sprintf("?before=%d", before)
 	}
@@ -214,5 +215,5 @@ func (s *Server) handleAddMaintenanceUpdate(w http.ResponseWriter, r *http.Reque
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/admin/projects/%d/maintenance/%d#updates-heading", projectID, windowID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d/maintenance/%d#updates-heading", rolePrefixFromPath(r.URL.Path), projectID, windowID), http.StatusSeeOther)
 }

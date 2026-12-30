@@ -26,7 +26,7 @@ func TestTheNewIncidentFormRefusesARepeatedMonitor(t *testing.T) {
 		t.Fatal(err)
 	}
 	repeated := strconv.FormatInt(monitorID, 10)
-	path := fmt.Sprintf("/admin/projects/%d/incidents", projectID)
+	path := fmt.Sprintf("/admin/status-pages/%d/incidents", projectID)
 	form := url.Values{
 		"title": {"Test"}, "impact": {"minor"}, "status": {"investigating"}, "message": {"Test"},
 		"action": {"draft"}, "monitor": {repeated, repeated},

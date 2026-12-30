@@ -50,6 +50,28 @@ type monitorFormPage struct {
 	Badge badgeBuilder
 }
 
+// monitorView is the restricted projection of a monitor shown to viewers.
+// Keep configuration, credentials, raw errors and other editor-only fields out.
+type monitorView struct {
+	Name string
+}
+
+type monitorViewProject struct {
+	ID   int64
+	Name string
+}
+
+// monitorViewPage is the restricted data shown to viewers.
+type monitorViewPage struct {
+	Chrome   chrome
+	Monitor  monitorView
+	Pages    []monitorViewProject
+	State    string
+	Word     string
+	Detail   monitorDetail
+	Lookback int
+}
+
 // badgeBuilder holds the choices of the badge form and the address they give.
 type badgeBuilder struct {
 	Kinds    []string
@@ -214,7 +236,7 @@ func (s *Server) handleNewMonitorForm(w http.ResponseWriter, r *http.Request) {
 
 // handleNewMonitorOnPage keeps the old address of the form working.
 func (s *Server) handleNewMonitorOnPage(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, "/admin/monitors/new?page="+r.PathValue("id"), http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/monitors/new")+"?page="+r.PathValue("id"), http.StatusFound)
 }
 
 func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
@@ -264,11 +286,11 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case m.Kind == check.KindPush:
 		// Go to the monitor's page, which shows the address the job must call.
-		http.Redirect(w, r, fmt.Sprintf("/admin/monitors/%d#pane-settings", monitorID), http.StatusSeeOther)
+		http.Redirect(w, r, fmt.Sprintf("%s/monitors/%d#pane-settings", rolePrefixFromPath(r.URL.Path), monitorID), http.StatusSeeOther)
 	case placeOn > 0:
-		http.Redirect(w, r, fmt.Sprintf("/admin/projects/%d", placeOn), http.StatusSeeOther)
+		http.Redirect(w, r, fmt.Sprintf("%s/status-pages/%d", rolePrefixFromPath(r.URL.Path), placeOn), http.StatusSeeOther)
 	default:
-		http.Redirect(w, r, "/admin/monitors", http.StatusSeeOther)
+		http.Redirect(w, r, rolePath(r, "/monitors"), http.StatusSeeOther)
 	}
 }
 
@@ -313,6 +335,41 @@ func (s *Server) handleEditMonitorForm(w http.ResponseWriter, r *http.Request) {
 	s.renderMonitorForm(w, r, http.StatusOK, page)
 }
 
+// handleMonitorAccess gives viewers a status-only monitor detail, while
+// administrators and editors keep the full monitor editor.
+func (s *Server) handleMonitorAccess(w http.ResponseWriter, r *http.Request) {
+	account, ok := requestAccount(r)
+	if !ok {
+		s.fail(w, r, store.ErrNotFound)
+		return
+	}
+	if account.user.Role != store.RoleViewer {
+		s.handleEditMonitorForm(w, r)
+		return
+	}
+	monitor, err := s.pathMonitor(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	overview := monitorFormPage{Chrome: s.adminChrome(r, "monitor"), Monitor: monitor}
+	if err := s.monitorOverview(r, &overview); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	page := monitorViewPage{
+		Chrome:  overview.Chrome,
+		Monitor: monitorView{Name: overview.Monitor.Name},
+		State:   overview.State, Word: overview.Word, Detail: overview.Detail,
+		Lookback: overview.Lookback,
+	}
+	for _, project := range overview.Pages {
+		page.Pages = append(page.Pages, monitorViewProject{ID: project.ID, Name: project.Name})
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.render(w, r, http.StatusOK, "monitor_view.html", page)
+}
+
 func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 	current, err := s.pathMonitor(r)
 	if err != nil {
@@ -351,7 +408,7 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, fmt.Sprintf("/admin/monitors/%d?saved=1#pane-settings", m.ID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/monitors/%d?saved=1#pane-settings", rolePrefixFromPath(r.URL.Path), m.ID), http.StatusSeeOther)
 }
 
 func (s *Server) handleDeleteMonitor(w http.ResponseWriter, r *http.Request) {
@@ -365,7 +422,7 @@ func (s *Server) handleDeleteMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.monitorsChanged()
-	http.Redirect(w, r, "/admin/monitors", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/monitors"), http.StatusSeeOther)
 }
 
 // monitorsPage is the data of monitors.html: every monitor of the install, in the admin's order.
@@ -450,5 +507,5 @@ func (s *Server) handleOrderMonitors(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/monitors", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/monitors"), http.StatusSeeOther)
 }

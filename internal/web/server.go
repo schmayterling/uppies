@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"uppies/internal/alert"
+	"uppies/internal/identity"
 	"uppies/internal/store"
 )
 
@@ -38,31 +40,67 @@ type Server struct {
 	log   *slog.Logger
 	// monitorsChanged tells the check engine that monitors were added, edited or removed.
 	monitorsChanged func()
-	// mailer sends test emails. It is nil when no SMTP server is configured.
-	mailer    *alert.Mailer
-	pages     map[string]*template.Template
-	appCSS    []byte
-	logins    *loginLimiter
-	now       func() time.Time
-	startedAt time.Time
+	// mailer sends alert and password-reset emails. It is nil when SMTP is not configured.
+	mailer                     *alert.Mailer
+	pages                      map[string]*template.Template
+	appCSS                     []byte
+	loginAttempts              *attemptLimiter
+	userLoginAttempts          *attemptLimiter
+	oidcStarts                 *attemptLimiter
+	resetAttempts              *attemptLimiter
+	oidc                       identity.Provider
+	oidcAllowedDomainsOverride string
+	publicURL                  string
+	now                        func() time.Time
+	startedAt                  time.Time
+}
+
+// Options contains optional web-server integrations.
+type Options struct {
+	OIDC               identity.Provider
+	OIDCAllowedDomains string
+	PublicURL          string
 }
 
 // New builds the server. monitorsChanged is called after every monitor
 // change. mailer may be nil.
 func New(st *store.Store, log *slog.Logger, monitorsChanged func(), mailer *alert.Mailer) (*Server, error) {
+	return NewWithOptions(st, log, monitorsChanged, mailer, Options{})
+}
+
+// NewWithOptions builds the server with optional integrations.
+func NewWithOptions(st *store.Store, log *slog.Logger, monitorsChanged func(), mailer *alert.Mailer, options Options) (*Server, error) {
+	allowedDomainsOverride := ""
+	if options.OIDCAllowedDomains != "" {
+		var err error
+		allowedDomainsOverride, err = normalizeOIDCAllowedDomains(options.OIDCAllowedDomains)
+		if err != nil {
+			return nil, fmt.Errorf("invalid OIDC allowed domains: %w", err)
+		}
+	}
+	publicURL, err := normalizePublicURL(options.PublicURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid public URL: %w", err)
+	}
 	s := &Server{
-		store:           st,
-		log:             log,
-		monitorsChanged: monitorsChanged,
-		mailer:          mailer,
-		pages:           make(map[string]*template.Template),
-		logins:          newLoginLimiter(),
-		now:             time.Now,
-		startedAt:       time.Now(),
+		store:                      st,
+		log:                        log,
+		monitorsChanged:            monitorsChanged,
+		mailer:                     mailer,
+		oidc:                       options.OIDC,
+		oidcAllowedDomainsOverride: allowedDomainsOverride,
+		publicURL:                  publicURL,
+		pages:                      make(map[string]*template.Template),
+		loginAttempts:              newAttemptLimiter(maxLoginFailures),
+		userLoginAttempts:          newAttemptLimiter(maxUserLoginFailures),
+		oidcStarts:                 newAttemptLimiter(maxOIDCStarts),
+		resetAttempts:              newAttemptLimiter(maxPasswordResetAttempts),
+		now:                        time.Now,
+		startedAt:                  time.Now(),
 	}
 	names := []string{
-		"index.html", "index_incidents_archive.html", "status.html", "error.html", "setup.html", "login.html", "dashboard.html",
-		"project.html", "monitor_form.html", "incident_new.html", "incident.html", "settings.html", "history.html", "monitor.html", "alerts.html", "monitors.html", "maintenance.html", "maintenance_history.html", "editor.html", "projects.html", "appearance.html", "instance.html", "users.html", "api_tokens.html",
+		"index.html", "index_incidents_archive.html", "status.html", "error.html", "setup.html", "login.html", "reset_password.html", "dashboard.html",
+		"project.html", "monitor_form.html", "monitor_view.html", "incident_new.html", "incident.html", "settings.html", "history.html", "monitor.html", "alerts.html", "monitors.html", "maintenance.html", "maintenance_history.html", "editor.html", "projects.html", "appearance.html", "instance.html", "users.html", "profile.html", "api_tokens.html",
 	}
 	icons, err := staticFiles.ReadFile("static/icons.svg")
 	if err != nil {
@@ -118,7 +156,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 
-	// Public entry points. Everything else below requires a signed-in admin.
+	// Public entry points.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -147,18 +185,33 @@ func (s *Server) Handler() (http.Handler, error) {
 	// A push monitor's job reports in here. The token in the path is the credential.
 	mux.HandleFunc("GET /push/{token}", s.handlePush)
 	mux.HandleFunc("POST /push/{token}", s.handlePush)
+	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/overview", http.StatusMovedPermanently)
+	})
 	mux.HandleFunc("GET /admin/setup", s.handleSetupForm)
 	mux.HandleFunc("POST /admin/setup", s.handleSetup)
 	mux.HandleFunc("GET /admin/login", s.handleLoginForm)
 	mux.HandleFunc("POST /admin/login", s.handleLogin)
+	mux.HandleFunc("GET /admin/reset-password", s.handleResetPasswordForm)
+	mux.HandleFunc("POST /admin/reset-password", s.handleResetPassword)
+	mux.HandleFunc("POST /auth/oidc/start", s.handleOIDCStart)
+	mux.HandleFunc("GET /auth/oidc/callback", s.handleOIDCCallback)
 
 	admin := func(pattern string, handler http.HandlerFunc) {
 		mux.Handle(pattern, s.requireAdmin(handler))
 	}
-	admin("POST /admin/logout", s.handleLogout)
-	admin("GET /admin", s.handleDashboard)
-	admin("GET /admin/appearance", s.handleAppearance)
-	admin("POST /admin/appearance", s.handleSaveAppearance)
+	signedIn := func(pattern string, handler http.HandlerFunc) {
+		mux.Handle(pattern, s.requireSignedIn(handler))
+	}
+	monitorReader := func(pattern string, handler http.HandlerFunc) {
+		mux.Handle(pattern, s.requireMonitorReader(handler))
+	}
+	monitorEditor := func(pattern string, handler http.HandlerFunc) {
+		mux.Handle(pattern, s.requireMonitorEditor(handler))
+	}
+	signedIn("POST /admin/logout", s.handleLogout)
+	signedIn("GET /overview", s.handleDashboard)
+	admin("POST /admin/appearance/site", s.handleSaveSiteAppearance)
 	admin("POST /admin/appearance/sign-in", s.handleSaveSignInPage)
 	admin("POST /admin/appearance/favicon", s.handleSaveFavicon)
 	admin("POST /admin/appearance/logo", s.handleSaveLogo)
@@ -166,51 +219,85 @@ func (s *Server) Handler() (http.Handler, error) {
 	admin("POST /admin/instance", s.handleSaveInstance)
 	admin("GET /admin/users", s.handleUsers)
 	admin("POST /admin/users", s.handleCreateUser)
-	admin("POST /admin/users/password", s.handleChangePassword)
+	admin("POST /admin/users/{id}", s.handleUpdateUser)
 	admin("POST /admin/users/{id}/delete", s.handleDeleteUser)
+	admin("POST /admin/users/{id}/password", s.handleAdminSetPassword)
+	admin("POST /admin/users/{id}/reset", s.handleSendPasswordReset)
+	signedIn("GET /admin/profile", s.handleProfile)
+	signedIn("POST /admin/profile", s.handleUpdateProfile)
+	signedIn("POST /admin/profile/password", s.handleChangePassword)
+	signedIn("POST /admin/profile/delete", s.handleDeleteOwnUser)
+	signedIn("POST /admin/auth/oidc/link", s.handleOIDCLinkStart)
+	signedIn("POST /admin/auth/oidc/unlink", s.handleOIDCUnlink)
+	for _, profileRoute := range []struct {
+		prefix string
+		role   string
+	}{
+		{prefix: "/editor", role: store.RoleEditor},
+		{prefix: "/viewer", role: store.RoleViewer},
+	} {
+		registerProfile := func(pattern string, handler http.HandlerFunc) {
+			mux.Handle(pattern, s.requireRoles(handler, profileRoute.role))
+		}
+		profile := profileRoute.prefix + "/profile"
+		registerProfile("GET "+profile, s.handleProfile)
+		registerProfile("POST "+profile, s.handleUpdateProfile)
+		registerProfile("POST "+profile+"/password", s.handleChangePassword)
+		registerProfile("POST "+profile+"/delete", s.handleDeleteOwnUser)
+		registerProfile("POST "+profileRoute.prefix+"/auth/oidc/link", s.handleOIDCLinkStart)
+		registerProfile("POST "+profileRoute.prefix+"/auth/oidc/unlink", s.handleOIDCUnlink)
+	}
 	admin("GET /admin/api-tokens", s.handleAPITokens)
 	admin("POST /admin/api-tokens", s.handleCreateAPIToken)
 	admin("GET /admin/api-tokens/{id}", s.handleAPIToken)
 	admin("POST /admin/api-tokens/{id}/permissions", s.handleAPITokenPermissions)
 	admin("POST /admin/api-tokens/{id}/revoke", s.handleRevokeAPIToken)
-	admin("GET /admin/projects", s.handleProjects)
-	admin("POST /admin/projects", s.handleCreateProject)
-	admin("POST /admin/projects/order", s.handleOrderProjects)
-	admin("GET /admin/projects/{id}", s.handleProject)
-	admin("GET /admin/projects/{id}/editor", s.handleEditor)
-	admin("POST /admin/projects/{id}/delete", s.handleDeleteProject)
-	admin("POST /admin/projects/{id}/placements", s.handleSavePlacements)
-	admin("POST /admin/projects/{id}/look", s.handleSaveLook)
-	admin("GET /admin/projects/{id}/maintenance", s.handleMaintenanceHistory)
-	admin("POST /admin/projects/{id}/maintenance", s.handleCreateMaintenance)
-	admin("GET /admin/projects/{id}/maintenance/{window}", s.handleMaintenanceWindow)
-	admin("POST /admin/projects/{id}/maintenance/{window}/end", s.handleEndMaintenance)
-	admin("POST /admin/projects/{id}/maintenance/{window}/updates", s.handleAddMaintenanceUpdate)
-	admin("POST /admin/projects/{id}/maintenance/{window}/updates/{update}/edit", s.handleEditMaintenanceUpdate)
-	admin("POST /admin/projects/{id}/maintenance/{window}/delete", s.handleDeleteMaintenance)
-	admin("GET /admin/projects/{id}/settings", s.handleSettings)
-	admin("POST /admin/projects/{id}/settings", s.handleUpdateSettings)
-	admin("POST /admin/projects/{id}/images", s.handleUpdateImages)
-	admin("GET /admin/alerts", s.handleAlerts)
-	admin("POST /admin/alerts", s.handleCreateChannel)
-	admin("POST /admin/alerts/{channel}/body", s.handleUpdateWebhookBody)
-	admin("POST /admin/alerts/{channel}/delete", s.handleDeleteChannel)
-	admin("POST /admin/alerts/{channel}/test", s.handleTestChannel)
-	admin("GET /admin/projects/{id}/monitors/new", s.handleNewMonitorOnPage)
-	admin("GET /admin/monitors", s.handleMonitors)
-	admin("GET /admin/monitors/new", s.handleNewMonitorForm)
-	admin("POST /admin/monitors", s.handleCreateMonitor)
-	admin("POST /admin/monitors/order", s.handleOrderMonitors)
-	admin("GET /admin/monitors/{id}", s.handleEditMonitorForm)
-	admin("POST /admin/monitors/{id}", s.handleUpdateMonitor)
-	admin("POST /admin/monitors/{id}/delete", s.handleDeleteMonitor)
-	admin("GET /admin/projects/{id}/incidents/new", s.handleNewIncidentForm)
-	admin("POST /admin/projects/{id}/incidents", s.handleCreateIncident)
-	admin("GET /admin/incidents/{id}", s.handleIncident)
-	admin("POST /admin/incidents/{id}/updates", s.handleAddIncidentUpdate)
-	admin("POST /admin/incidents/{id}/updates/{update}/edit", s.handleEditIncidentUpdate)
-	admin("POST /admin/incidents/{id}/publish", s.handlePublishIncident)
-	admin("POST /admin/incidents/{id}/delete", s.handleDeleteIncident)
+	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
+		monitorReader("GET "+prefix+"/status-pages", s.handleProjects)
+		monitorEditor("POST "+prefix+"/status-pages", s.handleCreateProject)
+		monitorEditor("POST "+prefix+"/status-pages/order", s.handleOrderProjects)
+		monitorReader("GET "+prefix+"/status-pages/{id}", s.handleProject)
+		monitorEditor("GET "+prefix+"/status-pages/{id}/editor", s.handleEditor)
+		monitorEditor("POST "+prefix+"/status-pages/{id}/delete", s.handleDeleteProject)
+		monitorEditor("POST "+prefix+"/status-pages/{id}/placements", s.handleSavePlacements)
+		monitorEditor("POST "+prefix+"/status-pages/{id}/look", s.handleSaveLook)
+		monitorReader("GET "+prefix+"/status-pages/{id}/maintenance", s.handleMaintenanceHistory)
+		monitorEditor("POST "+prefix+"/status-pages/{id}/maintenance", s.handleCreateMaintenance)
+		monitorReader("GET "+prefix+"/status-pages/{id}/maintenance/{window}", s.handleMaintenanceWindow)
+		monitorEditor("POST "+prefix+"/status-pages/{id}/maintenance/{window}/end", s.handleEndMaintenance)
+		monitorEditor("POST "+prefix+"/status-pages/{id}/maintenance/{window}/updates", s.handleAddMaintenanceUpdate)
+		monitorEditor("POST "+prefix+"/status-pages/{id}/maintenance/{window}/updates/{update}/edit", s.handleEditMaintenanceUpdate)
+		monitorEditor("POST "+prefix+"/status-pages/{id}/maintenance/{window}/delete", s.handleDeleteMaintenance)
+		monitorEditor("GET "+prefix+"/status-pages/{id}/settings", s.handleSettings)
+		monitorEditor("POST "+prefix+"/status-pages/{id}/settings", s.handleUpdateSettings)
+		monitorEditor("POST "+prefix+"/status-pages/{id}/images", s.handleUpdateImages)
+		monitorEditor("GET "+prefix+"/status-pages/{id}/monitors/new", s.handleNewMonitorOnPage)
+		monitorEditor("GET "+prefix+"/status-pages/{id}/incidents/new", s.handleNewIncidentForm)
+		monitorEditor("POST "+prefix+"/status-pages/{id}/incidents", s.handleCreateIncident)
+		signedIn("GET "+prefix+"/appearance", s.handleAppearance)
+		signedIn("POST "+prefix+"/appearance/preferences", s.handleSaveUserAppearance)
+	}
+	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
+		monitorReader("GET "+prefix+"/alerts", s.handleAlerts)
+		monitorEditor("POST "+prefix+"/alerts", s.handleCreateChannel)
+		monitorEditor("POST "+prefix+"/alerts/{channel}/body", s.handleUpdateWebhookBody)
+		monitorEditor("POST "+prefix+"/alerts/{channel}/delete", s.handleDeleteChannel)
+		monitorEditor("POST "+prefix+"/alerts/{channel}/test", s.handleTestChannel)
+	}
+	for _, prefix := range []string{"/admin", "/editor", "/viewer"} {
+		monitorReader("GET "+prefix+"/monitors", s.handleMonitors)
+		monitorEditor("GET "+prefix+"/monitors/new", s.handleNewMonitorForm)
+		monitorEditor("POST "+prefix+"/monitors", s.handleCreateMonitor)
+		monitorEditor("POST "+prefix+"/monitors/order", s.handleOrderMonitors)
+		monitorReader("GET "+prefix+"/monitors/{id}", s.handleMonitorAccess)
+		monitorEditor("POST "+prefix+"/monitors/{id}", s.handleUpdateMonitor)
+		monitorEditor("POST "+prefix+"/monitors/{id}/delete", s.handleDeleteMonitor)
+	}
+	monitorReader("GET /admin/incidents/{id}", s.handleIncident)
+	monitorEditor("POST /admin/incidents/{id}/updates", s.handleAddIncidentUpdate)
+	monitorEditor("POST /admin/incidents/{id}/updates/{update}/edit", s.handleEditIncidentUpdate)
+	monitorEditor("POST /admin/incidents/{id}/publish", s.handlePublishIncident)
+	monitorEditor("POST /admin/incidents/{id}/delete", s.handleDeleteIncident)
 
 	s.registerAPI(mux)
 	crossOrigin := http.NewCrossOriginProtection()
@@ -224,7 +311,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	}))
 	// Scheduled jobs are not browsers, and the token already proves who calls.
 	crossOrigin.AddInsecureBypassPattern("POST /push/{token}")
-	return crossOrigin.Handler(securityHeaders(limitBody(mux))), nil
+	return crossOrigin.Handler(securityHeaders(limitBody(s.roleResourceAliases(mux, "monitors", "projects", "status-pages", "alerts", "appearance")))), nil
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -233,7 +320,8 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
-		if r.URL.Path == "/admin" || strings.HasPrefix(r.URL.Path, "/admin/") {
+		if r.URL.Path == "/admin" || r.URL.Path == "/overview" || strings.HasPrefix(r.URL.Path, "/admin/") ||
+			strings.HasPrefix(r.URL.Path, "/editor/") || strings.HasPrefix(r.URL.Path, "/viewer/") {
 			h.Set("X-Robots-Tag", "noindex")
 		}
 		next.ServeHTTP(w, r)
@@ -311,6 +399,10 @@ func pathID(r *http.Request) (int64, error) {
 type chrome struct {
 	Title string
 	Admin bool // show the admin navigation
+	Role  string
+	// RolePrefix and ProfilePath keep profile URLs in the signed-in user's namespace.
+	RolePrefix  string
+	ProfilePath string
 	// Auth marks the pages that centre one card on the screen: sign-in, setup,
 	// the public list and errors.
 	Auth bool

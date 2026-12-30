@@ -1,0 +1,323 @@
+package web
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"uppies/internal/store"
+)
+
+const (
+	oidcStateCookie   = "uppies_oidc_state"
+	oidcStateLifetime = 10 * time.Minute
+)
+
+func randomOIDCToken() (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
+	if s.oidc == nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.startOIDCFlow(w, r, 0, safeLocalRedirect(r.URL.Query().Get("next")))
+}
+
+func (s *Server) handleOIDCLinkStart(w http.ResponseWriter, r *http.Request) {
+	if s.oidc == nil {
+		http.NotFound(w, r)
+		return
+	}
+	userID, _, ok, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !ok {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	profile, err := s.profilePathForUserID(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	client := clientAddress(r)
+	now := s.now()
+	if s.loginAttempts.blocked(client, now) {
+		w.Header().Set("Retry-After", "300")
+		http.Redirect(w, r, profile+"?oidc=limited", http.StatusSeeOther)
+		return
+	}
+	passwordHash, err := s.store.PasswordHashByID(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if passwordHash == store.OIDCPasswordDisabledHash {
+		http.Redirect(w, r, profile+"?oidc=password", http.StatusSeeOther)
+		return
+	}
+	matches, err := verifyRequestPassword(r.Context(), passwordHash, r.PostForm.Get("current"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !matches {
+		s.loginAttempts.recordAttempt(client, now)
+		http.Redirect(w, r, profile+"?oidc=password", http.StatusSeeOther)
+		return
+	}
+	s.startOIDCFlow(w, r, userID, profile)
+}
+
+func (s *Server) startOIDCFlow(w http.ResponseWriter, r *http.Request, userID int64, returnTo string) {
+	now := s.now()
+	client := clientAddress(r)
+	if s.oidcStarts.blocked(client, now) {
+		w.Header().Set("Retry-After", "300")
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "too many single sign-on attempts. wait five minutes and try again.", http.StatusTooManyRequests)
+		return
+	}
+	s.oidcStarts.recordAttempt(client, now)
+	state, err := randomOIDCToken()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	nonce, err := randomOIDCToken()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	verifier, err := randomOIDCToken()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	authorizationURL, err := s.oidc.AuthorizationURL(r.Context(), state, nonce, verifier, userID != 0)
+	if err != nil {
+		s.log.Error("start OIDC authorization", "error", err)
+		http.Error(w, "single sign-on is temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	expires := now.Add(oidcStateLifetime)
+	transaction := store.OIDCTransaction{
+		Nonce: nonce, Verifier: verifier, UserID: userID,
+		ReturnTo: returnTo, ExpiresAt: expires.UnixMilli(),
+	}
+	if err := s.store.SaveOIDCTransaction(r.Context(), hashToken(state), transaction, now.UnixMilli()); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     oidcStateCookie,
+		Value:    state,
+		Path:     "/auth/oidc/callback",
+		Expires:  expires,
+		MaxAge:   int(oidcStateLifetime.Seconds()),
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+	})
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, authorizationURL, http.StatusSeeOther)
+}
+
+func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if s.oidc == nil {
+		http.NotFound(w, r)
+		return
+	}
+	state := r.URL.Query().Get("state")
+	cookie, cookieErr := r.Cookie(oidcStateCookie)
+	clearOIDCStateCookie(w, r)
+	if state == "" || cookieErr != nil || subtle.ConstantTimeCompare([]byte(state), []byte(cookie.Value)) != 1 {
+		http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusFound)
+		return
+	}
+	transaction, err := s.store.ConsumeOIDCTransaction(r.Context(), hashToken(state), s.now().UnixMilli())
+	if errors.Is(err, store.ErrNotFound) {
+		http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusFound)
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if r.URL.Query().Get("error") != "" || r.URL.Query().Get("code") == "" {
+		s.redirectOIDCFailure(w, r, transaction)
+		return
+	}
+	principal, err := s.oidc.Authenticate(r.Context(), r.URL.Query().Get("code"), transaction.Verifier,
+		transaction.Nonce, transaction.UserID != 0)
+	if err != nil || principal.Issuer != s.oidc.Issuer() || principal.Subject == "" || len(principal.Subject) > 255 {
+		s.redirectOIDCFailure(w, r, transaction)
+		return
+	}
+	allowed, err := s.oidcEmailAllowed(r.Context(), principal.Email, principal.EmailVerified)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !allowed {
+		s.redirectOIDCDomainFailure(w, r, transaction)
+		return
+	}
+	email := ""
+	if principal.EmailVerified && len(principal.Email) <= 320 {
+		email = principal.Email
+	}
+	if transaction.UserID != 0 {
+		err := s.store.LinkOIDCIdentity(r.Context(), transaction.UserID,
+			principal.Issuer, principal.Subject, email, s.now().UnixMilli())
+		if err != nil {
+			s.redirectOIDCFailure(w, r, transaction)
+			return
+		}
+		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "done", "oidc"), http.StatusFound)
+		return
+	}
+	userID, err := s.store.OIDCUser(r.Context(), principal.Issuer, principal.Subject)
+	if errors.Is(err, store.ErrNotFound) {
+		userID, err = s.store.CreateOIDCUser(r.Context(), email,
+			principal.Issuer, principal.Subject, s.now().UnixMilli())
+		if errors.Is(err, store.ErrOIDCIdentityInUse) {
+			// A concurrent callback may have linked the same provider identity.
+			userID, err = s.store.OIDCUser(r.Context(), principal.Issuer, principal.Subject)
+		}
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.startSession(r.Context(), w, r, userID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, safeLocalRedirect(transaction.ReturnTo), http.StatusFound)
+}
+
+func (s *Server) redirectOIDCDomainFailure(w http.ResponseWriter, r *http.Request, transaction store.OIDCTransaction) {
+	if transaction.UserID != 0 {
+		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "oidc", "domain"), http.StatusFound)
+		return
+	}
+	http.Redirect(w, r, "/admin/login?oidc=domain", http.StatusFound)
+}
+
+func (s *Server) redirectOIDCFailure(w http.ResponseWriter, r *http.Request, transaction store.OIDCTransaction) {
+	if transaction.UserID != 0 {
+		http.Redirect(w, r, profileLocation(transaction.ReturnTo, "oidc", "failed"), http.StatusFound)
+		return
+	}
+	http.Redirect(w, r, "/admin/login?oidc=failed", http.StatusFound)
+}
+
+func profileLocation(returnTo, key, value string) string {
+	target := safeLocalRedirect(returnTo)
+	if target == "/admin" || target == "/overview" {
+		target = "/admin/profile"
+	}
+	u, err := url.Parse(target)
+	if err != nil {
+		return "/admin/profile?" + url.Values{key: {value}}.Encode()
+	}
+	query := u.Query()
+	query.Set(key, value)
+	u.RawQuery = query.Encode()
+	return u.String()
+}
+
+func clearOIDCStateCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     oidcStateCookie,
+		Value:    "",
+		Path:     "/auth/oidc/callback",
+		Expires:  time.Unix(1, 0),
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+	})
+}
+
+func (s *Server) handleOIDCUnlink(w http.ResponseWriter, r *http.Request) {
+	if s.oidc == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	userID, _, ok, err := s.sessionUser(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !ok {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	profile, err := s.profilePathForUserID(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	passwordHash, err := s.store.PasswordHashByID(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if passwordHash == store.OIDCPasswordDisabledHash {
+		identities, err := s.store.OIDCIdentities(r.Context(), userID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if len(identities) <= 1 {
+			http.Redirect(w, r, profile+"?oidc=last-login", http.StatusSeeOther)
+			return
+		}
+	}
+	issuer, subject := r.PostForm.Get("issuer"), r.PostForm.Get("subject")
+	if err := s.store.UnlinkOIDCIdentity(r.Context(), userID, issuer, subject); errors.Is(err, store.ErrNotFound) {
+		http.Redirect(w, r, profile, http.StatusSeeOther)
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, profile+"?done=deleted", http.StatusSeeOther)
+}
+
+func safeLocalRedirect(target string) string {
+	if target == "" || len(target) > 2048 || strings.ContainsAny(target, "\r\n\\") {
+		return "/overview"
+	}
+	u, err := url.ParseRequestURI(target)
+	if err != nil || u.IsAbs() || u.Host != "" || u.User != nil || u.Fragment != "" ||
+		!strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") ||
+		strings.ContainsAny(u.Path, "\r\n\\") {
+		return "/overview"
+	}
+	return target
+}

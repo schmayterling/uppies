@@ -17,6 +17,7 @@ type apiMaintenance struct {
 	Title              string     `json:"title"`
 	StartsAt           time.Time  `json:"starts_at"`
 	EndsAt             *time.Time `json:"ends_at"`
+	CanceledAt         *time.Time `json:"canceled_at,omitempty"`
 	UntilFurtherNotice bool       `json:"until_further_notice"`
 	AllMonitors        bool       `json:"all_monitors"`
 	MonitorIDs         []string   `json:"monitor_ids"`
@@ -35,6 +36,10 @@ func maintenanceJSON(m store.MaintenanceWindow) apiMaintenance {
 		at := time.UnixMilli(m.EndsAtMs).UTC()
 		view.EndsAt = &at
 	}
+	if m.CanceledAtMs.Valid {
+		at := time.UnixMilli(m.CanceledAtMs.Int64).UTC()
+		view.CanceledAt = &at
+	}
 	for i, id := range m.MonitorIDs {
 		view.MonitorIDs[i] = strconv.FormatInt(id, 10)
 	}
@@ -50,6 +55,9 @@ type maintenancePatch struct {
 }
 
 func (input maintenancePatch) apply(m *store.MaintenanceWindow, nowMs int64) error {
+	if m.CanceledAtMs.Valid {
+		return &apiProblem{status: http.StatusConflict, Code: "maintenance_canceled", Message: "The maintenance window was canceled."}
+	}
 	creating := m.ID == 0
 	if input.Title != nil {
 		m.Title = strings.TrimSpace(*input.Title)
@@ -191,13 +199,13 @@ func (s *Server) apiEndMaintenance(w http.ResponseWriter, r *http.Request) {
 		s.apiFailure(w, r, err)
 		return
 	}
-	if r.ContentLength != 0 {
-		var empty struct{}
-		if !s.decodeAPIJSON(w, r, &empty) {
-			return
-		}
+	var input struct {
+		CancelScheduled bool `json:"cancel_scheduled"`
 	}
-	if err := s.store.EndMaintenanceWindow(r.Context(), pageID, id, s.now().UnixMilli()); err != nil {
+	if r.ContentLength != 0 && !s.decodeAPIJSON(w, r, &input) {
+		return
+	}
+	if err := s.store.EndMaintenanceWindow(r.Context(), pageID, id, s.now().UnixMilli(), input.CancelScheduled); err != nil {
 		s.apiFailure(w, r, err)
 		return
 	}

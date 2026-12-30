@@ -23,13 +23,14 @@ import (
 
 // Monitor kinds.
 const (
-	KindHTTP     = "http"
-	KindQUIC     = "quic"
-	KindTCP      = "tcp"
-	KindSMTP     = "smtp"
-	KindPostgres = "postgres"
-	KindDNS      = "dns"
-	KindPing     = "ping"
+	KindHTTP      = "http"
+	KindQUIC      = "quic"
+	KindTCP       = "tcp"
+	KindSMTP      = "smtp"
+	KindPostgres  = "postgres"
+	KindDNS       = "dns"
+	KindPing      = "ping"
+	KindContainer = "container"
 	// KindPush monitors are not checked from here: the monitored job reports in.
 	KindPush = "push"
 	// KindGroup monitors are not checked from here: the engine combines their members' states.
@@ -37,7 +38,7 @@ const (
 )
 
 // Kinds lists the monitor kinds in the order forms show them.
-var Kinds = []string{KindHTTP, KindQUIC, KindTCP, KindSMTP, KindPostgres, KindDNS, KindPing, KindPush, KindGroup}
+var Kinds = []string{KindHTTP, KindQUIC, KindTCP, KindSMTP, KindPostgres, KindDNS, KindPing, KindContainer, KindPush, KindGroup}
 
 // CanIgnoreTLSErrors reports which checks use the monitor's TLS setting.
 func CanIgnoreTLSErrors(kind string) bool {
@@ -117,6 +118,9 @@ func ValidateTarget(kind, target string) error {
 			return errors.New("the target must be host:port, for example db.example.com:5432")
 		}
 		return nil
+	case KindContainer:
+		_, _, err := containerTarget(target)
+		return err
 	case KindDNS, KindPing:
 		if !hostnamePattern.MatchString(target) {
 			return errors.New("the target must be a hostname or address without a scheme or port, for example example.com")
@@ -154,6 +158,8 @@ func Run(ctx context.Context, kind, target string, options HTTPOptions, timeout 
 		err = checkDNS(ctx, target)
 	case KindPing:
 		err = checkPing(ctx, target)
+	case KindContainer:
+		err = checkContainer(ctx, target)
 	default:
 		err = fmt.Errorf("unknown monitor kind %q", kind)
 	}

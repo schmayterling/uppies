@@ -4,50 +4,121 @@
   <h1>users</h1>
   <button class="button" type="button" data-open-dialog="add-user">{{template "icon" "plus"}}add user</button>
 </div>
-<p class="muted">anyone with an account can manage all status pages.</p>
+<p class="muted">admins manage the whole instance. editors manage monitors. viewers can only view monitors.</p>
 {{with .Notice}}{{template "success" .}}{{end}}
+{{with .Problem}}{{template "error" .}}{{end}}
 {{with index .Problems "delete"}}{{template "error" .}}{{end}}
 
 <h2 class="group-title">accounts</h2>
 <div class="group">
   {{range .Users}}
+  {{$u := .}}
+  {{$edit := and (eq $.FormMode "edit") (eq $.FormID .ID)}}
+  {{$password := and (eq $.FormMode "password") (eq $.FormID .ID)}}
+  {{$delete := and (eq $.FormMode "delete") (eq $.FormID .ID)}}
   <div class="srow">
-    <span class="srow-copy"><span>{{.Username}}{{if eq .ID $.Me}} <span class="meta">(you)</span>{{end}}</span><small>added <time datetime="{{rfc3339 .CreatedAtMs}}">{{local $.Chrome.Location .CreatedAtMs}}</time></small></span>
-    <span class="srow-control">{{if ne .ID $.Me}}<form method="post" action="/admin/users/{{.ID}}/delete"><button class="button quiet" type="submit">delete account</button></form>{{end}}</span>
+    <span class="srow-copy">
+      <span id="user-name-{{.ID}}">{{.Username}}{{if eq .ID $.Me}} <span class="meta">(you)</span>{{end}}</span>
+      <small>{{.Role}}{{if .Email}} · {{.Email}}{{else}} · no contact email{{end}} · added <time datetime="{{rfc3339 .CreatedAtMs}}">{{local $.Chrome.Location .CreatedAtMs}}</time></small>
+    </span>
+    <span class="srow-control">
+      <button id="edit-user-button-{{.ID}}" class="button quiet" type="button" data-open-dialog="edit-user-{{.ID}}" aria-labelledby="edit-user-button-{{.ID}} user-name-{{.ID}}">edit</button>
+      <button id="password-user-button-{{.ID}}" class="button quiet" type="button" data-open-dialog="password-user-{{.ID}}" aria-labelledby="password-user-button-{{.ID}} user-name-{{.ID}}">set password</button>
+      {{if and .Email $.CanEmailReset}}
+      <form method="post" action="/admin/users/{{.ID}}/reset" aria-labelledby="user-name-{{.ID}}"><button id="reset-user-button-{{.ID}}" class="button quiet" type="submit" aria-labelledby="reset-user-button-{{.ID}} user-name-{{.ID}}">email reset link</button></form>
+      {{end}}
+      <button id="delete-user-button-{{.ID}}" class="button quiet" type="button" data-open-dialog="delete-user-{{.ID}}" aria-labelledby="delete-user-button-{{.ID}} user-name-{{.ID}}">delete</button>
+    </span>
   </div>
+
+  <dialog id="edit-user-{{$u.ID}}" aria-labelledby="edit-user-heading-{{$u.ID}}"{{if $edit}} data-open-on-load{{end}}>
+    <h1 class="dialog-title" id="edit-user-heading-{{$u.ID}}">edit {{$u.Username}}</h1>
+    <form class="form" method="post" action="/admin/users/{{$u.ID}}" aria-labelledby="edit-user-heading-{{$u.ID}}">
+      <div class="field">
+        <label for="username-{{$u.ID}}">username</label>
+        <input id="username-{{$u.ID}}" name="username" value="{{if $edit}}{{$.FormUsername}}{{else}}{{$u.Username}}{{end}}" autocomplete="username" required maxlength="64"{{if and $edit (index $.Problems "username")}} aria-invalid="true" aria-describedby="username-problem-{{$u.ID}}"{{end}}{{if $edit}} autofocus{{end}}>
+        {{if $edit}}{{with index $.Problems "username"}}<p class="problem" id="username-problem-{{$u.ID}}">{{.}}</p>{{end}}{{end}}
+      </div>
+      <div class="field">
+        <label for="email-{{$u.ID}}">contact email</label>
+        <input id="email-{{$u.ID}}" name="email" type="email" value="{{if $edit}}{{$.FormEmail}}{{else}}{{$u.Email}}{{end}}" autocomplete="email" maxlength="320" aria-describedby="email-hint-{{$u.ID}}{{if and $edit (index $.Problems "email")}} email-problem-{{$u.ID}}{{end}}"{{if and $edit (index $.Problems "email")}} aria-invalid="true"{{end}}>
+        <p class="hint" id="email-hint-{{$u.ID}}">used for administrator-requested password resets.</p>
+        {{if $edit}}{{with index $.Problems "email"}}<p class="problem" id="email-problem-{{$u.ID}}">{{.}}</p>{{end}}{{end}}
+      </div>
+      <div class="field">
+        <label for="role-{{$u.ID}}">role</label>
+        <select id="role-{{$u.ID}}" class="user-role-select" name="role" required{{if and $edit (index $.Problems "role")}} aria-invalid="true" aria-describedby="role-problem-{{$u.ID}}"{{end}}>
+          {{range $.Roles}}<option value="{{.}}"{{if and $edit (eq $.FormRole .)}} selected{{else if and (not $edit) (eq $u.Role .)}} selected{{end}}>{{.}}</option>{{end}}
+        </select>
+        {{if $edit}}{{with index $.Problems "role"}}<p class="problem" id="role-problem-{{$u.ID}}">{{.}}</p>{{end}}{{end}}
+      </div>
+      <div class="actions"><button class="button" type="submit">save account</button><button class="button quiet" type="button" data-close-dialog>cancel</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="password-user-{{$u.ID}}" aria-labelledby="password-user-heading-{{$u.ID}}"{{if $password}} data-open-on-load{{end}}>
+    <h1 class="dialog-title" id="password-user-heading-{{$u.ID}}">set {{$u.Username}}’s password</h1>
+    <form class="form" method="post" action="/admin/users/{{$u.ID}}/password" aria-labelledby="password-user-heading-{{$u.ID}}">
+      <div class="field">
+        <label for="password-{{$u.ID}}">new password</label>
+        <input id="password-{{$u.ID}}" name="password" type="password" autocomplete="new-password" required minlength="10" aria-describedby="set-password-hint-{{$u.ID}}{{if and $password (index $.Problems "password")}} password-problem-{{$u.ID}}{{end}}"{{if and $password (index $.Problems "password")}} aria-invalid="true"{{end}}{{if $password}} autofocus{{end}}>
+        {{if $password}}{{with index $.Problems "password"}}<p class="problem" id="password-problem-{{$u.ID}}">{{.}}</p>{{end}}{{end}}
+      </div>
+      <div class="field">
+        <label for="confirmation-{{$u.ID}}">confirm new password</label>
+        <input id="confirmation-{{$u.ID}}" name="confirmation" type="password" autocomplete="new-password" required minlength="10"{{if and $password (index $.Problems "confirmation")}} aria-invalid="true" aria-describedby="confirmation-problem-{{$u.ID}}"{{end}}>
+        {{if $password}}{{with index $.Problems "confirmation"}}<p class="problem" id="confirmation-problem-{{$u.ID}}">{{.}}</p>{{end}}{{end}}
+      </div>
+      <p class="hint" id="set-password-hint-{{$u.ID}}">changing it signs the user out of all devices.</p>
+      <div class="actions"><button class="button" type="submit">set password</button><button class="button quiet" type="button" data-close-dialog>cancel</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="delete-user-{{$u.ID}}" aria-labelledby="delete-user-heading-{{$u.ID}}"{{if $delete}} data-open-on-load{{end}}>
+    <h1 class="dialog-title" id="delete-user-heading-{{$u.ID}}">delete {{$u.Username}}?</h1>
+    <p class="muted">this removes the account and signs it out everywhere. type the exact username to confirm.</p>
+    <form class="form" method="post" action="/admin/users/{{$u.ID}}/delete" aria-labelledby="delete-user-heading-{{$u.ID}}">
+      <div class="field">
+        <label for="delete-confirmation-{{$u.ID}}">username</label>
+        <input id="delete-confirmation-{{$u.ID}}" name="confirmation" autocomplete="off" required{{if and $delete (index $.Problems "delete")}} aria-invalid="true" aria-describedby="delete-problem-{{$u.ID}}"{{end}}>
+        {{if $delete}}{{with index $.Problems "delete"}}<p class="problem" id="delete-problem-{{$u.ID}}">{{.}}</p>{{end}}{{end}}
+      </div>
+      <div class="actions"><button class="button danger" type="submit">delete account</button><button class="button quiet" type="button" data-close-dialog autofocus>cancel</button></div>
+    </form>
+  </dialog>
   {{end}}
 </div>
 
-<h2 class="group-title">your password</h2>
-<form method="post" action="/admin/users/password">
-  <div class="group">
-    <div class="srow">
-      <label class="srow-copy" for="current"><span>current password</span><small>to confirm it is you.</small></label>
-      <div class="srow-control"><input id="current" name="current" type="password" autocomplete="current-password" required{{if index .Problems "current"}} aria-invalid="true"{{end}}></div>
-      {{with index .Problems "current"}}<p class="problem srow-problem">{{.}}</p>{{end}}
-    </div>
-    <div class="srow">
-      <label class="srow-copy" for="new"><span>new password</span><small>use at least 10 characters. changing your password signs you out of other sessions, including other browsers on this device.</small></label>
-      <div class="srow-control"><input id="new" name="new" type="password" autocomplete="new-password" required minlength="10"{{if index .Problems "new"}} aria-invalid="true"{{end}}></div>
-      {{with index .Problems "new"}}<p class="problem srow-problem">{{.}}</p>{{end}}
-    </div>
-  </div>
-  <div class="savebar"><button class="button" type="submit">change password</button></div>
-</form>
+{{if not .CanEmailReset}}
+<p class="muted">Email reset links need a contact email, SMTP configuration, and the UPPIES_PUBLIC_URL setting. Admins can also set a password directly.</p>
+{{end}}
 
-<dialog id="add-user" aria-labelledby="add-user-heading"{{if or (index .Problems "username") (index .Problems "password")}} data-open-on-load{{end}}>
-  <h2 id="add-user-heading">add a user</h2>
-  <form class="form" method="post" action="/admin/users">
+<dialog id="add-user" aria-labelledby="add-user-heading"{{if eq .FormMode "create"}} data-open-on-load{{end}}>
+  <h1 class="dialog-title" id="add-user-heading">add a user</h1>
+  <form class="form" method="post" action="/admin/users" aria-labelledby="add-user-heading">
     <div class="field">
-      <label for="username">username</label>
-      <input id="username" name="username" value="{{.Username}}" autocomplete="off" required maxlength="64"{{if index .Problems "username"}} aria-invalid="true" aria-describedby="username-problem"{{end}}>
-      {{with index .Problems "username"}}<p class="problem" id="username-problem">{{.}}</p>{{end}}
+      <label for="new-username">username</label>
+      <input id="new-username" name="username" value="{{if eq .FormMode "create"}}{{.FormUsername}}{{end}}" autocomplete="username" required maxlength="64"{{if eq .FormMode "create"}} autofocus{{end}}{{if and (eq .FormMode "create") (index .Problems "username")}} aria-invalid="true" aria-describedby="new-username-problem"{{end}}>
+      {{if eq .FormMode "create"}}{{with index .Problems "username"}}<p class="problem" id="new-username-problem">{{.}}</p>{{end}}{{end}}
     </div>
     <div class="field">
-      <label for="password">password</label>
-      <input id="password" name="password" type="password" autocomplete="new-password" required minlength="10" aria-describedby="password-hint">
-      <p class="hint" id="password-hint">use at least 10 characters. ask the new user to change this password after signing in.</p>
-      {{with index .Problems "password"}}<p class="problem">{{.}}</p>{{end}}
+      <label for="new-email">contact email</label>
+      <input id="new-email" name="email" type="email" value="{{if eq .FormMode "create"}}{{.FormEmail}}{{end}}" autocomplete="email" maxlength="320" aria-describedby="new-email-hint{{if and (eq .FormMode "create") (index .Problems "email")}} new-email-problem{{end}}"{{if and (eq .FormMode "create") (index .Problems "email")}} aria-invalid="true"{{end}}>
+      <p class="hint" id="new-email-hint">optional; used for administrator-requested password resets.</p>
+      {{if eq .FormMode "create"}}{{with index .Problems "email"}}<p class="problem" id="new-email-problem">{{.}}</p>{{end}}{{end}}
+    </div>
+    <div class="field">
+      <label for="new-role">role</label>
+      <select id="new-role" class="user-role-select" name="role" required{{if and (eq .FormMode "create") (index .Problems "role")}} aria-invalid="true" aria-describedby="new-role-problem"{{end}}>
+        {{range .Roles}}<option value="{{.}}"{{if and (eq $.FormMode "create") (eq $.FormRole .)}} selected{{else if and (ne $.FormMode "create") (eq . "editor")}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+      {{if eq .FormMode "create"}}{{with index .Problems "role"}}<p class="problem" id="new-role-problem">{{.}}</p>{{end}}{{end}}
+    </div>
+    <div class="field">
+      <label for="new-password">temporary password</label>
+      <input id="new-password" name="password" type="password" autocomplete="new-password" required minlength="10" aria-describedby="new-password-hint{{if and (eq .FormMode "create") (index .Problems "password")}} new-password-problem{{end}}"{{if and (eq .FormMode "create") (index .Problems "password")}} aria-invalid="true"{{end}}>
+      <p class="hint" id="new-password-hint">at least 10 characters. tell them to change it after signing in.</p>
+      {{if eq .FormMode "create"}}{{with index .Problems "password"}}<p class="problem" id="new-password-problem">{{.}}</p>{{end}}{{end}}
     </div>
     <div class="actions"><button class="button" type="submit">add user</button><button class="button quiet" type="button" data-close-dialog>cancel</button></div>
   </form>

@@ -47,7 +47,7 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if id := r.URL.Query().Get("edit_body"); id != "" {
+	if id := r.URL.Query().Get("edit_body"); id != "" && page.Chrome.Role != store.RoleViewer {
 		channel, err := findAlertChannel(id, page.Channels)
 		if err != nil || channel.Kind != "webhook" {
 			s.fail(w, r, store.ErrNotFound)
@@ -101,7 +101,7 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/alerts", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/alerts"), http.StatusSeeOther)
 }
 
 func (s *Server) handleUpdateWebhookBody(w http.ResponseWriter, r *http.Request) {
@@ -155,7 +155,7 @@ func (s *Server) handleUpdateWebhookBody(w http.ResponseWriter, r *http.Request)
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/alerts", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/alerts"), http.StatusSeeOther)
 }
 
 func findAlertChannel(id string, channels []store.AlertChannel) (store.AlertChannel, error) {
@@ -186,7 +186,7 @@ func (s *Server) handleDeleteChannel(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/alerts", http.StatusSeeOther)
+	http.Redirect(w, r, rolePath(r, "/alerts"), http.StatusSeeOther)
 }
 
 func (s *Server) handleTestChannel(w http.ResponseWriter, r *http.Request) {
