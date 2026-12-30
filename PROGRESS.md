@@ -21,6 +21,8 @@ Last run: 2026-12-17, build, vet and race tests passed for schema 43.
 
 Each line names how it was verified.
 
+- The DANE test resolver reserves TCP and UDP on one loopback port before it serves either transport. On 2026-12-30 (+08:00), three of six runs failed in setup before this change. All six passed afterward, as did 25 runs of `go test -race -run '^TestRunHTTPWithDANE$' ./internal/check`. The assertions and timeouts are unchanged.
+
 - Public incident history now includes maintenance on the global and project timelines and calendars. Windows appear on their start day and keep their own count. Canceled windows stay private. The project status page moves a window from planned work to recent history when it ends.
 - `TestPublicMaintenanceHistory` checks dates, scope, updates and visibility. `TestMixedHistoryCursorTies` checks both preview limits and paging when both kinds start together. `TestHistoryAcrossTheDateLine` checks project years when the visitor is 26 hours behind.
 
