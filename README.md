@@ -36,21 +36,8 @@ go build -o uppies ./cmd/uppies
 
 open [localhost:8080](http://localhost:8080) to create your admin account, then add a monitor and put it on a status page.
 
-for a public install, forward `Host` and `X-Forwarded-Proto` over an https reverse proxy. set `UPPIES_TRUSTED_PROXIES` to the proxy's ip or cidr. separate multiple entries with commas. uppies ignores forwarded headers from other addresses.
-
-set `UPPIES_SETUP_TOKEN` before exposing a fresh install. use at least 32 random bytes. remove it after setup. without a token, the first person to finish setup becomes admin.
-
-## accounts and upgrades
-
-set `UPPIES_MFA_ENCRYPTION_KEY` to a base64-encoded 32-byte key to enable authenticator codes. local admins must enroll. accounts that use only single sign-on rely on their identity provider. save the key and recovery codes. reset lost enrollment on the host with `/uppies reset-mfa -db /data/uppies.db <username>`.
-
-five failed password attempts block the account for the rest of its five-minute window, even after a restart. admin sign-in through openid connect requires an `auth_time` claim no more than an hour old.
-
-profile lists active sessions. sessions expire after 24 hours of inactivity or 30 days in total. with mail configured, a new contact email takes effect after confirmation.
-
-back up the database before upgrading. schema 46 replaces stored push tokens with hashes. existing push urls keep working. copy each new url when it appears. regenerating it invalidates the previous url. to roll back to schema 43, restore the pre-upgrade database with the previous binary.
-
-[Releases](docs/releases.md) · [Import from Uptime Kuma](docs/kuma-import.md) · [API reference](API.md) · [Roadmap](ROADMAP.md)
+for a public install, forward `Host` and `X-Forwarded-Proto` over an https reverse proxy. 
+set `UPPIES_TRUSTED_PROXIES` to the proxy's ip or cidr and separate multiple entries with commas. 
 
 ## license
 
